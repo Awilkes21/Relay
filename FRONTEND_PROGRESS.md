@@ -2,7 +2,7 @@
 
 ## Active
 
-Final verification passed; recording local commits and shutting down the isolated test server. Initial worktree was clean. Local server is isolated on port 8018 (tool session 15423).
+Completed. Final verification passed, including 17 browser tests in 23.6 seconds. Initial worktree was clean. The isolated loopback test server on port 8018 is being shut down at handoff; no user servers were changed.
 
 ## Findings
 
@@ -30,3 +30,7 @@ Final verification passed; recording local commits and shutting down the isolate
 - All automated accessibility checks now pass in both themes across five pages.
 - Completed mobile refinement using ResizeObserver-sized SVG plots, readable axis labels, compact readouts, and keyboard heatmap selections.
 - Final run: 16 Playwright tests pass in 23.8s; 30 final screenshots plus 10 baselines captured; no page overflow.
+- Final deep-link regression fixed: `CU,KC` selects the available knuckle curve on Cease's profile.
+- Final suite: 17 browser checks, 87 API checks, 74 backend checks passed. Build and diff checks passed.
+- Local implementation milestone: `b9206d2`. Follow-up contains screenshot evidence, tablet/mobile frame refinement, and final documentation.
+- Remaining non-blocking backlog is in FRONTEND_PLAN.md and FRONTEND_REPORT.md. No push or deployment performed.

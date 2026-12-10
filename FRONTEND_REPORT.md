@@ -13,7 +13,7 @@ Completed four implementation/refinement passes and final browser verification o
 ## Verification
 
 - Production build passes. Initial JS is 277.26 kB (85.08 kB gzip), down from 405.98 kB (117.39 kB gzip): approximately 32% smaller raw and 28% smaller compressed. CSS increased from 70.57 kB to 85.74 kB (11.32 to 14.02 kB gzip) to support the new workspace and responsive charts.
-- 16 functional/responsive/accessibility Playwright checks pass against real FastAPI demo data (final run: 23.8 seconds, one worker). Includes corrupt saved storage, keyboard chart navigation, and canvas color checks.
+- All 17 functional/responsive/accessibility Playwright checks pass against real FastAPI demo data (final run: 23.6 seconds, one worker). Includes generic-curveball profile deep links, corrupt saved storage, keyboard chart navigation, and canvas color checks.
 - Automated WCAG A/AA checks pass for Home, Profile, Explorer, Compare and Data in light and dark themes after fixing SVG accessible names.
 - 87 API tests pass, including cancellation, malformed responses, error privacy and unchanged query serialization.
 - 74 backend tests pass.
@@ -34,7 +34,7 @@ Screenshots are in `docs/frontend/before` and `docs/frontend/after`. Baselines c
 
 - Shared neutral/green design tokens, compact navigation, flat metric bands, tabular numbers, coherent focus/disabled states and six-pixel chart frames.
 - Home asks execute immediately. Demo entry points open results directly. Season comparison example no longer targets a rare pitch using unrelated global metadata.
-- Profile preserves Splitter when loading a different season; responsive trend charts have more room and keyboard arrow inspection.
+- Profile preserves Splitter when loading a different season; generic `CU,KC` links select the available curve variant. Responsive trend charts have more room and keyboard arrow inspection.
 - Explorer pairs location views, retains requested filters rather than silently discarding them, suppresses empty charts after a zero-result search, and offers recovery suggestions.
 - Saved comparisons execute immediately. Comparison metrics use three columns on desktop.
 - Data coverage uses public-facing terminology and hides local commands/internal paths.
@@ -49,7 +49,7 @@ Screenshots are in `docs/frontend/before` and `docs/frontend/after`. Baselines c
 1. Baseline audit and workspace redesign, inspected in Chrome.
 2. Browser workflow tests found and fixed uncached-season pitch reset; lazy-loading reduced initial JS.
 3. WCAG checks found invalid/missing SVG names. Fixed chart labels, keyboard navigation, first-paint theme, and repeated heatmap title IDs.
-4. Final mobile screenshot review found compressed labels and oversized chart headers. Added ResizeObserver-based plot sizing, compact readouts, and two-column outcome context. Rebuilt and reran all 16 browser checks successfully.
+4. Final mobile screenshot review found compressed labels and oversized chart headers. Added ResizeObserver-based plot sizing, compact readouts, and two-column outcome context. Rebuilt and reran all 16 browser checks successfully. Stacked Explorer charts on tablet and removed minimum-height gaps from mobile scatter/heatmap frames. Final deep-link review fixed curve-family profile resolution.
 
 ## Reproduction
 
@@ -65,4 +65,5 @@ From `frontend`, use `npm.cmd test`, `npm.cmd run test:e2e`, and `npm.cmd run te
 
 ## Commits
 
-None yet.
+- `b9206d2` - Polish analytics workspace and harden frontend workflows.
+- Visual evidence and final handoff documentation are recorded in a follow-up local commit.

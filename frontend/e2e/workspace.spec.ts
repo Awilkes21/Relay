@@ -21,6 +21,12 @@ test('Ask Relay executes the question without a second apply action', async ({ p
   await expect(page.locator('.profile-arsenal-row.is-active')).toContainText('Splitter');
 });
 
+test('generic curveball profile resolves to the available knuckle curve', async ({ page }) => {
+  await page.goto('/?view=profile&pitcher_name=Dylan+Cease&season=2025&pitch_type=CU%2CKC');
+  await expect(page.locator('.profile-arsenal-row.is-active')).toContainText('Knuckle Curve');
+  await expect(page).toHaveURL(/pitch_type=KC/);
+});
+
 test('season changes keep an existing pitch and trend expansion closes', async ({ page }) => {
   await page.goto(profile);
   await expect(page.locator('.profile-arsenal-row.is-active')).toContainText('Splitter');

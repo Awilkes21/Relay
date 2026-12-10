@@ -15,7 +15,7 @@ Build a focused baseball analytics workspace: neutral surfaces, forest-green act
 - [x] Improve network errors and recovery, empty states, and keyboard access.
 - [x] Verify real API workflows, exports, chart expansion, selection, seasons, URL reload, and responsive layouts in Playwright.
 - [x] Iterate on screenshots and accessibility findings.
-- [ ] Commit verified milestones locally and finish final handoff.
+- [x] Commit verified milestones locally and finish final handoff.
 
 ## Follow-up Backlog
 

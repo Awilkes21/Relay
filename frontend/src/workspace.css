@@ -180,9 +180,9 @@ td { color: var(--relay-text); padding: 11px 12px; }
 .comparison-insight-card li { font-size: 13px; font-weight: 500; }
 .profile-time-grid--arsenal .chart-heading { min-height: 80px; }
 .profile-time-series-chart { background: transparent; border-radius: 0; }
-.explorer-chart-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
+.explorer-chart-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; align-items: start; }
 .explorer-chart-grid > div { min-width: 0; }
-.explorer-chart-grid .chart-panel { height: 100%; margin-bottom: 0; }
+.explorer-chart-grid .chart-panel { margin-bottom: 0; }
 .explorer-chart-grid #relay-movement { grid-column: 1 / -1; }
 .explorer-chart-grid .movement-chart { max-width: 580px; margin-inline: auto; }
 .compare-period-card { border-radius: 5px; box-shadow: none; }
@@ -201,12 +201,14 @@ td { color: var(--relay-text); padding: 11px 12px; }
 .route-loading { min-height: 200px; padding: 32px 0; color: var(--relay-muted); font-size: 13px; }
 @media (min-width: 1600px) { .app-shell { width: min(1600px, calc(100% - 100px)); } }
 @media (max-width: 1100px) {
+  .explorer-chart-grid { grid-template-columns: 1fr; }
   .app-shell { width: calc(100% - 48px); }
   .query-examples { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .query-examples button:nth-of-type(3) { border-left: 0; padding-left: 0; }
   .profile-trend-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 720px) {
+  .strike-zone-frame, .delta-heatmap-frame { min-height: 0; margin-top: 16px; }
   .app-shell { width: calc(100% - 32px); padding-bottom: 20px; }
   .app-header { display: flex; flex-wrap: wrap; gap: 12px; padding: 18px 0 10px; }
   .workspace-brand { flex: 1; }

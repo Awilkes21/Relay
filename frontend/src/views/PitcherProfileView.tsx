@@ -287,7 +287,8 @@ function PitcherProfileView({ hidden, context }: PitcherProfileViewProps) {
   const [focusedTrendMetric, setFocusedTrendMetric] = useState<TrendMetric | null>(null);
   const [timeBucketMode, setTimeBucketMode] = useState<TimeBucketMode>("game");
   const [inspectedOutcomeBucket, setInspectedOutcomeBucket] = useState("");
-  const selectedTrendSummary = trendSummaries.find((pitch) => pitch.pitchType === profilePitchType) ?? trendSummaries[0];
+  const requestedPitchTypes = profilePitchType.split(",").map((value) => value.trim());
+  const selectedTrendSummary = trendSummaries.find((pitch) => requestedPitchTypes.includes(pitch.pitchType)) ?? trendSummaries[0];
   const timeRows = useMemo(() => rowsForMode(profileSummary, timeBucketMode), [profileSummary, timeBucketMode]);
   const selectedTrendRows = useMemo(
     () =>
@@ -405,7 +406,10 @@ function PitcherProfileView({ hidden, context }: PitcherProfileViewProps) {
       return;
     }
 
-    if (!trendSummaries.some((pitch) => pitch.pitchType === profilePitchType)) {
+    const matchingPitch = profilePitchType.split(",").find((pitchType) => trendSummaries.some((pitch) => pitch.pitchType === pitchType.trim()));
+    if (matchingPitch && matchingPitch.trim() !== profilePitchType) {
+      setProfilePitchType(matchingPitch.trim());
+    } else if (!matchingPitch) {
       setProfilePitchType(trendSummaries[0].pitchType);
     }
   }, [isProfileLoading, profilePitchType, profileSummary, setProfilePitchType, trendSummaries]);
