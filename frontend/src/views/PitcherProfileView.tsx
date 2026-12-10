@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import type { CachedPitcher, ProfileBucketRow, ProfileSummaryResponse } from "../api";
-import Icon from "../components/Icon";
+import LoadingSkeleton from "../components/LoadingSkeleton";
 import PitcherCombobox from "../components/PitcherCombobox";
 import {
   TimeSeriesChart,
@@ -420,28 +420,6 @@ function PitcherProfileView({ hidden, context }: PitcherProfileViewProps) {
     setInspectedOutcomeBucket("");
   }
 
-  function renderProfileSkeleton() {
-    return (
-      <div className="loading-skeleton-stack" aria-label="Loading pitcher profile">
-        <section className="skeleton-panel">
-          <div className="skeleton-line skeleton-line--title" />
-          <div className="skeleton-metric-grid">
-            {Array.from({ length: 5 }, (_unused, index) => (
-              <div className="skeleton-metric" key={index}>
-                <div className="skeleton-line" />
-                <div className="skeleton-line skeleton-line--short" />
-              </div>
-            ))}
-          </div>
-        </section>
-        <section className="skeleton-panel skeleton-panel--chart">
-          <div className="skeleton-line skeleton-line--title" />
-          <div className="skeleton-chart" />
-        </section>
-      </div>
-    );
-  }
-
   return (
     <section className="page-section" aria-labelledby="pitcher-profile-title" hidden={hidden}>
       <div className="section-heading">
@@ -452,7 +430,7 @@ function PitcherProfileView({ hidden, context }: PitcherProfileViewProps) {
               {formatDate(selectedPitcher.first_game_date)} to {formatDate(selectedPitcher.last_game_date)}
             </p>
           ) : (
-            <p>Open a cached pitcher profile and share the exact season and pitch selection.</p>
+            <p>Season arsenal and pitch trends.</p>
           )}
         </div>
         <div className="section-heading-actions">
@@ -529,7 +507,7 @@ function PitcherProfileView({ hidden, context }: PitcherProfileViewProps) {
         </section>
       ) : null}
 
-      {isProfileLoading && !hasProfileData ? renderProfileSkeleton() : null}
+      {isProfileLoading && !hasProfileData ? <LoadingSkeleton label="Loading pitcher profile" /> : null}
 
       {hasProfileData ? (
         <>
@@ -809,7 +787,9 @@ function PitcherProfileView({ hidden, context }: PitcherProfileViewProps) {
         <div className="empty-state profile-empty-state">
           <p>
             {selectedPitcher
-                ? "Profile data will appear after Relay matches the selected cached pitcher."
+                ? profileSummary && profileTotalPitchCount === 0 && !profileError
+                  ? `No pitches are available for ${activeSeason}. Choose another season.`
+                  : "Profile data will appear after Relay matches the selected cached pitcher."
                 : "Choose a cached pitcher to begin."}
           </p>
         </div>

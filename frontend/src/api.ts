@@ -4,14 +4,8 @@ export type HealthResponse = {
   status: string;
 };
 
-export async function getHealth(): Promise<HealthResponse> {
-  const response = await fetch(`${API_URL}/health`);
-
-  if (!response.ok) {
-    throw new Error("The demo backend is still waking up. Try again in a moment.");
-  }
-
-  return response.json();
+export async function getHealth(signal?: AbortSignal): Promise<HealthResponse> {
+  return requestJson("/health", "Backend health", { signal });
 }
 
 export type PitchFilters = {
@@ -363,17 +357,37 @@ export type RelaySkillCall = {
   parser?: string;
 };
 
-async function responseError(response: Response, fallback: string) {
+function rethrowCancellation(error: unknown, signal?: AbortSignal | null): void {
+  signal?.throwIfAborted();
+  if (error && typeof error === "object" && "name" in error && error.name === "AbortError") throw error;
+}
+
+const validationMessages: Record<string, string> = {
+  "min_velocity must be less than or equal to max_velocity": "Minimum velocity must not exceed maximum velocity.",
+  "a_start must be before or equal to a_end": "Period A must start on or before its end date.",
+  "b_start must be before or equal to b_end": "Period B must start on or before its end date.",
+  "pitcher_id or pitcher_name is required": "Select a pitcher first.",
+  "pitcher_id or pitcher_name is required for profile pitches": "Select a pitcher first.",
+  "pitcher_id or pitcher_name is required for profile summary": "Select a pitcher first.",
+  "season is required for profile pitches": "Select a season first.",
+  "season is required for profile summary": "Select a season first.",
+};
+
+async function responseError(response: Response, fallback: string, signal?: AbortSignal | null) {
+  // Only recognized client errors are safe to show; server details can contain SQL and paths.
+  if (response.status !== 404 && response.status !== 422) return fallback;
   try {
-    const body = await response.json();
-    if (typeof body.detail === "string") {
-      if (body.detail.includes("Statcast parquet file not found")) {
+    const body: unknown = await response.json();
+    if (body && typeof body === "object" && "detail" in body && typeof body.detail === "string") {
+      if (response.status === 404 && body.detail.startsWith("Statcast parquet file not found:")) {
         return "No cached Statcast data found. Run ingestion first.";
       }
-      return body.detail;
+      if (response.status === 422 && Object.hasOwn(validationMessages, body.detail)) {
+        return validationMessages[body.detail];
+      }
     }
-  } catch {
-    return fallback;
+  } catch (error) {
+    rethrowCancellation(error, signal);
   }
 
   return fallback;
@@ -381,6 +395,7 @@ async function responseError(response: Response, fallback: string) {
 
 function friendlyApiError(action: string, status: number) {
   if (status === 404) return `${action} was not found in the demo data.`;
+  if (status === 400 || status === 422) return `${action} could not be completed. Check your inputs and try again.`;
   if (status === 408 || status === 425 || status === 429) {
     return `${action} is taking longer than expected. Try again in a moment.`;
   }
@@ -388,28 +403,60 @@ function friendlyApiError(action: string, status: number) {
   return `${action} could not be completed.`;
 }
 
-export async function getPitchers(): Promise<CachedPitchersResponse> {
-  const response = await fetch(`${API_URL}/pitchers`);
-
-  if (!response.ok) {
-    throw new Error(await responseError(response, friendlyApiError("Cached pitchers", response.status)));
+async function request<T>(
+  path: string,
+  action: string,
+  options: RequestInit,
+  readBody: (response: Response) => Promise<T>,
+): Promise<T> {
+  let response: Response;
+  try {
+    options.signal?.throwIfAborted();
+    response = await fetch(`${API_URL}${path}`, options);
+    options.signal?.throwIfAborted();
+  } catch (error) {
+    rethrowCancellation(error, options.signal);
+    throw new Error(`${action} could not connect to Relay. Check your connection and try again.`);
   }
 
-  return response.json();
+  if (!response.ok) {
+    const message = await responseError(response, friendlyApiError(action, response.status), options.signal);
+    options.signal?.throwIfAborted();
+    throw new Error(message);
+  }
+
+  try {
+    const body = await readBody(response);
+    options.signal?.throwIfAborted();
+    return body;
+  } catch (error) {
+    rethrowCancellation(error, options.signal);
+    throw new Error(`${action} returned an unreadable response. Try again in a moment.`);
+  }
 }
 
-export async function getCacheMetadata(): Promise<CacheMetadataResponse> {
-  const response = await fetch(`${API_URL}/cache/metadata`);
+function requestJson<T>(path: string, action: string, options: RequestInit = {}): Promise<T> {
+  return request(path, action, options, async (response) => {
+    const body: unknown = await response.json();
+    // All JSON endpoints return objects, never null, arrays, or scalar JSON values.
+    if (body === null || typeof body !== "object" || Array.isArray(body)) {
+      throw new Error("Expected a JSON object");
+    }
+    return body as T;
+  });
+}
 
-  if (!response.ok) {
-    throw new Error(await responseError(response, friendlyApiError("Demo data coverage", response.status)));
-  }
+export async function getPitchers(signal?: AbortSignal): Promise<CachedPitchersResponse> {
+  return requestJson("/pitchers", "Cached pitchers", { signal });
+}
 
-  return response.json();
+export async function getCacheMetadata(signal?: AbortSignal): Promise<CacheMetadataResponse> {
+  return requestJson("/cache/metadata", "Demo data coverage", { signal });
 }
 
 export async function getPitchFilterOptions(
   filters: PitchFilters = {},
+  signal?: AbortSignal,
 ): Promise<PitchFilterOptions> {
   const params = new URLSearchParams();
 
@@ -429,18 +476,14 @@ export async function getPitchFilterOptions(
   });
 
   const queryString = params.toString();
-  const response = await fetch(
-    `${API_URL}/pitch-options${queryString ? `?${queryString}` : ""}`,
+  return requestJson(
+    `/pitch-options${queryString ? `?${queryString}` : ""}`,
+    "Pitch filters",
+    { signal },
   );
-
-  if (!response.ok) {
-    throw new Error(await responseError(response, friendlyApiError("Pitch filters", response.status)));
-  }
-
-  return response.json();
 }
 
-export async function searchPitches(filters: PitchFilters): Promise<PitchSearchResponse> {
+export async function searchPitches(filters: PitchFilters, signal?: AbortSignal): Promise<PitchSearchResponse> {
   const params = new URLSearchParams();
 
   Object.entries(filters).forEach(([key, value]) => {
@@ -451,18 +494,14 @@ export async function searchPitches(filters: PitchFilters): Promise<PitchSearchR
   });
 
   const queryString = params.toString();
-  const response = await fetch(
-    `${API_URL}/pitches${queryString ? `?${queryString}` : ""}`,
+  return requestJson(
+    `/pitches${queryString ? `?${queryString}` : ""}`,
+    "Pitch search",
+    { signal },
   );
-
-  if (!response.ok) {
-    throw new Error(await responseError(response, friendlyApiError("Pitch search", response.status)));
-  }
-
-  return response.json();
 }
 
-export async function getPitchSummary(filters: PitchFilters): Promise<PitchSummaryResponse> {
+export async function getPitchSummary(filters: PitchFilters, signal?: AbortSignal): Promise<PitchSummaryResponse> {
   const params = new URLSearchParams();
 
   Object.entries(filters).forEach(([key, value]) => {
@@ -473,18 +512,14 @@ export async function getPitchSummary(filters: PitchFilters): Promise<PitchSumma
   });
 
   const queryString = params.toString();
-  const response = await fetch(
-    `${API_URL}/pitches/summary${queryString ? `?${queryString}` : ""}`,
+  return requestJson(
+    `/pitches/summary${queryString ? `?${queryString}` : ""}`,
+    "Pitch summary",
+    { signal },
   );
-
-  if (!response.ok) {
-    throw new Error(await responseError(response, friendlyApiError("Pitch summary", response.status)));
-  }
-
-  return response.json();
 }
 
-export async function downloadPitchCsv(filters: PitchFilters): Promise<Blob> {
+export async function downloadPitchCsv(filters: PitchFilters, signal?: AbortSignal): Promise<Blob> {
   const params = new URLSearchParams();
 
   Object.entries(filters).forEach(([key, value]) => {
@@ -495,18 +530,15 @@ export async function downloadPitchCsv(filters: PitchFilters): Promise<Blob> {
   });
 
   const queryString = params.toString();
-  const response = await fetch(
-    `${API_URL}/pitches/export${queryString ? `?${queryString}` : ""}`,
+  return request(
+    `/pitches/export${queryString ? `?${queryString}` : ""}`,
+    "Pitch export",
+    { signal },
+    (response) => response.blob(),
   );
-
-  if (!response.ok) {
-    throw new Error(await responseError(response, friendlyApiError("Pitch export", response.status)));
-  }
-
-  return response.blob();
 }
 
-export async function getProfilePitches(filters: PitchFilters): Promise<PitchSearchResponse> {
+export async function getProfilePitches(filters: PitchFilters, signal?: AbortSignal): Promise<PitchSearchResponse> {
   const params = new URLSearchParams();
 
   Object.entries(filters).forEach(([key, value]) => {
@@ -517,18 +549,14 @@ export async function getProfilePitches(filters: PitchFilters): Promise<PitchSea
   });
 
   const queryString = params.toString();
-  const response = await fetch(
-    `${API_URL}/pitches/profile${queryString ? `?${queryString}` : ""}`,
+  return requestJson(
+    `/pitches/profile${queryString ? `?${queryString}` : ""}`,
+    "Profile pitches",
+    { signal },
   );
-
-  if (!response.ok) {
-    throw new Error(await responseError(response, friendlyApiError("Profile pitches", response.status)));
-  }
-
-  return response.json();
 }
 
-export async function getProfileSummary(filters: PitchFilters): Promise<ProfileSummaryResponse> {
+export async function getProfileSummary(filters: PitchFilters, signal?: AbortSignal): Promise<ProfileSummaryResponse> {
   const params = new URLSearchParams();
 
   Object.entries(filters).forEach(([key, value]) => {
@@ -539,19 +567,16 @@ export async function getProfileSummary(filters: PitchFilters): Promise<ProfileS
   });
 
   const queryString = params.toString();
-  const response = await fetch(
-    `${API_URL}/pitches/profile/summary${queryString ? `?${queryString}` : ""}`,
+  return requestJson(
+    `/pitches/profile/summary${queryString ? `?${queryString}` : ""}`,
+    "Pitcher profile",
+    { signal },
   );
-
-  if (!response.ok) {
-    throw new Error(await responseError(response, friendlyApiError("Pitcher profile", response.status)));
-  }
-
-  return response.json();
 }
 
 export async function getPitchDataQuality(
   filters: PitchFilters,
+  signal?: AbortSignal,
 ): Promise<PitchDataQualityResponse> {
   const params = new URLSearchParams();
 
@@ -569,20 +594,17 @@ export async function getPitchDataQuality(
   });
 
   const queryString = params.toString();
-  const response = await fetch(
-    `${API_URL}/pitches/data-quality${queryString ? `?${queryString}` : ""}`,
+  return requestJson(
+    `/pitches/data-quality${queryString ? `?${queryString}` : ""}`,
+    "Data quality",
+    { signal },
   );
-
-  if (!response.ok) {
-    throw new Error(await responseError(response, friendlyApiError("Data quality", response.status)));
-  }
-
-  return response.json();
 }
 
 export async function getPitchHeatmap(
   filters: PitchFilters,
   mode: HeatmapMode = "all",
+  signal?: AbortSignal,
 ): Promise<PitchHeatmapResponse> {
   const params = new URLSearchParams();
   params.set("mode", mode);
@@ -601,21 +623,18 @@ export async function getPitchHeatmap(
   });
 
   const queryString = params.toString();
-  const response = await fetch(
-    `${API_URL}/pitches/heatmap${queryString ? `?${queryString}` : ""}`,
+  return requestJson(
+    `/pitches/heatmap${queryString ? `?${queryString}` : ""}`,
+    "Pitch heatmap",
+    { signal },
   );
-
-  if (!response.ok) {
-    throw new Error(await responseError(response, friendlyApiError("Pitch heatmap", response.status)));
-  }
-
-  return response.json();
 }
 
 export async function comparePitcher(
   filters: CompareFilters,
   heatmapMode: HeatmapMode = "all",
   includeHeatmaps = false,
+  signal?: AbortSignal,
 ): Promise<PitcherCompareResponse> {
   const params = new URLSearchParams();
 
@@ -628,31 +647,18 @@ export async function comparePitcher(
   params.set("heatmap_mode", heatmapMode);
   params.set("include_heatmaps", includeHeatmaps ? "true" : "false");
 
-  const response = await fetch(`${API_URL}/compare/pitcher?${params.toString()}`);
-
-  if (!response.ok) {
-    throw new Error(
-      await responseError(response, friendlyApiError("Comparison", response.status)),
-    );
-  }
-
-  return response.json();
+  return requestJson(`/compare/pitcher?${params.toString()}`, "Comparison", { signal });
 }
 
-export async function parseNaturalLanguageQuery(query: string): Promise<RelaySkillCall> {
-  const response = await fetch(`${API_URL}/query`, {
+export async function parseNaturalLanguageQuery(query: string, signal?: AbortSignal): Promise<RelaySkillCall> {
+  return requestJson("/query", "Ask Relay", {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
     },
     body: JSON.stringify({ query }),
+    signal,
   });
-
-  if (!response.ok) {
-    throw new Error(await responseError(response, friendlyApiError("Ask Relay", response.status)));
-  }
-
-  return response.json();
 }
 
 export { API_URL };

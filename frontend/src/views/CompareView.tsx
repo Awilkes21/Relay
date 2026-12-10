@@ -3,6 +3,7 @@ import CompareDeltaHeatmap from "../components/CompareDeltaHeatmap";
 import CompareMovementChart from "../components/CompareMovementChart";
 import PitchHeatmap from "../components/PitchHeatmap";
 import Icon from "../components/Icon";
+import LoadingSkeleton from "../components/LoadingSkeleton";
 import PitcherCombobox from "../components/PitcherCombobox";
 import { formatPitchType, formatPitchTypeWithCode } from "../pitchTypes";
 import { countLabel } from "../text";
@@ -62,6 +63,7 @@ function CompareView({ hidden, context }: CompareViewProps) {
     visiblePitchTypes,
     savedComparisons,
     setCompareFilters,
+    runCompareSearch,
     setComparePitchTypes,
     pitchTypes,
     comparePitchTypes,
@@ -411,28 +413,6 @@ function CompareView({ hidden, context }: CompareViewProps) {
     return insights.slice(0, 3);
   }
 
-  function renderCompareSkeleton() {
-    return (
-      <div className="loading-skeleton-stack" aria-label="Loading comparison">
-        <section className="skeleton-panel">
-          <div className="skeleton-line skeleton-line--title" />
-          <div className="skeleton-metric-grid">
-            {Array.from({ length: 6 }, (_unused, index) => (
-              <div className="skeleton-metric" key={index}>
-                <div className="skeleton-line" />
-                <div className="skeleton-line skeleton-line--short" />
-              </div>
-            ))}
-          </div>
-        </section>
-        <section className="skeleton-panel skeleton-panel--chart">
-          <div className="skeleton-line skeleton-line--title" />
-          <div className="skeleton-chart" />
-        </section>
-      </div>
-    );
-  }
-
   return (
       <section
         className="page-section"
@@ -442,7 +422,7 @@ function CompareView({ hidden, context }: CompareViewProps) {
           <div className="section-heading">
             <div>
               <h2 id="compare-title">Pitcher Compare</h2>
-              <p>Compare two spans and share the exact pitcher, pitch, and period setup.</p>
+              <p>Pitch mix, movement, and outcomes across two periods.</p>
             </div>
             <div className="section-heading-actions">
               {shareNotice ? <span>{shareNotice}</span> : null}
@@ -738,7 +718,7 @@ function CompareView({ hidden, context }: CompareViewProps) {
           </form>
 
           {compareError ? <div className="error-banner">{compareError}</div> : null}
-          {isComparing ? renderCompareSkeleton() : null}
+          {isComparing ? <LoadingSkeleton label="Loading comparison" metricCount={6} /> : null}
 
           {!isComparing && comparison ? (
             <>
@@ -788,7 +768,9 @@ function CompareView({ hidden, context }: CompareViewProps) {
                     {savedComparisons.map((saved) => (
                       <button
                         key={saved.id}
-                        onClick={() => setCompareFilters(saved.filters)}
+                        onClick={() => {
+                          void runCompareSearch(saved.filters);
+                        }}
                         type="button"
                       >
                         {saved.name}

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type PointerEvent } from "react";
+import { useEffect, useId, useRef, useState, type PointerEvent } from "react";
 import type { HeatmapMode, PitchHeatmapResponse } from "../api";
 import { formatPitchType } from "../pitchTypes";
 import { countLabel } from "../text";
@@ -354,6 +354,7 @@ function PitchHeatmap({
   subtitle,
   title = "Pitch Heatmap",
 }: PitchHeatmapProps) {
+  const titleId = useId();
   const cells = heatmap?.cells ?? [];
   const modeLabel = heatmapModes.find((item) => item.value === mode)?.label ?? "All Pitches";
   const sideLabels = horizontalSideLabels(pitcherHand);
@@ -533,10 +534,10 @@ function PitchHeatmap({
   }
 
   return (
-    <section className="chart-panel" aria-labelledby="heatmap-title">
+    <section className="chart-panel" aria-labelledby={titleId}>
       <div className="chart-heading collapsible-heading">
         <div>
-          <h3 id="heatmap-title">{title}</h3>
+          <h3 id={titleId}>{title}</h3>
           {subtitle ? <p>{subtitle}</p> : null}
         </div>
         <div className="section-actions">
@@ -596,6 +597,18 @@ function PitchHeatmap({
             />
             <svg
               aria-label="Pitch location heatmap"
+              tabIndex={0}
+              onKeyDown={(event) => {
+                if (!heatmap || !["Enter", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "+", "-", "Escape"].includes(event.key)) return;
+                event.preventDefault();
+                if (event.key === "Escape") { setSelectionCircle(null); return; }
+                const circle = selectionCircle ?? { cx: width / 2, cy: height / 2, r: 55 };
+                setSelectionCircle(constrainCircle({
+                  cx: circle.cx + (event.key === "ArrowRight" ? 10 : event.key === "ArrowLeft" ? -10 : 0),
+                  cy: circle.cy + (event.key === "ArrowDown" ? 10 : event.key === "ArrowUp" ? -10 : 0),
+                  r: Math.max(minBrushRadius(heatmap), circle.r + (event.key === "+" ? 5 : event.key === "-" ? -5 : 0)),
+                }));
+              }}
               className="heatmap-overlay"
               onPointerCancel={cancelSelection}
               onPointerMove={updateSelection}
@@ -604,7 +617,6 @@ function PitchHeatmap({
               viewBox={`0 0 ${width} ${height}`}
             >
               <rect
-                aria-label="Draw a circular heatmap selection"
                 className={
                   selectionCircle
                     ? "heatmap-brush-target has-selection"
@@ -630,7 +642,6 @@ function PitchHeatmap({
                   />
                   {!draftCircle ? (
                     <circle
-                      aria-label="Move or resize heatmap selection"
                       className="heatmap-selection-hit-ring"
                       cx={activeCircle.cx}
                       cy={activeCircle.cy}

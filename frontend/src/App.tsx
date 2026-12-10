@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import {
   API_URL,
   type CachedPitcher,
@@ -28,20 +28,21 @@ import {
   type PitchSummaryResponse,
   type ProfileSummaryResponse,
 } from "./api";
-import PitchExplorerView from "./views/PitchExplorerView";
-import CompareView from "./views/CompareView";
-import PitcherProfileView from "./views/PitcherProfileView";
-import DataView from "./views/DataView";
-import MovementChart from "./components/MovementChart";
-import PitchHeatmap from "./components/PitchHeatmap";
-import StrikeZoneChart from "./components/StrikeZoneChart";
-import CompareMovementChart from "./components/CompareMovementChart";
-import CompareDeltaHeatmap from "./components/CompareDeltaHeatmap";
+const PitchExplorerView = lazy(() => import("./views/PitchExplorerView"));
+const CompareView = lazy(() => import("./views/CompareView"));
+const PitcherProfileView = lazy(() => import("./views/PitcherProfileView"));
+const DataView = lazy(() => import("./views/DataView"));
+const MovementChart = lazy(() => import("./components/MovementChart"));
+const PitchHeatmap = lazy(() => import("./components/PitchHeatmap"));
+const StrikeZoneChart = lazy(() => import("./components/StrikeZoneChart"));
+const CompareMovementChart = lazy(() => import("./components/CompareMovementChart"));
+const CompareDeltaHeatmap = lazy(() => import("./components/CompareDeltaHeatmap"));
 import Icon from "./components/Icon";
 import PitcherCombobox from "./components/PitcherCombobox";
 import { formatPitchType, formatPitchTypeWithCode } from "./pitchTypes";
 import { countLabel } from "./text";
 import "./App.css";
+import "./workspace.css";
 
 type BackendStatus = "checking" | "connected" | "error";
 type ActiveView = "home" | "data" | "profile" | "explorer" | "compare";
@@ -405,7 +406,9 @@ function routeUrl(
 function readStoredQueries(key: string): StoredQuery[] {
   try {
     const stored = window.localStorage.getItem(key);
-    return stored ? JSON.parse(stored) : [];
+    const parsed: unknown = stored ? JSON.parse(stored) : [];
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((item): item is StoredQuery => item && typeof item === "object" && typeof item.id === "string" && typeof item.query === "string" && typeof item.skill === "string").slice(0, MAX_STORED_QUERIES);
   } catch {
     return [];
   }
@@ -862,6 +865,7 @@ function App() {
   const initialRoute = useMemo(() => readRouteState(), []);
   const [backendStatus, setBackendStatus] = useState<BackendStatus>("checking");
   const [statusText, setStatusText] = useState("Checking backend...");
+  const [connectionAttempt, setConnectionAttempt] = useState(0);
   const [activeView, setActiveView] = useState<ActiveView>(initialRoute.activeView);
   const [theme, setTheme] = useState<ThemeMode>(() =>
     window.localStorage.getItem("relay.theme") === "dark" ? "dark" : "light",
@@ -938,6 +942,11 @@ function App() {
   const [didAutoRunRoute, setDidAutoRunRoute] = useState(false);
   const [shareNotice, setShareNotice] = useState("");
   const profileLoadRequestId = useRef(0);
+  const pitchSearchRequestId = useRef(0);
+  const compareSearchRequestId = useRef(0);
+  const previousView = useRef(activeView);
+  const restoringHistory = useRef(false);
+  const [pendingRoute, setPendingRoute] = useState<RouteState | null>(null);
 
   function toggleTheme() {
     const nextTheme = theme === "dark" ? "light" : "dark";
@@ -955,37 +964,44 @@ function App() {
   useEffect(() => {
     let isMounted = true;
     let retryTimeout: number | undefined;
+    let healthController: AbortController | undefined;
+    let healthTimeout: number | undefined;
 
     function checkHealth(attempt = 1) {
-      getHealth().then((health) => {
+      healthController = new AbortController();
+      healthTimeout = window.setTimeout(() => healthController?.abort(), 12000);
+      getHealth(healthController.signal).then((health) => {
         if (!isMounted) return;
         setBackendStatus(health.status === "ok" ? "connected" : "error");
         setStatusText(
           health.status === "ok"
             ? "Backend connected"
-            : `Backend status: ${health.status}`,
+            : "Demo connection needs attention",
         );
+        if (health.status === "ok" && attempt > 1) void refreshCacheData();
       })
       .catch(() => {
         if (!isMounted) return;
-        if (attempt < 3) {
+        if (attempt < 5) {
           setBackendStatus("checking");
           setStatusText("Waking up demo backend...");
           retryTimeout = window.setTimeout(() => checkHealth(attempt + 1), 1800 * attempt);
           return;
         }
         setBackendStatus("error");
-        setStatusText("Demo backend unavailable. Try refreshing in a moment.");
-      });
+        setStatusText("Demo connection unavailable");
+      }).finally(() => window.clearTimeout(healthTimeout));
     }
 
     checkHealth();
 
     return () => {
       isMounted = false;
+      healthController?.abort();
+      window.clearTimeout(healthTimeout);
       if (retryTimeout) window.clearTimeout(retryTimeout);
     };
-  }, []);
+  }, [connectionAttempt]);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -1001,7 +1017,8 @@ function App() {
   useEffect(() => {
     try {
       const stored = window.localStorage.getItem("relay.savedComparisons");
-      setSavedComparisons(stored ? JSON.parse(stored) : []);
+      const parsed: unknown = stored ? JSON.parse(stored) : [];
+      setSavedComparisons(Array.isArray(parsed) ? parsed.filter((item) => item && typeof item.id === "string" && typeof item.name === "string" && item.filters && typeof item.filters === "object") : []);
     } catch {
       setSavedComparisons([]);
     }
@@ -1023,13 +1040,21 @@ function App() {
     );
     const currentUrl = `${window.location.pathname}${window.location.search}${window.location.hash}`;
     if (nextUrl !== currentUrl) {
-      window.history.replaceState(null, "", nextUrl);
+      if (previousView.current !== activeView && !restoringHistory.current) {
+        window.history.pushState(null, "", nextUrl);
+      } else {
+        window.history.replaceState(null, "", nextUrl);
+      }
     }
+    previousView.current = activeView;
+    restoringHistory.current = false;
   }, [activeView, filters, compareFilters, profilePitcherId, profilePitcherName, profileSeason, profilePitchType, heatmapMode, compareHeatmapMode]);
 
   useEffect(() => {
     function applyRouteFromHistory() {
       const route = readRouteState();
+      restoringHistory.current = true;
+      setPendingRoute(route);
       setActiveView(route.activeView);
       setHeatmapMode(route.heatmapMode);
       setCompareHeatmapMode(route.compareHeatmapMode);
@@ -1078,6 +1103,22 @@ function App() {
     window.addEventListener("popstate", applyRouteFromHistory);
     return () => window.removeEventListener("popstate", applyRouteFromHistory);
   }, []);
+
+  useEffect(() => {
+    if (!pendingRoute || pitchers.length === 0) return;
+    setPendingRoute(null);
+    setLastAppliedQuery("");
+    setExplorerFocus(null);
+    setCompareFocus(null);
+    if (pendingRoute.activeView === "profile") {
+      const pitcher = pitchers.find((candidate) => matchesPitcherInput(candidate, pendingRoute.profilePitcherId, pendingRoute.profilePitcherName));
+      if (pitcher) void loadPitcherProfileForPitcher(pitcher, pendingRoute.profileSeason);
+    } else if (pendingRoute.activeView === "explorer" && pendingRoute.hasPitchFilters) {
+      void runPitchSearch(pendingRoute.pitchFilters, pendingRoute.heatmapMode);
+    } else if (pendingRoute.activeView === "compare" && pendingRoute.hasCompareFilters) {
+      void runCompareSearch(pendingRoute.compareFilters);
+    }
+  }, [pendingRoute, pitchers]);
 
   useEffect(() => {
     function clearSelection(event: KeyboardEvent) {
@@ -1164,6 +1205,7 @@ function App() {
   }, [compareFilters, didAutoRunRoute, filters, heatmapMode, initialRoute, pitchers, profilePitcherId, profilePitcherName, profileSeason, profilePitchType]);
 
   useEffect(() => {
+    const controller = new AbortController();
     const timeoutId = window.setTimeout(() => {
       const pitcher = resolvableExplorerPitcher();
       getPitchFilterOptions({
@@ -1180,18 +1222,20 @@ function App() {
         events: filters.events,
         base_state: filters.base_state,
         location_filter: filters.location_filter,
-      })
+      }, controller.signal)
         .then((options) => {
+          if (controller.signal.aborted) return;
           setPitchOptions(options);
           setPitchOptionsError(null);
         })
         .catch((error: Error) => {
+          if (controller.signal.aborted) return;
           setPitchOptions(emptyPitchOptions);
           setPitchOptionsError(error.message);
         });
     }, 250);
 
-    return () => window.clearTimeout(timeoutId);
+    return () => { controller.abort(); window.clearTimeout(timeoutId); };
   }, [
     filters.pitcher_id,
     filters.pitcher_name,
@@ -1209,49 +1253,23 @@ function App() {
   ]);
 
   useEffect(() => {
-    setFilters((currentFilters) => {
-      const nextFilters = { ...currentFilters };
-      let changed = false;
-
-      if (
-        typeof currentFilters.pitch_type === "string" &&
-        currentFilters.pitch_type &&
-        pitchOptions.pitch_types.length > 0 &&
-        !splitPitchTypes(currentFilters.pitch_type).some((pitchType) => pitchOptions.pitch_types.includes(pitchType))
-      ) {
-        nextFilters.pitch_type = "";
-        changed = true;
-      }
-      if (
-        currentFilters.batter_hand &&
-        pitchOptions.batter_hands.length > 0 &&
-        !pitchOptions.batter_hands.includes(currentFilters.batter_hand)
-      ) {
-        nextFilters.batter_hand = "";
-        changed = true;
-      }
-
-      return changed ? nextFilters : currentFilters;
-    });
-  }, [pitchOptions.pitch_types, pitchOptions.batter_hands]);
-
-  useEffect(() => {
     const pitcher = resolvableComparePitcher();
     if (!pitcher) {
       setCompareOptions(emptyPitchOptions);
       return;
     }
 
+    const controller = new AbortController();
     const timeoutId = window.setTimeout(() => {
       getPitchFilterOptions({
         pitcher_id: String(pitcher.pitcher),
         pitcher_name: "",
-      })
-        .then((options) => setCompareOptions(options))
-        .catch(() => setCompareOptions(emptyPitchOptions));
+      }, controller.signal)
+        .then((options) => { if (!controller.signal.aborted) setCompareOptions(options); })
+        .catch(() => { if (!controller.signal.aborted) setCompareOptions(emptyPitchOptions); });
     }, 250);
 
-    return () => window.clearTimeout(timeoutId);
+    return () => { controller.abort(); window.clearTimeout(timeoutId); };
   }, [compareFilters.pitcher_id, compareFilters.pitcher_name, pitchers]);
 
   function matchesPitcherInput(
@@ -1374,9 +1392,9 @@ function App() {
       const missingPitchTypes = pitchTypesToCheck.filter((pitchType) => !options.pitch_types.includes(pitchType));
       diagnostics.push({
         label: "Pitch type exists",
-        status: missingPitchTypes.length === 0 ? "ok" : "fail",
+        status: missingPitchTypes.length < pitchTypesToCheck.length ? "ok" : "fail",
         detail:
-          missingPitchTypes.length === 0
+          missingPitchTypes.length < pitchTypesToCheck.length
             ? "This pitcher has matching pitch types in the cached data."
             : `${missingPitchTypes.map(formatPitchTypeWithCode).join(", ")} did not appear with the other filters.`,
       });
@@ -2127,6 +2145,7 @@ function App() {
       const parsedSkillCall = await parseNaturalLanguageQuery(query);
       setSkillCall(parsedSkillCall);
       rememberRecentQuery(query, parsedSkillCall);
+      await applyParsedSkillCall(query, parsedSkillCall);
     } catch (error) {
       setSkillCall(null);
       setAskError(error instanceof Error ? error.message : "Query parsing failed");
@@ -2342,11 +2361,14 @@ function App() {
   }
 
   async function runPitchSearch(searchFilters: PitchFilters, mode: HeatmapMode): Promise<ExplorerAnswerSnapshot | null> {
+    const requestId = ++pitchSearchRequestId.current;
     const completedFilters = completePitcherName(searchFilters);
     const pitcher = selectedPitcherForFilters(completedFilters);
     if (!pitcher) {
       setFilters(completedFilters);
       setSearchError("Choose a cached pitcher before searching.");
+      setIsSearching(false);
+      setIsHeatmapLoading(false);
       setNoResultsDiagnostics([]);
       setNoResultsSuggestions([]);
       return null;
@@ -2367,6 +2389,7 @@ function App() {
         getPitchDataQuality(queryFilters),
         getPitchSummary(queryFilters),
       ]);
+      if (requestId !== pitchSearchRequestId.current) return null;
       setResults(response.results);
       setResultCount(response.count);
       setTotalResultCount(response.total_count);
@@ -2388,6 +2411,7 @@ function App() {
               buildNoResultsSuggestions(queryFilters, scopedOptions, pitcher),
             ])
           : [[], []];
+      if (requestId !== pitchSearchRequestId.current) return null;
       setNoResultsDiagnostics(diagnostics);
       setNoResultsSuggestions(suggestions);
       setAskNotice(null);
@@ -2405,6 +2429,7 @@ function App() {
         noResultsSuggestions: suggestions,
       };
     } catch (error) {
+      if (requestId !== pitchSearchRequestId.current) return null;
       setResults([]);
       setResultCount(0);
       setTotalResultCount(0);
@@ -2415,11 +2440,14 @@ function App() {
       setNoResultsDiagnostics([]);
       setNoResultsSuggestions([]);
       setLastPitchSearchFilters(null);
+      if (requestId !== pitchSearchRequestId.current) return null;
       setSearchError(error instanceof Error ? error.message : "Search failed");
       return null;
     } finally {
-      setIsSearching(false);
-      setIsHeatmapLoading(false);
+      if (requestId === pitchSearchRequestId.current) {
+        setIsSearching(false);
+        setIsHeatmapLoading(false);
+      }
     }
   }
 
@@ -2428,7 +2456,7 @@ function App() {
   }
 
   async function copyCurrentUrl() {
-    const url = window.location.href;
+    const url = new URL(routeUrl(activeView, filters, compareFilters, profilePitcherId, profilePitcherName, profileSeason, profilePitchType, heatmapMode, compareHeatmapMode), window.location.origin).href;
     try {
       await navigator.clipboard.writeText(url);
       setShareNotice("Link copied");
@@ -2439,14 +2467,17 @@ function App() {
   }
 
   async function runCompareSearch(searchFilters: CompareFilters): Promise<CompareAnswerSnapshot | null> {
+    const requestId = ++compareSearchRequestId.current;
       setCompareFilters(searchFilters);
 
     if (!selectedPitcherForFilters(searchFilters)) {
+      setIsComparing(false);
       setCompareError("Choose a cached pitcher before comparing.");
       return null;
     }
 
     if (!searchFilters.a_start || !searchFilters.a_end || !searchFilters.b_start || !searchFilters.b_end) {
+      setIsComparing(false);
       setCompareError("Choose start and end dates for both periods.");
       return null;
     }
@@ -2457,6 +2488,7 @@ function App() {
     try {
       const queryFilters = pitcherIdQueryFilters(searchFilters);
       const response = await comparePitcher(queryFilters, compareHeatmapMode, true);
+      if (requestId !== compareSearchRequestId.current) return null;
       const nextPitchTypes = collectPitchTypes(response);
       setComparison(response);
       setComparePitchTypes(nextPitchTypes);
@@ -2475,13 +2507,15 @@ function App() {
         visiblePitchTypes: nextPitchTypes,
       };
     } catch (error) {
+      if (requestId !== compareSearchRequestId.current) return null;
       setComparison(null);
       setCompareHeatmapA(null);
       setCompareHeatmapB(null);
+      if (requestId !== compareSearchRequestId.current) return null;
       setCompareError(error instanceof Error ? error.message : "Comparison failed");
       return null;
     } finally {
-      setIsComparing(false);
+      if (requestId === compareSearchRequestId.current) setIsComparing(false);
     }
   }
 
@@ -2912,6 +2946,9 @@ function App() {
   }
 
   function clearPitchFilters() {
+    ++pitchSearchRequestId.current;
+    setIsSearching(false);
+    setIsHeatmapLoading(false);
     setFilters(initialFilters);
     setResults([]);
     setResultCount(0);
@@ -2975,6 +3012,8 @@ function App() {
   }
 
   function clearCompareFilters() {
+    ++compareSearchRequestId.current;
+    setIsComparing(false);
     setCompareFilters(initialCompareFilters);
     setComparison(null);
     setCompareError(null);
@@ -2987,6 +3026,8 @@ function App() {
   }
 
   function updateProfilePitcher(value: string) {
+    ++profileLoadRequestId.current;
+    setIsProfileLoading(false);
     setProfilePitcherName(value);
     setProfilePitcherId("");
     setProfileSeason("");
@@ -3046,7 +3087,7 @@ function App() {
       Boolean(nextSummary?.arsenal.some((pitch) => pitch.pitch_type === profilePitchType));
 
     setProfileSeason(season);
-    if (!shouldKeepPitchType) {
+    if (nextSummary && !shouldKeepPitchType) {
       setProfilePitchType("");
     }
     setProfileSummary(nextSummary);
@@ -3593,7 +3634,6 @@ function App() {
     }
 
     const sortedPitchers = [...pitchers].sort((a, b) => b.pitch_count - a.pitch_count);
-    const pitchTypes = cacheMetadata?.pitch_types ?? [];
     const findPitcher = (name: string) =>
       sortedPitchers.find((pitcher) => formatPersonName(pitcher.player_name).toLowerCase() === name.toLowerCase());
     const gausman = findPitcher("Kevin Gausman") ?? sortedPitchers[0];
@@ -3601,35 +3641,33 @@ function App() {
     const skubal = findPitcher("Tarik Skubal") ?? sortedPitchers[2] ?? sortedPitchers[0];
     const webb = findPitcher("Logan Webb") ?? sortedPitchers[3] ?? sortedPitchers[0];
     const multiSeasonPitcher =
-      skubal ??
+      (skubal.first_game_date.slice(0, 4) !== skubal.last_game_date.slice(0, 4) ? skubal : null) ??
       sortedPitchers.find(
         (pitcher) =>
           dateFromIso(pitcher.first_game_date).getFullYear() !==
           dateFromIso(pitcher.last_game_date).getFullYear(),
       ) ?? sortedPitchers[0];
-    const comparePitchPhrase =
-      pitchPhraseFromTypes(pitchTypes, ["KC", "CU", "SL", "ST", "CH", "FF"]) ?? "four seam fastballs";
 
     return [
       {
         label: "Pitcher Profile",
         query: `show ${formatPersonName(gausman.player_name)} ${latestProfileSeason(gausman)} splitter profile`,
-        detail: "Open a season-specific profile with pitch trends.",
+        detail: "Kevin Gausman / Splitter",
       },
       {
         label: "Pitch Search",
         query: `${formatPersonName(cease.player_name)} curveballs`,
-        detail: "Try a natural-language pitch query with smart pitch aliases.",
+        detail: "Dylan Cease / Curveballs",
       },
       {
         label: "Pitch Mix",
         query: `${formatPersonName(webb.player_name)} pitch mix ${latestProfileSeason(webb)}`,
-        detail: "Jump to arsenal usage for a cached season.",
+        detail: "Logan Webb / Arsenal usage",
       },
       {
         label: "Season Compare",
-        query: `compare ${formatPersonName(multiSeasonPitcher.player_name)} ${comparePitchPhrase} previous season vs current season same span`,
-        detail: "Compare pitch behavior across matching date spans.",
+        query: `compare ${formatPersonName(multiSeasonPitcher.player_name)} previous season vs current season same span`,
+        detail: "Tarik Skubal / Season changes",
       },
     ];
   }, [cacheMetadata?.pitch_types, pitchers]);
@@ -4071,11 +4109,12 @@ function App() {
   }
 
   return (
-    <main className="app-shell">
+    <main className="app-shell" id="workspace">
+      <a className="skip-link" href="#workspace-content">Skip to workspace</a>
       <header className="app-header">
-        <div>
-          <h1>Relay</h1>
-          <p>Ask questions, compare changes, and inspect cached Statcast pitch data.</p>
+        <div className="workspace-brand">
+          <img src="/favicon.svg" alt="" width="32" height="32" />
+          <div><h1>Relay</h1><p>Pitching intelligence</p></div>
         </div>
         <div className="header-actions">
           <button
@@ -4099,9 +4138,10 @@ function App() {
           >
             <Icon name={theme === "dark" ? "sun" : "moon"} />
           </button>
-          <div className={`status-pill status-pill--${backendStatus}`}>
+          <div role="status" className={`status-pill status-pill--${backendStatus}`}>
             <span className="status-dot" />
             <span>{statusText}</span>
+            {backendStatus === "error" ? <button className="connection-retry" onClick={() => { setBackendStatus("checking"); setStatusText("Reconnecting..."); setConnectionAttempt((value) => value + 1); void refreshCacheData(); }} type="button">Retry</button> : null}
           </div>
         </div>
       </header>
@@ -4109,6 +4149,7 @@ function App() {
       <nav className="view-tabs" aria-label="Relay views">
         <button
           className={activeView === "home" ? "view-tab is-active" : "view-tab"}
+          aria-current={activeView === "home" ? "page" : undefined}
           onClick={() => setActiveView("home")}
           type="button"
         >
@@ -4116,6 +4157,7 @@ function App() {
         </button>
         <button
           className={activeView === "profile" ? "view-tab is-active" : "view-tab"}
+          aria-current={activeView === "profile" ? "page" : undefined}
           onClick={() => {
             setActiveView("profile");
           }}
@@ -4125,6 +4167,7 @@ function App() {
         </button>
         <button
           className={activeView === "explorer" ? "view-tab is-active" : "view-tab"}
+          aria-current={activeView === "explorer" ? "page" : undefined}
           onClick={() => {
             setActiveView("explorer");
           }}
@@ -4134,6 +4177,7 @@ function App() {
         </button>
         <button
           className={activeView === "compare" ? "view-tab is-active" : "view-tab"}
+          aria-current={activeView === "compare" ? "page" : undefined}
           onClick={() => {
             setActiveView("compare");
           }}
@@ -4142,10 +4186,13 @@ function App() {
           Compare
         </button>
       </nav>
+      <div id="workspace-content" tabIndex={-1} />
+      <Suspense fallback={<div className="route-loading" role="status">Opening workspace...</div>}>
       <section className="home-section" hidden={activeView !== "home"} aria-labelledby="home-title">
         <div className="home-copy">
+          <span className="workspace-eyebrow">Your analysis starts here</span>
           <h2 id="home-title">Ask Relay</h2>
-          <p>Start with a plain-language baseball question. Relay will open the matching view and keep each answer in your workspace.</p>
+          <p>Explore an arsenal. Follow a pitch. Find what changed.</p>
         </div>
         <section className="ask-relay-panel" aria-label="Ask Relay">
           <form className="ask-relay-form" onSubmit={handleAskRelay}>
@@ -4159,20 +4206,21 @@ function App() {
               />
             </label>
             <button className="search-button" disabled={isParsingQuery || !askQuery.trim()} type="submit">
-              {isParsingQuery ? "Parsing..." : "Ask"}
+              {isParsingQuery ? "Working..." : "Ask Relay"}
             </button>
           </form>
           <div className="query-examples" aria-label="Guided demo questions">
-            <span>Demo Guide</span>
+            <span>Explore the dataset</span>
             {sampleQueries.map((example) => (
               <button
                 key={example.label}
+                disabled={isParsingQuery || pitchers.length === 0}
                 type="button"
-                onClick={() => setAskQuery(example.query)}
+                onClick={() => void openStoredQuery({ id: example.label, query: example.query, skill: "search_pitches", target: "", view: "explorer", created_at: "" })}
               >
                 <strong>{example.label}</strong>
                 <small>{example.detail}</small>
-                <em>{example.query}</em>
+                <span aria-hidden="true" className="demo-link-arrow">&rarr;</span>
               </button>
             ))}
           </div>
@@ -4283,7 +4331,7 @@ function App() {
         ))}
       </datalist>
 
-      <DataView
+      {activeView === "data" ? <DataView
         cacheMetadata={cacheMetadata}
         formatDate={formatDate}
         formatPersonName={formatPersonName}
@@ -4295,9 +4343,9 @@ function App() {
         }}
         pitcherError={pitcherError}
         pitchers={pitchers}
-      />
+      /> : null}
 
-      <PitcherProfileView
+      {activeView === "profile" ? <PitcherProfileView
         hidden={activeView !== "profile"}
         context={{
           pitcherError,
@@ -4332,9 +4380,9 @@ function App() {
           copyCurrentUrl,
           shareNotice,
         }}
-      />
+      /> : null}
 
-      <PitchExplorerView
+      {activeView === "explorer" ? <PitchExplorerView
         hidden={activeView !== "explorer"}
         context={{
           API_URL,
@@ -4386,9 +4434,9 @@ function App() {
           lastAppliedQuery: activeView === "explorer" ? lastAppliedQuery : "",
           focusedResultTarget: ""
         }}
-      />
+      /> : null}
 
-      <CompareView
+      {activeView === "compare" ? <CompareView
         hidden={activeView !== "compare"}
         context={{
           API_URL,
@@ -4424,6 +4472,7 @@ function App() {
           visiblePitchTypes,
           savedComparisons,
           setCompareFilters,
+          runCompareSearch,
           setComparePitchTypes,
           pitchTypes,
           comparePitchTypes,
@@ -4457,7 +4506,9 @@ function App() {
           lastAppliedQuery: activeView === "compare" ? lastAppliedQuery : "",
           focusedResultTarget: ""
         }}
-      />
+      /> : null}
+      </Suspense>
+      <footer className="workspace-footer"><span>Relay / Statcast analytics</span><span>{dataSummary ?? "Curated demo dataset"}</span></footer>
     </main>
   );
 }

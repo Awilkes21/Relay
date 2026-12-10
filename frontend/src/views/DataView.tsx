@@ -41,13 +41,6 @@ function denominatorLabel(denominator: string, count: number) {
   return countLabel(count, "pitch");
 }
 
-function sourceLabel(source: string | undefined) {
-  if (source === "manifest") return "Manifest";
-  if (source === "manifest+duckdb") return "Manifest + DuckDB";
-  if (source === "duckdb") return "DuckDB";
-  return source ?? "-";
-}
-
 function DataView({
   cacheMetadata,
   formatDate,
@@ -77,8 +70,7 @@ function DataView({
   const seasons = cacheMetadata?.seasons ?? [];
   const pitchTypes = cacheMetadata?.pitch_types ?? [];
   const qualityMetrics = cacheMetadata?.data_quality.metrics ?? [];
-  const showLocalCommands = import.meta.env.DEV;
-  const manifestGeneratedAt = cacheMetadata?.manifest?.generated_at
+  const updatedAt = cacheMetadata?.manifest?.generated_at
     ? new Date(cacheMetadata.manifest.generated_at).toLocaleString()
     : "-";
 
@@ -86,96 +78,71 @@ function DataView({
     <section className="page-section data-view" hidden={hidden} aria-labelledby="data-view-title">
       <div className="section-heading">
         <div>
-          <h2 id="data-view-title">Demo Data</h2>
-          <p>Review the curated Statcast coverage powering this Relay demo.</p>
+          <h2 id="data-view-title">Data coverage</h2>
+          <p>Statcast seasons, pitch types, and field availability.</p>
         </div>
         <button className="secondary-button" disabled={isRefreshing} onClick={onRefresh} type="button">
-          {isRefreshing ? "Refreshing..." : "Refresh Coverage"}
+          {isRefreshing ? "Refreshing..." : "Refresh coverage"}
         </button>
       </div>
 
-      {pitcherError ? <div className="error-banner">{pitcherError}</div> : null}
+      {pitcherError ? (
+        <div className="error-banner" role="alert">
+          {import.meta.env.DEV ? pitcherError : "Data coverage could not be refreshed. Please try again."}
+        </div>
+      ) : null}
 
-      <section className="data-overview-grid" aria-label="Cache overview">
+      <section className="data-overview-grid" aria-label="Coverage overview">
         <div className="metric-card">
           <span>Pitches</span>
-          <strong>{countLabel(cacheMetadata?.pitch_count ?? 0, "pitch")}</strong>
+          <strong>{(cacheMetadata?.pitch_count ?? 0).toLocaleString()}</strong>
         </div>
         <div className="metric-card">
           <span>Pitchers</span>
-          <strong>{countLabel(cacheMetadata?.pitcher_count ?? pitchers.length, "pitcher")}</strong>
+          <strong>{(cacheMetadata?.pitcher_count ?? pitchers.length).toLocaleString()}</strong>
         </div>
         <div className="metric-card">
-          <span>Cached Range</span>
+          <span>Date range</span>
           <strong>{formatDate(cacheMetadata?.first_game_date)} to {formatDate(cacheMetadata?.last_game_date)}</strong>
         </div>
         <div className="metric-card">
-          <span>Cache File</span>
+          <span>Dataset size</span>
           <strong>{formatBytes(cacheMetadata?.file_size_bytes)}</strong>
         </div>
       </section>
 
-      <section className={showLocalCommands ? "data-layout" : "data-layout data-layout--single"}>
+      <section className="data-layout data-layout--single">
         <section className="chart-panel data-cache-panel">
           <div className="chart-heading">
             <div>
-              <h3>Cache Coverage</h3>
-              <p>Cached seasons and pitch types currently available to Relay.</p>
+              <h3>Dataset details</h3>
             </div>
           </div>
-          <div className="data-chip-list" aria-label="Cached seasons">
-            {seasons.length ? seasons.map((season) => <span key={season}>{season}</span>) : <span>No seasons found</span>}
+          <div className="data-chip-list" aria-label="Seasons">
+            {seasons.length ? seasons.map((season) => <span key={season}>{season}</span>) : <span>No seasons available</span>}
           </div>
           <div className="data-cache-facts">
             <div>
-              <span>Metadata Source</span>
-              <strong>{sourceLabel(cacheMetadata?.source)}</strong>
+              <span>Seasons</span>
+              <strong>{seasons.length.toLocaleString()}</strong>
             </div>
             <div>
-              <span>Manifest Updated</span>
-              <strong>{manifestGeneratedAt}</strong>
+              <span>Last updated</span>
+              <strong>{updatedAt}</strong>
             </div>
             <div>
-              <span>Pitch Types</span>
-              <strong>{pitchTypes.length ? pitchTypes.slice(0, 10).join(", ") : "-"}</strong>
+              <span>Pitch types</span>
+              <strong>{pitchTypes.length ? pitchTypes.join(", ") : "-"}</strong>
             </div>
           </div>
         </section>
 
-        {showLocalCommands ? (
-          <section className="chart-panel data-cache-panel">
-            <div className="chart-heading">
-              <div>
-                <h3>Update Local Data</h3>
-                <p>Normal app requests read the existing cache; ingestion still runs from the terminal.</p>
-              </div>
-            </div>
-            <div className="data-command-list">
-              <div>
-                <span>Install portfolio demo cache</span>
-                <code>python scripts/prepare_demo_cache.py --skip-build --install</code>
-              </div>
-              <div>
-                <span>Build or extend cache</span>
-                <code>python scripts/ingest_statcast_batch.py --help</code>
-              </div>
-              <div>
-                <span>Build demo from local cache</span>
-                <code>python scripts/prepare_demo_cache.py --install</code>
-              </div>
-            </div>
-            <p className="data-helper-copy">
-              After ingestion completes, use Refresh Coverage so Relay reloads pitchers, seasons, and quality metrics.
-            </p>
-          </section>
-        ) : null}
       </section>
 
       <section className="chart-panel data-quality-panel">
         <div className="chart-heading">
           <div>
-            <h3>Data Quality</h3>
-            <p>Availability for fields used by charts and analysis.</p>
+            <h3>Field completeness</h3>
           </div>
         </div>
         <div className="data-quality-grid">
@@ -185,14 +152,14 @@ function DataView({
                 <span>{metric.label}</span>
                 <strong>{formatQualityRate(metric.available_rate)}</strong>
                 <small>
-                  {metric.available_count} of {denominatorLabel(metric.denominator, metric.denominator_count)} available
+                  {metric.available_count.toLocaleString()} of {denominatorLabel(metric.denominator, metric.denominator_count)} available
                 </small>
                 <small>{formatQualityRate(metric.missing_rate)} missing</small>
               </div>
             ))
           ) : (
             <div className="empty-state">
-              <p>No quality metrics were found in cache metadata.</p>
+              <p>Field completeness is unavailable.</p>
             </div>
           )}
         </div>
@@ -201,8 +168,7 @@ function DataView({
       <section className="chart-panel data-pitcher-panel">
         <div className="chart-heading">
           <div>
-            <h3>Cached Pitchers</h3>
-            <p>Search the local pitcher list and jump into a Pitcher Profile.</p>
+            <h3>Pitchers</h3>
           </div>
           <label className="data-pitcher-search">
             <span>Search pitchers</span>
@@ -224,14 +190,19 @@ function DataView({
                     {countLabel(pitcher.pitch_count, "pitch")} | {formatDate(pitcher.first_game_date)} to {formatDate(pitcher.last_game_date)}
                   </span>
                 </div>
-                <button className="secondary-button" onClick={() => onOpenPitcherProfile(pitcher)} type="button">
-                  Open Pitcher Profile
+                <button
+                  aria-label={`View profile for ${formatPersonName(pitcher.player_name)}`}
+                  className="secondary-button"
+                  onClick={() => onOpenPitcherProfile(pitcher)}
+                  type="button"
+                >
+                  View profile
                 </button>
               </div>
             ))
           ) : (
             <div className="empty-state">
-              <p>No cached pitchers matched.</p>
+              <p>{normalizedPitcherQuery ? "No pitchers match your search." : "No pitchers available."}</p>
             </div>
           )}
         </div>

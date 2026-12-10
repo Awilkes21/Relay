@@ -33,7 +33,6 @@ export type TimeSeriesDomain = {
   max: number;
 };
 
-const chartWidth = 720;
 const chartHeight = 220;
 const chartPadding = {
   top: 22,
@@ -44,6 +43,21 @@ const chartPadding = {
 const monthNames = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 export const trendMetrics: TrendMetric[] = ["velocity", "spin", "ivb", "hb"];
+
+function usePlotWidth() {
+  const ref = useRef<SVGSVGElement | null>(null);
+  const [width, setWidth] = useState(720);
+  useEffect(() => {
+    const element = ref.current;
+    if (!element) return;
+    const observer = new ResizeObserver(([entry]) => {
+      setWidth(Math.max(260, Math.min(720, entry.contentRect.width)));
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+  return { ref, width };
+}
 
 function formatNullableNumber(value: number | null, digits = 1) {
   return value === null ? "-" : value.toFixed(digits);
@@ -88,6 +102,7 @@ export function TrendChart({
   onToggleFocus?: () => void;
 }) {
   const panelRef = useRef<HTMLElement | null>(null);
+  const { ref: plotRef, width: chartWidth } = usePlotWidth();
   const [hoveredPointIndex, setHoveredPointIndex] = useState<number | null>(null);
   const config = metricConfig(metric);
   const points = data
@@ -201,8 +216,17 @@ export function TrendChart({
       </div>
       <svg
         className="profile-trend-chart"
+        ref={plotRef}
+        aria-label={`${config.label} by game, ${points.length} games. Use left and right arrow keys to inspect values.`}
+        tabIndex={0}
+        onKeyDown={(event) => {
+          if (!points.length || !["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+          event.preventDefault();
+          const current = hoveredPointIndex ?? points.length - 1;
+          setHoveredPointIndex(event.key === "Home" ? 0 : event.key === "End" ? points.length - 1 : Math.max(0, Math.min(points.length - 1, current + (event.key === "ArrowLeft" ? -1 : 1))));
+        }}
         onMouseLeave={() => setHoveredPointIndex(null)}
-        onMouseMove={inspectNearestPoint}
+        onPointerMove={inspectNearestPoint}
         role="img"
         viewBox={`0 0 ${chartWidth} ${chartHeight}`}
       >
@@ -220,7 +244,6 @@ export function TrendChart({
         ) : null}
         {points.map((point, index) => (
           <circle
-            aria-label={`${formatShortDate(point.date)}: ${formatNullableNumber(point.value, config.digits)} ${config.unit}`}
             className={isInspectingPoint && index === inspectedPointIndex ? "profile-trend-point is-active" : "profile-trend-point"}
             cx={x(index)}
             cy={y(point.value)}
@@ -228,7 +251,7 @@ export function TrendChart({
             onBlur={() => setHoveredPointIndex(null)}
             onFocus={() => setHoveredPointIndex(index)}
             r={isInspectingPoint && index === inspectedPointIndex ? "5" : "4"}
-            tabIndex={0}
+            tabIndex={-1}
           />
         ))}
         {points.length > 0 ? (
@@ -278,6 +301,8 @@ export function TimeSeriesChart({
   onInspectedBucketChange?: (bucket: string) => void;
 }) {
   const [hoveredBucketIndex, setHoveredBucketIndex] = useState<number | null>(null);
+  const { ref: plotRef, width: chartWidth } = usePlotWidth();
+  useEffect(() => setHoveredBucketIndex(null), [buckets]);
   const inspectedBucketIndex =
     hoveredBucketIndex === null ? Math.max(buckets.length - 1, 0) : hoveredBucketIndex;
   const inspectedBucket = buckets[inspectedBucketIndex] ?? "";
@@ -372,8 +397,16 @@ export function TimeSeriesChart({
       </div>
       <svg
         className="profile-time-series-chart"
+        ref={plotRef}
+        aria-label={`${title} by ${bucketMode}, ${buckets.length} periods. Use left and right arrow keys to inspect values.`}
+        tabIndex={0}
+        onKeyDown={(event) => {
+          if (!buckets.length || !["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+          event.preventDefault();
+          setHoveredBucketIndex(event.key === "Home" ? 0 : event.key === "End" ? buckets.length - 1 : Math.max(0, Math.min(buckets.length - 1, inspectedBucketIndex + (event.key === "ArrowLeft" ? -1 : 1))));
+        }}
         onMouseLeave={() => setHoveredBucketIndex(null)}
-        onMouseMove={inspectNearestBucket}
+        onPointerMove={inspectNearestBucket}
         role="img"
         viewBox={`0 0 ${chartWidth} ${chartHeight}`}
       >

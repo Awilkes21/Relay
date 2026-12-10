@@ -224,6 +224,8 @@ relay_project_design_overview.md
 frontend/node_modules/
 frontend/dist/
 frontend/*.log
+frontend/test-results/
+frontend/playwright-report/
 
 # Frontend env
 frontend/.env

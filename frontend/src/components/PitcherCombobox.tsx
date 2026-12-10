@@ -1,4 +1,4 @@
-import { useMemo, useState, type KeyboardEvent } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import type { CachedPitcher } from "../api";
 import { countLabel } from "../text";
 
@@ -28,9 +28,14 @@ function PitcherCombobox({
   onChange,
   onSelect,
   pitchers,
-  placeholder = "Choose a cached pitcher",
+  placeholder = "Choose a pitcher",
   value,
 }: PitcherComboboxProps) {
+  const generatedId = useId();
+  const inputId = id ?? generatedId;
+  const listboxId = `${inputId}-listbox`;
+  const menuRef = useRef<HTMLDivElement>(null);
+  const activeOptionRef = useRef<HTMLButtonElement>(null);
   const [isOpen, setIsOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
   const normalizedValue = value.trim().toLowerCase();
@@ -50,11 +55,23 @@ function PitcherCombobox({
 
     return matches.slice(0, MAX_VISIBLE_OPTIONS);
   }, [formatPersonName, hasEnoughQuery, normalizedValue, pitchers]);
-  const listboxId = id ? `${id}-listbox` : undefined;
+  const isExpanded = isOpen && !disabled;
+  const activeOptionIndex = Math.min(activeIndex, Math.max(options.length - 1, 0));
+  const activeOptionId = options[activeOptionIndex] ? `${listboxId}-option-${activeOptionIndex}` : undefined;
   const queryHint =
     LARGE_CACHE_MIN_QUERY_LENGTH - normalizedValue.length === 1
-      ? "Type 1 more character to search cached pitchers."
-      : `Type ${LARGE_CACHE_MIN_QUERY_LENGTH - normalizedValue.length} characters to search cached pitchers.`;
+      ? "Type 1 more character to search pitchers."
+      : `Type ${LARGE_CACHE_MIN_QUERY_LENGTH - normalizedValue.length} characters to search pitchers.`;
+
+  useEffect(() => {
+    if (!isExpanded || !activeOptionRef.current || !menuRef.current) return;
+
+    const optionBounds = activeOptionRef.current.getBoundingClientRect();
+    const menuBounds = menuRef.current.getBoundingClientRect();
+    if (optionBounds.top < menuBounds.top || optionBounds.bottom > menuBounds.bottom) {
+      activeOptionRef.current.scrollIntoView({ block: "nearest", inline: "nearest" });
+    }
+  }, [activeOptionId, isExpanded, options]);
 
   function selectPitcher(pitcher: CachedPitcher) {
     onSelect(pitcher);
@@ -64,19 +81,21 @@ function PitcherCombobox({
 
   function handleKeyDown(event: KeyboardEvent<HTMLInputElement>) {
     if (!isOpen && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
+      event.preventDefault();
       setIsOpen(true);
+      setActiveIndex(event.key === "ArrowUp" ? Math.max(options.length - 1, 0) : 0);
       return;
     }
 
     if (event.key === "ArrowDown") {
       event.preventDefault();
-      setActiveIndex((current) => Math.min(current + 1, Math.max(options.length - 1, 0)));
+      setActiveIndex(Math.min(activeOptionIndex + 1, Math.max(options.length - 1, 0)));
     } else if (event.key === "ArrowUp") {
       event.preventDefault();
-      setActiveIndex((current) => Math.max(current - 1, 0));
-    } else if (event.key === "Enter" && isOpen && options[activeIndex]) {
+      setActiveIndex(Math.max(activeOptionIndex - 1, 0));
+    } else if (event.key === "Enter" && isOpen && options[activeOptionIndex]) {
       event.preventDefault();
-      selectPitcher(options[activeIndex]);
+      selectPitcher(options[activeOptionIndex]);
     } else if (event.key === "Escape") {
       setIsOpen(false);
     }
@@ -93,13 +112,13 @@ function PitcherCombobox({
       }}
     >
       <input
-        aria-activedescendant={isOpen && options[activeIndex] ? `${listboxId}-option-${activeIndex}` : undefined}
+        aria-activedescendant={isExpanded ? activeOptionId : undefined}
         aria-autocomplete="list"
-        aria-controls={listboxId}
-        aria-expanded={isOpen}
+        aria-controls={isExpanded ? listboxId : undefined}
+        aria-expanded={isExpanded}
         autoComplete="off"
         disabled={disabled}
-        id={id}
+        id={inputId}
         onChange={(event) => {
           onChange(event.target.value);
           setIsOpen(true);
@@ -112,25 +131,27 @@ function PitcherCombobox({
         type="text"
         value={value}
       />
-      {isOpen && !disabled ? (
-        <div className="pitcher-combobox-menu" id={listboxId} role="listbox">
+      {isExpanded ? (
+        <div className="pitcher-combobox-menu" id={listboxId} ref={menuRef} role="listbox" tabIndex={-1}>
           {!hasEnoughQuery ? (
             <div className="pitcher-combobox-empty">{queryHint}</div>
           ) : options.length > 0 ? (
             options.map((pitcher, index) => (
               <button
-                aria-selected={index === activeIndex}
+                aria-selected={index === activeOptionIndex}
                 className={
-                  index === activeIndex
+                  index === activeOptionIndex
                     ? "pitcher-combobox-option is-active"
                     : "pitcher-combobox-option"
                 }
-                id={listboxId ? `${listboxId}-option-${index}` : undefined}
+                id={`${listboxId}-option-${index}`}
                 key={pitcher.pitcher}
                 onMouseDown={(event) => event.preventDefault()}
                 onMouseEnter={() => setActiveIndex(index)}
                 onClick={() => selectPitcher(pitcher)}
+                ref={index === activeOptionIndex ? activeOptionRef : null}
                 role="option"
+                tabIndex={-1}
                 type="button"
               >
                 <span>
@@ -143,7 +164,7 @@ function PitcherCombobox({
               </button>
             ))
           ) : (
-            <div className="pitcher-combobox-empty">No cached pitchers matched.</div>
+            <div className="pitcher-combobox-empty">No pitchers matched.</div>
           )}
         </div>
       ) : null}

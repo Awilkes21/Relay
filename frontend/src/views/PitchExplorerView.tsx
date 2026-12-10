@@ -3,6 +3,7 @@ import MovementChart from "../components/MovementChart";
 import PitchHeatmap from "../components/PitchHeatmap";
 import StrikeZoneChart from "../components/StrikeZoneChart";
 import Icon from "../components/Icon";
+import LoadingSkeleton from "../components/LoadingSkeleton";
 import { formatPitchType, formatPitchTypeWithCode } from "../pitchTypes";
 import { countLabel } from "../text";
 
@@ -218,28 +219,6 @@ function PitchExplorerView({ hidden, context }: PitchExplorerViewProps) {
     );
   }
 
-  function renderExplorerSkeleton() {
-    return (
-      <div className="loading-skeleton-stack" aria-label="Loading pitch results">
-        <section className="skeleton-panel">
-          <div className="skeleton-line skeleton-line--title" />
-          <div className="skeleton-metric-grid">
-            {Array.from({ length: 5 }, (_unused, index) => (
-              <div className="skeleton-metric" key={index}>
-                <div className="skeleton-line" />
-                <div className="skeleton-line skeleton-line--short" />
-              </div>
-            ))}
-          </div>
-        </section>
-        <section className="skeleton-panel skeleton-panel--chart">
-          <div className="skeleton-line skeleton-line--title" />
-          <div className="skeleton-chart" />
-        </section>
-      </div>
-    );
-  }
-
   function qualityMetric(key: string) {
     return dataQualityMetrics.find((metric) => metric.key === key);
   }
@@ -347,7 +326,7 @@ function PitchExplorerView({ hidden, context }: PitchExplorerViewProps) {
         <div className="section-heading">
           <div>
             <h2 id="pitch-explorer-title">Pitch Explorer</h2>
-            <p>Inspect cached Statcast pitch data and share the exact search.</p>
+            <p>Statcast pitch locations, movement, and outcomes.</p>
           </div>
           <div className="section-heading-actions">
             {shareNotice ? <span>{shareNotice}</span> : null}
@@ -527,7 +506,7 @@ function PitchExplorerView({ hidden, context }: PitchExplorerViewProps) {
           </>
         ) : null}
 
-        {isSearching ? renderExplorerSkeleton() : null}
+        {isSearching ? <LoadingSkeleton label="Loading pitch results" /> : null}
 
         {!isSearching && dataQualityPitchCount > 0 && dataQualityMetrics.length > 0 && shouldShowResult(["data_quality"]) ? (
           <section className="chart-panel data-quality-panel focus-scroll-target" id="relay-data-quality">
@@ -631,6 +610,7 @@ function PitchExplorerView({ hidden, context }: PitchExplorerViewProps) {
             </div>
           </section>
         ) : null}
+        <div className="explorer-chart-grid" hidden={!hasSearchResults || isSearching}>
         {!isSearching && shouldShowResult(["heatmap"]) ? (
         <div className="focus-scroll-target" id="relay-pitch-heatmap">
           {heatmapMode === "hard_contact" ? battedBallQualityNote() : null}
@@ -655,6 +635,7 @@ function PitchExplorerView({ hidden, context }: PitchExplorerViewProps) {
         </div>
         ) : null}
 
+        </div>
         {!isSearching && results.length > 0 && shouldShowResult(["table"]) ? (
           <div className="table-disclosure-bar focus-scroll-target" id="relay-pitch-table">
             <div>
