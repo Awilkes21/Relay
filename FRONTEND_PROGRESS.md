@@ -1,5 +1,15 @@
 # Frontend Progress
 
+## Active Research Redesign
+
+New brief read in full. Worktree started clean at 49f6bc4. Selected statistical-atlas identity: neutral white/graphite with restrained carmine interaction color. Audited backend formulas: whiff_rate uses all pitches, so current conventional 'Whiff Rate' naming needs correction. Backend contracts remain unchanged.
+
+In progress: real pitcher index/pinned watchlist on Home, configurable Explorer table, focused Profile analysis views, sample-aware Compare summaries, consistent pitch colors. Three bounded agents own nonoverlapping view modules; main owns App, identity, Home, tests and documentation. Test server on 127.0.0.1:8018 (session 35207).
+
+First implementation complete: Home index/pins, column preferences, Profile analysis tabs and sortable arsenal, factual Compare context and grouped table. Formula audit also found raw HB sign differed from aggregate/movement charts; raw display and HB sorting now use pitcher-view -pfx_x. Empty numeric cells render as dashes. Baseline and initial redesigned screenshots captured at desktop/mobile. Browser review fixed Home overflow and tab contrast; qualification now explicitly explains omitted noise. All agents finished; main owns integrated verification to avoid simultaneous test-artifact writes.
+
+Integrated pass: 22 browser checks passed in 29.8 seconds, covering presets, pinned pitchers, URL-restored analysis/month grouping, real-data HB sorting, exports, responsive frames and light/dark axe checks. Added compact ISO dates and 180px combined sticky identity columns; default pitch/contact/all table presets avoid excessive column toggling. Final all-viewport screenshot audit is complete with no page overflow. It revealed oversized comparison plots, a tiny-sample movement highlight, and raw-sign comparison HB cells. These are corrected in the next verification pass: adjacent primary plots at desktop, qualified highlights, pitcher-view values throughout tables/drilldown/comparison CSV. Raw pitch CSV remains source Statcast data.
+
 ## Active
 
 Completed. Final verification passed, including 17 browser tests in 23.6 seconds. Initial worktree was clean. The isolated loopback test server on port 8018 is being shut down at handoff; no user servers were changed.

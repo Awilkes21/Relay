@@ -25,6 +25,9 @@ export type TimeSeries = {
   key: string;
   label: string;
   color: string;
+  dash?: string;
+  methodology?: string;
+  sampleLabel?: string;
   points: TimeSeriesPoint[];
 };
 
@@ -63,10 +66,6 @@ function formatNullableNumber(value: number | null, digits = 1) {
   return value === null ? "-" : value.toFixed(digits);
 }
 
-function formatSignedNumber(value: number, digits = 1) {
-  return `${value > 0 ? "+" : ""}${value.toFixed(digits)}`;
-}
-
 function formatTrendValue(value: number | null, digits = 1, unit = "") {
   if (value === null) return "-";
   if (unit === "%") return `${(value * 100).toFixed(digits)}%`;
@@ -94,26 +93,28 @@ export function TrendChart({
   formatShortDate,
   isLarge = false,
   onToggleFocus,
+  color,
 }: {
   data: TrendDatum[];
   metric: TrendMetric;
   formatShortDate: (value: string) => string;
   isLarge?: boolean;
   onToggleFocus?: () => void;
+  color?: string;
 }) {
   const panelRef = useRef<HTMLElement | null>(null);
   const { ref: plotRef, width: chartWidth } = usePlotWidth();
   const [hoveredPointIndex, setHoveredPointIndex] = useState<number | null>(null);
   const config = metricConfig(metric);
   const points = data
-    .map((datum) => ({ ...datum, value: datum[metric] }))
-    .filter((datum): datum is TrendDatum & { value: number } => datum.value !== null);
+    .map((datum, index) => ({ ...datum, index, value: datum[metric] }))
+    .filter((datum): datum is TrendDatum & { index: number; value: number } => datum.value !== null);
   const values = points.map((point) => point.value);
   const min = Math.min(...values);
   const max = Math.max(...values);
   const paddedMin = values.length ? min - Math.max((max - min) * 0.12, metric === "spin" ? 30 : 0.5) : 0;
   const paddedMax = values.length ? max + Math.max((max - min) * 0.12, metric === "spin" ? 30 : 0.5) : 1;
-  const xSpan = Math.max(points.length - 1, 1);
+  const xSpan = Math.max(data.length - 1, 1);
   const ySpan = paddedMax - paddedMin || 1;
   const plotWidth = chartWidth - chartPadding.left - chartPadding.right;
   const plotHeight = chartHeight - chartPadding.top - chartPadding.bottom;
@@ -126,9 +127,17 @@ export function TrendChart({
     return chartPadding.top + ((paddedMax - value) / ySpan) * plotHeight;
   }
 
-  const path = points
-    .map((point, index) => `${index === 0 ? "M" : "L"} ${x(index).toFixed(1)} ${y(point.value).toFixed(1)}`)
-    .join(" ");
+  let previousHasValue = false;
+  const path = data.map((datum, index) => {
+    const value = datum[metric];
+    if (value === null) {
+      previousHasValue = false;
+      return "";
+    }
+    const segment = `${previousHasValue ? "L" : "M"} ${x(index).toFixed(1)} ${y(value).toFixed(1)}`;
+    previousHasValue = true;
+    return segment;
+  }).join(" ");
   const latest = points.at(-1);
   const isInspectingPoint = hoveredPointIndex !== null;
   const inspectedPoint =
@@ -138,19 +147,11 @@ export function TrendChart({
   const inspectedLabelAnchor =
     inspectedPointIndex < 0
       ? "end"
-      : inspectedPointIndex < points.length / 3
+      : (inspectedPoint?.index ?? 0) < data.length / 3
         ? "start"
-        : inspectedPointIndex > (points.length * 2) / 3
+        : (inspectedPoint?.index ?? 0) > (data.length * 2) / 3
           ? "end"
           : "middle";
-  const seasonAverage =
-    points.length && points.some((point) => point.count > 0)
-      ? points.reduce((sum, point) => sum + point.value * point.count, 0) /
-        points.reduce((sum, point) => sum + point.count, 0)
-      : null;
-  const inspectedDelta =
-    inspectedPoint && seasonAverage !== null ? inspectedPoint.value - seasonAverage : null;
-
   function inspectNearestPoint(event: MouseEvent<SVGSVGElement>) {
     if (!points.length) return;
 
@@ -158,7 +159,7 @@ export function TrendChart({
     const pointerX = ((event.clientX - bounds.left) / bounds.width) * chartWidth;
     const nearestIndex = points.reduce(
       (nearest, _point, index) =>
-        Math.abs(x(index) - pointerX) < Math.abs(x(nearest) - pointerX) ? index : nearest,
+        Math.abs(x(points[index].index) - pointerX) < Math.abs(x(points[nearest].index) - pointerX) ? index : nearest,
       0,
     );
     setHoveredPointIndex(nearestIndex);
@@ -186,24 +187,18 @@ export function TrendChart({
       <div className="chart-heading">
         <div>
           <h3>{config.label} ({config.unit})</h3>
-          <p>{isInspectingPoint ? "Nearest game average" : "Latest game average"}</p>
+          <p>{points.length ? isInspectingPoint ? "Nearest measured game" : "Latest measured game" : "No measured games"}</p>
         </div>
         {inspectedPoint ? (
           <div className="profile-trend-stat">
             <span>{formatShortDate(inspectedPoint.date)}</span>
             <strong>{formatNullableNumber(inspectedPoint.value, config.digits)} {config.unit}</strong>
-            <em>{countLabel(inspectedPoint.count, "pitch")}</em>
-            {inspectedDelta !== null ? (
-              <small>
-                {Math.abs(inspectedDelta) < 0.05
-                  ? "Even vs avg"
-                  : `${formatSignedNumber(inspectedDelta, config.digits)} ${config.unit} vs avg`}
-              </small>
-            ) : null}
+            <em title="All selected-type pitches in this game; some may lack this measurement.">{countLabel(inspectedPoint.count, "pitch")}</em>
           </div>
         ) : null}
         {onToggleFocus ? (
           <button
+            aria-expanded={isLarge}
             aria-label={isLarge ? `Collapse ${config.label} trend chart` : `Expand ${config.label} trend chart`}
             className="icon-action-button profile-trend-expand-button"
             onClick={onToggleFocus}
@@ -214,6 +209,8 @@ export function TrendChart({
           </button>
         ) : null}
       </div>
+      {points.length === 0 ? <p className="inline-note">No {config.label.toLowerCase()} measurements for this pitch in the selected season.</p> : null}
+      {points.length === 1 ? <p className="inline-note">One measured game; no between-game trend available.</p> : null}
       <svg
         className="profile-trend-chart"
         ref={plotRef}
@@ -232,12 +229,12 @@ export function TrendChart({
       >
         <line className="profile-trend-axis" x1={chartPadding.left} x2={chartPadding.left} y1={chartPadding.top} y2={chartHeight - chartPadding.bottom} />
         <line className="profile-trend-axis" x1={chartPadding.left} x2={chartWidth - chartPadding.right} y1={chartHeight - chartPadding.bottom} y2={chartHeight - chartPadding.bottom} />
-        {points.length > 1 ? <path className="profile-trend-line" d={path} /> : null}
+        {points.length > 1 ? <path className="profile-trend-line" d={path} style={color ? { stroke: color } : undefined} /> : null}
         {isInspectingPoint && inspectedPoint && inspectedPointIndex >= 0 ? (
           <line
             className="profile-trend-guide"
-            x1={x(inspectedPointIndex)}
-            x2={x(inspectedPointIndex)}
+            x1={x(inspectedPoint.index)}
+            x2={x(inspectedPoint.index)}
             y1={chartPadding.top}
             y2={chartHeight - chartPadding.bottom}
           />
@@ -245,14 +242,17 @@ export function TrendChart({
         {points.map((point, index) => (
           <circle
             className={isInspectingPoint && index === inspectedPointIndex ? "profile-trend-point is-active" : "profile-trend-point"}
-            cx={x(index)}
+            cx={x(point.index)}
             cy={y(point.value)}
             key={point.date}
             onBlur={() => setHoveredPointIndex(null)}
             onFocus={() => setHoveredPointIndex(index)}
             r={isInspectingPoint && index === inspectedPointIndex ? "5" : "4"}
             tabIndex={-1}
-          />
+            style={color ? { fill: color } : undefined}
+          >
+            <title>{formatShortDate(point.date)}: {formatTrendValue(point.value, config.digits, config.unit)}; {countLabel(point.count, "pitch")} total, measured count unavailable.</title>
+          </circle>
         ))}
         {points.length > 0 ? (
           <>
@@ -265,7 +265,7 @@ export function TrendChart({
             <text
               className="profile-trend-label profile-trend-label--date"
               textAnchor={inspectedLabelAnchor}
-              x={inspectedPointIndex >= 0 ? x(inspectedPointIndex) : chartWidth - chartPadding.right}
+              x={inspectedPoint ? x(inspectedPoint.index) : chartWidth - chartPadding.right}
               y={chartHeight - 7}
             >
               {inspectedPoint ? formatShortDate(inspectedPoint.date) : formatShortDate(points.at(-1)!.date)}
@@ -359,14 +359,17 @@ export function TimeSeriesChart({
   }
 
   function linePath(line: TimeSeries) {
-    return line.points
-      .map((point, index) => ({ point, index }))
-      .filter(({ point }) => point.value !== null)
-      .map(({ point, index }, pathIndex) => {
-        const value = point.value!;
-        return `${pathIndex === 0 ? "M" : "L"} ${x(index).toFixed(1)} ${y(value).toFixed(1)}`;
-      })
-      .join(" ");
+    let previousHasValue = false;
+    return buckets.map((bucket, index) => {
+      const value = pointForBucket(line, bucket)?.value;
+      if (value === null || value === undefined) {
+        previousHasValue = false;
+        return "";
+      }
+      const segment = `${previousHasValue ? "L" : "M"} ${x(index).toFixed(1)} ${y(value).toFixed(1)}`;
+      previousHasValue = true;
+      return segment;
+    }).join(" ");
   }
 
   useEffect(() => {
@@ -386,8 +389,8 @@ export function TimeSeriesChart({
             {series.map((line) => {
               const point = pointForBucket(line, inspectedBucket);
               return (
-                <em key={line.key}>
-                  <i style={{ background: line.color }} />
+                <em key={line.key} title={`${line.methodology ?? "Average of available measurements; pitch count may include missing measurements."} Sample: ${point?.count ?? 0} ${line.sampleLabel ?? "pitches"}.`}>
+                  <i style={{ background: line.color }} aria-hidden="true" />
                   {line.label}: {formatTrendValue(point?.value ?? null, digits, unit)}
                 </em>
               );
@@ -395,6 +398,8 @@ export function TimeSeriesChart({
           </div>
         </div>
       </div>
+      {values.length === 0 ? <p className="inline-note">No {title.toLowerCase()} observations for this selection.</p> : null}
+      {values.length > 0 && new Set(series.flatMap((line) => line.points.filter((point) => point.value !== null).map((point) => point.bucket))).size === 1 ? <p className="inline-note">One observed period; no between-period trend available.</p> : null}
       <svg
         className="profile-time-series-chart"
         ref={plotRef}
@@ -423,7 +428,7 @@ export function TimeSeriesChart({
         ) : null}
         {series.map((line) => (
           <g key={line.key}>
-            <path className="profile-time-series-line" d={linePath(line)} style={{ stroke: line.color }} />
+            <path className="profile-time-series-line" d={linePath(line)} style={{ stroke: line.color }} strokeDasharray={line.dash} />
             {line.points.map((point, index) =>
               point.value !== null ? (
                 <circle
@@ -433,7 +438,9 @@ export function TimeSeriesChart({
                   key={point.bucket}
                   r={index === inspectedBucketIndex && hoveredBucketIndex !== null ? "4.8" : "3.5"}
                   style={{ fill: line.color }}
-                />
+                >
+                  <title>{line.label}, {formatBucketLabel(point.bucket, bucketMode, formatShortDate)}: {formatTrendValue(point.value, digits, unit)}; {point.count} {line.sampleLabel ?? "pitches"}.</title>
+                </circle>
               ) : null,
             )}
           </g>

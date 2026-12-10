@@ -13,5 +13,5 @@ export function pluralize(count: number, singular: string, plural = defaultPlura
 }
 
 export function countLabel(count: number, singular: string, plural = defaultPlural(singular)) {
-  return `${count} ${pluralize(count, singular, plural)}`;
+  return `${count.toLocaleString("en-US")} ${pluralize(count, singular, plural)}`;
 }

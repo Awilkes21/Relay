@@ -33,6 +33,7 @@ test('season changes keep an existing pitch and trend expansion closes', async (
   await page.getByRole('button', { name: '2024', exact: true }).click();
   await expect(page.locator('.profile-hero h3')).toContainText('2024');
   await expect(page.locator('.profile-arsenal-row.is-active')).toContainText('Splitter');
+  await page.getByRole('tab', { name: 'Tracking', exact: true }).click();
   await page.getByRole('button', { name: 'Expand Velocity trend chart' }).click();
   await expect(page.locator('.profile-trend-panel--large')).toBeVisible();
   await page.getByRole('button', { name: 'Collapse Velocity trend chart' }).click();
@@ -107,14 +108,106 @@ test('invalid stored data does not prevent the workspace from loading', async ({
     localStorage.setItem('relay.recentQueries', '{"unexpected":true}');
     localStorage.setItem('relay.savedQueries', '[null, {"id":1}]');
     localStorage.setItem('relay.savedComparisons', '{}');
+    localStorage.setItem('relay.pinnedPitchers', '[null,"bad",{}]');
+    localStorage.setItem('relay.pitchExplorer.columns.v1', '{"bad":true}');
   });
   await page.goto('/');
-  await expect(page.getByRole('heading', { name: 'Ask Relay' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Research desk' })).toBeVisible();
   await expect(page.locator('.status-pill--connected')).toBeAttached();
+});
+
+test('pitcher index searches, sorts, pins locally and opens real analyses', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.locator('.index-table tbody tr')).toHaveCount(12);
+  await page.getByRole('checkbox', { name: 'Pin Kevin Gausman', exact: true }).check();
+  await page.getByRole('button', { name: 'Pinned (1)', exact: true }).click();
+  await expect(page.locator('.index-table tbody tr')).toHaveCount(1);
+  await page.reload();
+  await expect(page.getByRole('checkbox', { name: 'Pin Kevin Gausman', exact: true })).toBeChecked();
+  await page.getByRole('searchbox', { name: 'Find a pitcher', exact: true }).fill('cease');
+  await expect(page.locator('.index-table tbody tr')).toHaveCount(1);
+  await page.getByRole('button', { name: 'Explore Dylan Cease', exact: true }).click();
+  await expect(page.locator('.collapsed-search-bar')).toContainText('Dylan Cease');
+});
+
+test('research table remembers visible columns without changing full CSV export', async ({ page }) => {
+  await page.goto(explorer);
+  const table = page.getByRole('table', { name: 'Pitch results', exact: true });
+  await expect(table).toBeVisible();
+  await page.locator('.column-picker summary').click();
+  await page.locator('.column-picker').getByRole('checkbox', { name: 'Spin (rpm)', exact: true }).uncheck();
+  await expect(table.getByRole('columnheader', { name: /Spin/ })).toHaveCount(0);
+  await page.reload();
+  await expect(table.getByRole('columnheader', { name: /Spin/ })).toHaveCount(0);
+  await table.getByRole('button', { name: /Velocity/ }).click();
+  await expect(table.locator('th[aria-sort]')).not.toHaveCount(0);
+});
+
+test('profile analysis tabs preserve pitch and disclose rate methodology', async ({ page }) => {
+  await page.goto(profile);
+  await page.getByRole('tab', { name: 'Outcomes', exact: true }).click();
+  await page.getByRole('button', { name: 'Month', exact: true }).click();
+  await page.reload();
+  await expect(page.getByRole('tabpanel', { name: 'Outcomes', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Month', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.profile-arsenal-row.is-active')).toContainText('Splitter');
+  await page.getByText('Data & methodology', { exact: true }).click();
+  await expect(page.locator('.methodology')).toContainText('not swings');
+  await expect(page.getByRole('tabpanel', { name: 'Shape', exact: true })).toBeHidden();
+});
+
+test('table presets expose contact metrics and preserve custom choices', async ({ page }) => {
+  await page.goto(explorer);
+  const table = page.getByRole('table', { name: 'Pitch results', exact: true });
+  const preset = page.getByRole('combobox', { name: 'Pitch table columns', exact: true });
+  await expect(preset).toHaveValue('pitch');
+  await expect(table.getByRole('columnheader', { name: /xBA/ })).toHaveCount(0);
+  await preset.selectOption('contact');
+  await expect(table.getByRole('columnheader', { name: /xBA/ })).toHaveCount(1);
+  await expect(table.getByRole('columnheader', { name: /Velocity/ })).toHaveCount(0);
+  await page.reload();
+  await expect(preset).toHaveValue('contact');
+  await preset.selectOption('all');
+  await expect(table.getByRole('columnheader')).toHaveCount(18);
+  await page.locator('.column-picker summary').click();
+  await page.locator('.column-picker').getByRole('checkbox', { name: 'Batter', exact: true }).uncheck();
+  await expect(preset).toHaveValue('custom');
+});
+
+test('HB values and sorting agree with pitcher-view Statcast movement', async ({ page, request }) => {
+  const response = await request.get('/pitches?pitcher_id=656302&season=2025&pitch_type=KC&limit=500');
+  expect(response.ok()).toBeTruthy();
+  const raw = await response.json();
+  const values = raw.results.map((pitch: { pfx_x: number }) => -12 * pitch.pfx_x);
+  await page.goto(explorer);
+  const table = page.getByRole('table', { name: 'Pitch results', exact: true });
+  await expect(table).toBeVisible();
+  const labels = await table.locator('thead th').allTextContents();
+  const column = labels.findIndex((label) => label.includes('HB (in)'));
+  expect(column).toBeGreaterThan(0);
+  await table.getByRole('button', { name: 'Sort by HB (in)', exact: true }).click();
+  await expect(table.locator('tbody tr').first().locator('td').nth(column)).toHaveText(Math.min(...values).toFixed(1));
+  await table.getByRole('button', { name: 'Sort by HB (in)', exact: true }).click();
+  await expect(table.locator('tbody tr').first().locator('td').nth(column)).toHaveText(Math.max(...values).toFixed(1));
+});
+
+test('comparison HB matches chart perspective and avoids tiny-sample highlights', async ({ page }) => {
+  const loaded = page.waitForResponse((response) => new URL(response.url()).pathname === '/compare/pitcher' && response.ok());
+  await page.goto(compare);
+  const comparison = await (await loaded).json();
+  const expected = -comparison.deltas.average_horizontal_break.CH;
+  const row = page.locator('.comparison-table tbody tr').filter({ has: page.locator('td', { hasText: /^Changeup$/ }) });
+  await expect(row.locator('td').nth(12)).toHaveText(`${expected >= 0 ? '+' : ''}${expected.toFixed(1)}`);
+  await expect(page.locator('.movement-mover-callout')).not.toContainText('Splitter');
+  await expect(page.locator('.compare-context')).toContainText('Low sample (1-9 pitches): Splitter');
+  await page.getByRole('button', { name: 'Expand period tables', exact: true }).click();
+  const periodRow = page.locator('.comparison-panels .mini-table').first().locator('tbody tr').filter({ has: page.locator('td', { hasText: /^Changeup$/ }) });
+  await expect(periodRow.locator('td').nth(6)).toHaveText((-comparison.period_a.metrics.average_horizontal_break.CH).toFixed(1));
 });
 
 test('trend keyboard navigation changes readout and heatmap canvas is painted', async ({ page }) => {
   await page.goto(profile);
+  await page.getByRole('tab', { name: 'Tracking', exact: true }).click();
   const trend = page.locator('.profile-trend-chart').first();
   await trend.focus();
   await trend.press('Home');

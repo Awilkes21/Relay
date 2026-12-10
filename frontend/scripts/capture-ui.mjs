@@ -15,6 +15,7 @@ const routes = {
 };
 try {
   for (const [size, width] of [['desktop', 1440], ['mobile', 390], ['tablet', 768], ['laptop', 1280], ['dark', 1440]]) {
+    if (process.env.SNAPSHOT_SIZES && !process.env.SNAPSHOT_SIZES.split(',').includes(size)) continue;
     const page = await browser.newPage({ viewport: { width, height: 1000 } });
     if (size === 'dark') await page.addInitScript(() => localStorage.setItem('relay.theme', 'dark'));
     page.on('pageerror', (error) => console.log('PAGE ERROR', error.message));
@@ -26,7 +27,7 @@ try {
       if (name === 'explorer') await page.locator('.collapsed-search-bar').waitFor();
       if (name === 'compare') await page.locator('.compare-result-header').waitFor();
       await page.screenshot({ path: `${output}/${name}-${size}.png`, fullPage: true });
-      if (name === 'profile') await page.locator('.profile-trend-panel').first().screenshot({ path: `${output}/trend-detail-${size}.png` });
+      if (name === 'profile') await page.locator('.profile-trend-panel:visible, .profile-time-chart:visible').first().screenshot({ path: `${output}/trend-detail-${size}.png` });
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth > innerWidth);
       console.log(label, name, size, 'overflow:', overflow);
     }

@@ -4,6 +4,8 @@ import PitchHeatmap from "../components/PitchHeatmap";
 import StrikeZoneChart from "../components/StrikeZoneChart";
 import Icon from "../components/Icon";
 import LoadingSkeleton from "../components/LoadingSkeleton";
+import ResearchTable from "../components/ResearchTable";
+import type { PitchResult } from "../api";
 import { formatPitchType, formatPitchTypeWithCode } from "../pitchTypes";
 import { countLabel } from "../text";
 
@@ -24,8 +26,8 @@ type PitchExplorerViewContext = Record<string, any> & {
     actionLabel: string;
     filters: any;
   }>;
-  results: any[];
-  sortedResults: any[];
+  results: PitchResult[];
+  sortedResults: PitchResult[];
 };
 
 type PitchExplorerViewProps = {
@@ -90,7 +92,7 @@ function PitchExplorerView({ hidden, context }: PitchExplorerViewProps) {
   const [collapsedSections, setCollapsedSections] = useState({
     dataQuality: true,
     arsenal: false,
-    resultsTable: true,
+    resultsTable: false,
   });
 
   useEffect(() => {
@@ -105,7 +107,7 @@ function PitchExplorerView({ hidden, context }: PitchExplorerViewProps) {
     if (hasSearchResults) {
       setCollapsedSections((current) => ({
         ...current,
-        resultsTable: true,
+        resultsTable: false,
       }));
     }
   }, [hasSearchResults]);
@@ -371,38 +373,17 @@ function PitchExplorerView({ hidden, context }: PitchExplorerViewProps) {
               Cached range: {formatDate(selectedExplorerPitcher()?.first_game_date)} to{" "}
               {formatDate(selectedExplorerPitcher()?.last_game_date)}
             </div>
-          ) : resolvableExplorerPitcher() ? (
-            <div className="inline-note pitcher-first-note">
-              Press Search or leave the field to use {formatPersonName(resolvableExplorerPitcher()?.player_name)}.
-            </div>
-          ) : (
-            <div className="inline-note pitcher-first-note">
-              Choose a cached pitcher to unlock seasons, games, dates, pitch types, counts,
-              locations, and outcomes.
-            </div>
-          )}
-          <section className="filter-group compare-step">
-            <div className="compare-step-heading">
-              <span>1</span>
-              <div>
-                <h3>Choose Pitcher</h3>
-                <p>Select one cached pitcher first so seasons, games, pitch types, and ranges stay valid.</p>
-              </div>
-            </div>
+          ) : null}
+          <section className="filter-group">
+            <h3>Pitcher & Season</h3>
             <div className="filter-grid explorer-pitcher-grid">
               {renderPitchFilterField(pitchField("pitcher_name"))}
               {renderPitchFilterField(pitchField("season"))}
             </div>
           </section>
 
-          <section className="filter-group compare-step">
-            <div className="compare-step-heading">
-              <span>2</span>
-              <div>
-                <h3>Pick Time Window</h3>
-                <p>Use a single game for a clean start, or choose a season/date range for a broader sample.</p>
-              </div>
-            </div>
+          <section className="filter-group">
+            <h3>Time Window</h3>
             <div className="filter-grid explorer-time-grid">
               {renderPitchFilterField(pitchField("single_game"))}
               {renderPitchFilterField(pitchField("start_date"))}
@@ -410,14 +391,8 @@ function PitchExplorerView({ hidden, context }: PitchExplorerViewProps) {
             </div>
           </section>
 
-          <section className="filter-group compare-step">
-            <div className="compare-step-heading">
-              <span>3</span>
-              <div>
-                <h3>Filter Pitches</h3>
-                <p>Dial in arsenal, velocity, batter side, count, and location context.</p>
-              </div>
-            </div>
+          <section className="filter-group">
+            <h3>Pitch Filters</h3>
             <div className="filter-grid explorer-pitch-grid">
               {[
                 "pitch_type",
@@ -431,14 +406,8 @@ function PitchExplorerView({ hidden, context }: PitchExplorerViewProps) {
             </div>
           </section>
 
-          <section className="filter-group compare-step">
-            <div className="compare-step-heading">
-              <span>4</span>
-              <div>
-                <h3>Results & Display</h3>
-                <p>Optionally filter by pitch result or plate appearance result, then choose how many pitches to show.</p>
-              </div>
-            </div>
+          <details className="filter-group explorer-secondary-filters">
+            <summary>Results & Display</summary>
             <div className="filter-grid explorer-results-grid">
               {[
                 "description",
@@ -447,7 +416,7 @@ function PitchExplorerView({ hidden, context }: PitchExplorerViewProps) {
                 "limit",
               ].map((name) => renderPitchFilterField(pitchField(name)))}
             </div>
-          </section>
+          </details>
           {activePitchFilterList.length > 0 ? (
             <div className="active-filter-bar">
               <span>Active Filters</span>
@@ -585,12 +554,12 @@ function PitchExplorerView({ hidden, context }: PitchExplorerViewProps) {
                 <thead>
                   <tr>
                     <th>Pitch</th>
-                    <th>Count</th>
-                    <th>Usage</th>
-                    <th>Velo (mph)</th>
-                    <th>Spin (rpm)</th>
-                    <th>IVB (in)</th>
-                    <th>HB (in)</th>
+                    <th title="Number of matching pitches of this type.">Count</th>
+                    <th title="Pitches of this type divided by all matching pitches, independent of the display limit.">Usage</th>
+                    <th title="Average release speed in miles per hour among pitches with velocity data.">Velo (mph)</th>
+                    <th title="Average release spin rate in revolutions per minute among pitches with spin data.">Spin (rpm)</th>
+                    <th title="Average induced vertical break relative to a gravity-only trajectory, in inches.">IVB (in)</th>
+                    <th title="Average horizontal break in inches, pitcher-view: HB = -12 x Statcast pfx_x.">HB (in)</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -609,6 +578,70 @@ function PitchExplorerView({ hidden, context }: PitchExplorerViewProps) {
               </table>
             </div>
           </section>
+        ) : null}
+        {!isSearching && results.length > 0 && shouldShowResult(["table"]) ? (
+          <div className="table-disclosure-bar focus-scroll-target" id="relay-pitch-table">
+            <div>
+              <span>Pitch Table</span>
+              <strong>
+                {totalResultCount > resultCount
+                  ? `Showing ${resultCount} of ${countLabel(totalResultCount, "pitch")}`
+                  : countLabel(resultCount, "pitch")}
+              </strong>
+            </div>
+            <div className="results-header-actions">
+              {collapsedSections.resultsTable && !isFocusedResult ? (
+                <button
+                  className="secondary-button compact-action-button"
+                  onClick={() => void exportAllMatchingPitches()}
+                  type="button"
+                >
+                  Export All CSV
+                </button>
+              ) : null}
+              <button
+                aria-label={collapsedSections.resultsTable ? "Expand pitch table" : "Collapse pitch table"}
+                className="disclosure-button"
+                onClick={() => toggleSection("resultsTable")}
+                title={collapsedSections.resultsTable ? "Expand" : "Collapse"}
+                type="button"
+              >
+                {disclosureIcon(collapsedSections.resultsTable)}
+              </button>
+            </div>
+            {battedBallQualityNote()}
+          </div>
+        ) : null}
+
+        {!isSearching && shouldShowResult(["table"]) ? (
+          results.length > 0 ? (
+            <ResearchTable
+              hidden={collapsedSections.resultsTable && !isFocusedResult}
+              sortedResults={sortedResults}
+              renderSortableHeader={renderSortableHeader}
+              exportAllMatchingPitches={exportAllMatchingPitches}
+              formatDate={formatDate}
+              formatPersonName={formatPersonName}
+              formatBatter={formatBatter}
+              describePlateLocation={describePlateLocation}
+              formatBattedBall={formatBattedBall}
+              formatValue={formatValue}
+              formatNumber={formatNumber}
+              formatBreak={formatBreak}
+              formatDescription={formatDescription}
+              formatEvent={formatEvent}
+            />
+          ) : !shouldShowNoResultsDiagnostics && !searchError ? (
+            <div className="empty-state">
+              <p>
+                {isFocusedResult
+                    ? "No pitches matched this query. Try removing or modifying some filters."
+                  : selectedExplorerPitcher()
+                    ? "Run a search to see cached Statcast pitches."
+                    : "Choose a pitcher to begin exploring cached Statcast pitches."}
+              </p>
+            </div>
+          ) : null
         ) : null}
         <div className="explorer-chart-grid" hidden={!hasSearchResults || isSearching}>
         {!isSearching && shouldShowResult(["heatmap"]) ? (
@@ -636,112 +669,6 @@ function PitchExplorerView({ hidden, context }: PitchExplorerViewProps) {
         ) : null}
 
         </div>
-        {!isSearching && results.length > 0 && shouldShowResult(["table"]) ? (
-          <div className="table-disclosure-bar focus-scroll-target" id="relay-pitch-table">
-            <div>
-              <span>Pitch Table</span>
-              <strong>
-                {totalResultCount > resultCount
-                  ? `Showing ${resultCount} of ${countLabel(totalResultCount, "pitch")}`
-                  : countLabel(resultCount, "pitch")}
-              </strong>
-            </div>
-            <div className="results-header-actions">
-              {!isFocusedResult ? (
-                <button
-                  className="secondary-button compact-action-button"
-                  onClick={() => void exportAllMatchingPitches()}
-                  type="button"
-                >
-                  Export All CSV
-                </button>
-              ) : null}
-              <button
-                aria-label={collapsedSections.resultsTable ? "Expand pitch table" : "Collapse pitch table"}
-                className="disclosure-button"
-                onClick={() => toggleSection("resultsTable")}
-                title={collapsedSections.resultsTable ? "Expand" : "Collapse"}
-                type="button"
-              >
-                {disclosureIcon(collapsedSections.resultsTable)}
-              </button>
-            </div>
-            {battedBallQualityNote()}
-          </div>
-        ) : null}
-
-        {!isSearching && shouldShowResult(["table"]) ? (
-        <div className="table-wrap" hidden={results.length > 0 && collapsedSections.resultsTable && !isFocusedResult}>
-          {results.length > 0 ? (
-            <table>
-              <thead>
-                <tr>
-                  {renderSortableHeader("game_date", "Date")}
-                  {renderSortableHeader("player_name", "Pitcher")}
-                  {renderSortableHeader("batter_name", "Batter")}
-                  {renderSortableHeader("pitch_type", "Type")}
-                  {renderSortableHeader("release_speed", "Velocity (mph)")}
-                  {renderSortableHeader("release_spin_rate", "Spin (rpm)")}
-                  {renderSortableHeader("pfx_z", "IVB (in)")}
-                  {renderSortableHeader("pfx_x", "HB (in)")}
-                  {renderSortableHeader("location", "Location")}
-                  {renderSortableHeader("bb_type", "Contact")}
-                  {renderSortableHeader("launch_speed", "Exit Velo (mph)")}
-                  {renderSortableHeader("launch_angle", "Launch Angle (deg)")}
-                  {renderSortableHeader("hit_distance_sc", "Distance (ft)")}
-                  {renderSortableHeader("estimated_ba_using_speedangle", "xBA")}
-                  {renderSortableHeader("estimated_woba_using_speedangle", "xwOBA")}
-                  {renderSortableHeader("count", "Count")}
-                  {renderSortableHeader("description", "Description")}
-                  {renderSortableHeader("events", "Events")}
-                </tr>
-              </thead>
-              <tbody>
-                {sortedResults.map((pitch, index) => (
-                  <tr
-                    key={`${pitch.game_date}-${pitch.pitcher}-${pitch.batter}-${index}`}
-                  >
-                    <td>{formatDate(pitch.game_date)}</td>
-                    <td>{formatPersonName(pitch.player_name)}</td>
-                    <td>{formatBatter(pitch)}</td>
-                    <td>{formatPitchType(pitch.pitch_type)}</td>
-                    <td>{formatValue(pitch.release_speed)}</td>
-                    <td>{formatNumber(pitch.release_spin_rate, 0)}</td>
-                    <td>{formatBreak(pitch.pfx_z)}</td>
-                    <td>{formatBreak(pitch.pfx_x)}</td>
-                    <td>{describePlateLocation(pitch)}</td>
-                    <td>{formatBattedBall(pitch.bb_type)}</td>
-                    <td>{formatNumber(pitch.launch_speed)}</td>
-                    <td>{formatNumber(pitch.launch_angle, 0)}</td>
-                    <td>{formatNumber(pitch.hit_distance_sc, 0)}</td>
-                    <td>{formatNumber(pitch.estimated_ba_using_speedangle, 3)}</td>
-                    <td>{formatNumber(pitch.estimated_woba_using_speedangle, 3)}</td>
-                    <td>
-                      {pitch.balls ?? ""}
-                      {pitch.balls !== null || pitch.strikes !== null ? "-" : ""}
-                      {pitch.strikes ?? ""}
-                    </td>
-                    <td>{formatDescription(pitch.description)}</td>
-                    <td>{formatEvent(pitch.events)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          ) : (
-            <div className="empty-state">
-              <p>
-                {isSearching
-                  ? "Loading pitches..."
-                  : isFocusedResult
-                    ? "No pitches matched this query. Try removing or modifying some filters."
-                  : selectedExplorerPitcher()
-                    ? "Run a search to see cached Statcast pitches."
-                    : "Choose a pitcher to begin exploring cached Statcast pitches."}
-              </p>
-            </div>
-          )}
-        </div>
-        ) : null}
       </section>
   );
 }

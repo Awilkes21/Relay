@@ -39,6 +39,8 @@ const CompareMovementChart = lazy(() => import("./components/CompareMovementChar
 const CompareDeltaHeatmap = lazy(() => import("./components/CompareDeltaHeatmap"));
 import Icon from "./components/Icon";
 import PitcherCombobox from "./components/PitcherCombobox";
+import PitcherIndex from "./components/PitcherIndex";
+import Methodology from "./components/Methodology";
 import { formatPitchType, formatPitchTypeWithCode } from "./pitchTypes";
 import { countLabel } from "./text";
 import "./App.css";
@@ -47,6 +49,7 @@ import "./workspace.css";
 type BackendStatus = "checking" | "connected" | "error";
 type ActiveView = "home" | "data" | "profile" | "explorer" | "compare";
 type ThemeMode = "light" | "dark";
+type ProfileAnalysis = "Shape" | "Outcomes" | "Tracking";
 type ComparePreset =
   | "last30_previous30"
   | "month_month"
@@ -274,6 +277,8 @@ type RouteState = {
   profilePitcherName: string;
   profileSeason: string;
   profilePitchType: string;
+  profileAnalysis: ProfileAnalysis;
+  profileBucket: "game" | "month";
   heatmapMode: HeatmapMode;
   compareHeatmapMode: HeatmapMode;
   hasPitchFilters: boolean;
@@ -346,6 +351,8 @@ function readRouteState(): RouteState {
     profilePitcherName: params.get("pitcher_name") ?? "",
     profileSeason: params.get("season") ?? "",
     profilePitchType: params.get("pitch_type") ?? "",
+    profileAnalysis: params.get("analysis") === "Outcomes" ? "Outcomes" : params.get("analysis") === "Tracking" ? "Tracking" : "Shape",
+    profileBucket: params.get("bucket") === "month" ? "month" : "game",
     heatmapMode: validHeatmapMode(params.get("mode")),
     compareHeatmapMode: validHeatmapMode(params.get("mode")),
     hasPitchFilters: pitchRoute.hasFilters,
@@ -378,6 +385,8 @@ function routeUrl(
   profilePitchType: string,
   heatmapMode: HeatmapMode,
   compareHeatmapMode: HeatmapMode,
+  profileAnalysis: ProfileAnalysis,
+  profileBucket: "game" | "month",
 ) {
   const params = new URLSearchParams();
   if (activeView !== "home") params.set("view", activeView);
@@ -397,6 +406,8 @@ function routeUrl(
     if (profilePitcherName.trim()) params.set("pitcher_name", profilePitcherName.trim());
     if (profileSeason.trim()) params.set("season", profileSeason.trim());
     if (profilePitchType.trim()) params.set("pitch_type", profilePitchType.trim());
+    if (profileAnalysis !== "Shape") params.set("analysis", profileAnalysis);
+    if (profileBucket !== "game") params.set("bucket", profileBucket);
   }
 
   const query = params.toString();
@@ -709,7 +720,7 @@ function formatBattedBall(value: string | null | undefined) {
 }
 
 function formatBatter(pitch: PitchResult) {
-  return pitch.batter_name ?? "";
+  return pitch.batter_name || (pitch.batter === null ? "-" : `MLBAM ${pitch.batter}`);
 }
 
 function formatPersonName(value: string | null | undefined) {
@@ -740,6 +751,7 @@ function pitchPhraseFromTypes(pitchTypes: string[] | undefined, preferredTypes: 
 }
 
 function pitchSortValue(pitch: PitchResult, key: PitchSortKey) {
+  if (key === "pfx_x") return pitch.pfx_x === null ? null : -pitch.pfx_x;
   if (key === "batter_name") return formatBatter(pitch);
   if (key === "location") return describePlateLocation(pitch);
   if (key === "count") {
@@ -897,6 +909,8 @@ function App() {
   const [profilePitcherName, setProfilePitcherName] = useState(initialRoute.profilePitcherName);
   const [profileSeason, setProfileSeason] = useState(initialRoute.profileSeason);
   const [profilePitchType, setProfilePitchType] = useState(initialRoute.profilePitchType);
+  const [profileAnalysis, setProfileAnalysis] = useState<ProfileAnalysis>(initialRoute.profileAnalysis);
+  const [profileBucket, setProfileBucket] = useState(initialRoute.profileBucket);
   const [profileTotalPitchCount, setProfileTotalPitchCount] = useState(0);
   const [profileSummary, setProfileSummary] = useState<ProfileSummaryResponse | null>(null);
   const [profileSeasonSummaries, setProfileSeasonSummaries] = useState<Record<string, ProfileSummaryResponse>>({});
@@ -1037,6 +1051,8 @@ function App() {
       profilePitchType,
       heatmapMode,
       compareHeatmapMode,
+      profileAnalysis,
+      profileBucket,
     );
     const currentUrl = `${window.location.pathname}${window.location.search}${window.location.hash}`;
     if (nextUrl !== currentUrl) {
@@ -1048,7 +1064,7 @@ function App() {
     }
     previousView.current = activeView;
     restoringHistory.current = false;
-  }, [activeView, filters, compareFilters, profilePitcherId, profilePitcherName, profileSeason, profilePitchType, heatmapMode, compareHeatmapMode]);
+  }, [activeView, filters, compareFilters, profilePitcherId, profilePitcherName, profileSeason, profilePitchType, heatmapMode, compareHeatmapMode, profileAnalysis, profileBucket]);
 
   useEffect(() => {
     function applyRouteFromHistory() {
@@ -1091,6 +1107,8 @@ function App() {
         setProfilePitcherName(route.profilePitcherName);
         setProfileSeason(route.profileSeason);
         setProfilePitchType(route.profilePitchType);
+        setProfileAnalysis(route.profileAnalysis);
+        setProfileBucket(route.profileBucket);
         setProfileTotalPitchCount(0);
         setProfileSummary(null);
         setProfileSeasonSummaries({});
@@ -2456,7 +2474,7 @@ function App() {
   }
 
   async function copyCurrentUrl() {
-    const url = new URL(routeUrl(activeView, filters, compareFilters, profilePitcherId, profilePitcherName, profileSeason, profilePitchType, heatmapMode, compareHeatmapMode), window.location.origin).href;
+    const url = new URL(routeUrl(activeView, filters, compareFilters, profilePitcherId, profilePitcherName, profileSeason, profilePitchType, heatmapMode, compareHeatmapMode, profileAnalysis, profileBucket), window.location.origin).href;
     try {
       await navigator.clipboard.writeText(url);
       setShareNotice("Link copied");
@@ -4013,7 +4031,7 @@ function App() {
           <strong>{formatDelta(comparison.deltas.strike_rate, "rate")}</strong>
         </div>
         <div className="metric-card">
-          <span>Whiff Rate</span>
+          <span>Whiffs / pitch</span>
           <strong>{formatDelta(comparison.deltas.whiff_rate, "rate")}</strong>
         </div>
         <div className="metric-card">
@@ -4114,7 +4132,7 @@ function App() {
       <header className="app-header">
         <div className="workspace-brand">
           <img src="/favicon.svg" alt="" width="32" height="32" />
-          <div><h1>Relay</h1><p>Pitching intelligence</p></div>
+          <div><h1>Relay<span className="brand-rule" aria-hidden="true">/</span></h1><p>Baseball research</p></div>
         </div>
         <div className="header-actions">
           <button
@@ -4190,9 +4208,8 @@ function App() {
       <Suspense fallback={<div className="route-loading" role="status">Opening workspace...</div>}>
       <section className="home-section" hidden={activeView !== "home"} aria-labelledby="home-title">
         <div className="home-copy">
-          <span className="workspace-eyebrow">Your analysis starts here</span>
-          <h2 id="home-title">Ask Relay</h2>
-          <p>Explore an arsenal. Follow a pitch. Find what changed.</p>
+          <h2 id="home-title">Research desk</h2>
+          <p>Pitchers, pitch characteristics, and changes over time.</p>
         </div>
         <section className="ask-relay-panel" aria-label="Ask Relay">
           <form className="ask-relay-form" onSubmit={handleAskRelay}>
@@ -4269,6 +4286,16 @@ function App() {
             </div>
           ) : null}
         </section>
+        <PitcherIndex pitchers={pitchers} loading={isDataRefreshing} error={pitcherError} onOpen={(pitcher, view) => {
+          if (view === "profile") { openPitcherProfileFromContext({ pitcher }); return; }
+          if (view === "explorer") {
+            setActiveView("explorer");
+            setLastAppliedQuery("");
+            void runPitchSearch({ ...initialFilters, pitcher_id: String(pitcher.pitcher), pitcher_name: formatPersonName(pitcher.player_name), season: latestProfileSeason(pitcher) }, "all");
+          } else {
+            void applyParsedSkillCall(`Compare ${formatPersonName(pitcher.player_name)} seasons`, { skill: "compare_pitcher_periods", args: { pitcher_name: formatPersonName(pitcher.player_name), preset: "previous_current_season" }, warnings: [] }, { openFullPage: true });
+          }
+        }} />
         {homeAnswers.length > 0 ? (
           <section className="home-answer-stack" aria-label="Relay answers">
             {homeAnswers.map((answer) => {
@@ -4353,6 +4380,10 @@ function App() {
           profilePitcherName,
           profileSeason,
           profilePitchType,
+          profileAnalysis,
+          setProfileAnalysis,
+          profileBucket,
+          setProfileBucket,
           setProfilePitchType,
           profileSeasonOptions,
           updateProfileSeason,
@@ -4508,6 +4539,7 @@ function App() {
         }}
       /> : null}
       </Suspense>
+      <Methodology />
       <footer className="workspace-footer"><span>Relay / Statcast analytics</span><span>{dataSummary ?? "Curated demo dataset"}</span></footer>
     </main>
   );

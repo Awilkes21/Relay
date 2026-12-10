@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import type { PitcherCompareResponse } from "../api";
-import { formatPitchType } from "../pitchTypes";
+import { formatPitchType, pitchColor } from "../pitchTypes";
 import { countLabel } from "../text";
 import Icon from "./Icon";
 
@@ -40,19 +40,6 @@ const insetSize = 132;
 const insetPaddingInches = 1;
 const minInsetDomainInches = 2;
 
-const pitchColors: Record<string, string> = {
-  FF: "#1d4f7a",
-  SI: "#287271",
-  SL: "#b5651d",
-  CH: "#7b4ea3",
-  CU: "#9a3326",
-  FC: "#44633f",
-  FS: "#4b5565",
-};
-
-function pitchColor(pitchType: string) {
-  return pitchColors[pitchType] ?? "#2f6f9f";
-}
 
 function horizontalSideLabels(handedness: string | null) {
   if (handedness === "R") {
@@ -246,7 +233,7 @@ function CompareMovementChart({
     [comparison, visiblePitchTypes],
   );
   const largestMover = movementPairs
-    .filter((pair) => pair.distance !== null)
+    .filter((pair) => pair.distance !== null && !pair.lowSample)
     .sort((a, b) => (b.distance ?? 0) - (a.distance ?? 0))[0];
   const maxMovement = movementPairs.reduce((currentMax, pair) => {
     const points = [pair.a, pair.b].filter((point): point is MovementPoint => Boolean(point));
@@ -542,7 +529,7 @@ function CompareMovementChart({
             {sideLabels.left} / {sideLabels.right} | {periodBCompactLabel} minus {periodACompactLabel}
           </span>
           {largestMover ? (
-            <span className="movement-mover-callout">
+            <span className="movement-mover-callout" title="Largest observed movement change among pitch types with at least 10 pitches in both periods. Pitch counts may exceed measured movement samples; not a significance test.">
               Move: {formatPitchType(largestMover.pitchType)} {formatNumber(largestMover.distance)}"
             </span>
           ) : null}

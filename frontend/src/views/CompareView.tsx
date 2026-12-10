@@ -29,6 +29,13 @@ type CompareViewProps = {
   context: CompareViewContext;
 };
 
+const strikeEventsDefinition = "Comparison strike events / all pitches: called_strike, foul, foul_bunt, foul_tip, missed_bunt, swinging_strike, swinging_strike_blocked. Balls in play are excluded from the numerator.";
+const whiffsDefinition = "Comparison whiffs / all pitches: swinging_strike and swinging_strike_blocked only. Missed bunts are excluded from the numerator; the denominator is pitches, not swings.";
+
+function pitcherViewHB(value: number | null | undefined) {
+  return value == null ? null : -value;
+}
+
 function CompareView({ hidden, context }: CompareViewProps) {
   const {
     handleCompare,
@@ -67,7 +74,6 @@ function CompareView({ hidden, context }: CompareViewProps) {
     setComparePitchTypes,
     pitchTypes,
     comparePitchTypes,
-    topUsageDelta,
     formatDelta,
     formatDeltaWithUnit,
     compareHeatmapA,
@@ -297,18 +303,26 @@ function CompareView({ hidden, context }: CompareViewProps) {
     .split(",")
     .map((pitchType: string) => pitchType.trim())
     .filter(Boolean);
-  const newPitchTypes = comparison
-    ? pitchTypes.filter(
-        (pitchType) =>
-          (comparison.period_a.metrics.pitch_usage[pitchType]?.count ?? 0) === 0 &&
-          (comparison.period_b.metrics.pitch_usage[pitchType]?.count ?? 0) > 0,
-      )
-    : [];
-  const missingPitchTypes = comparison
-    ? pitchTypes.filter(
-        (pitchType) =>
-          (comparison.period_a.metrics.pitch_usage[pitchType]?.count ?? 0) > 0 &&
-          (comparison.period_b.metrics.pitch_usage[pitchType]?.count ?? 0) === 0,
+
+  function pitchCount(period: "a" | "b", pitchType: string): number {
+    return comparison?.[`period_${period}`].metrics.pitch_usage[pitchType]?.count ?? 0;
+  }
+
+  function pitchSampleLabel(pitchType: string) {
+    return `Period 1 n=${pitchCount("a", pitchType)}, Period 2 n=${pitchCount("b", pitchType)}`;
+  }
+
+  function sampleCountCell(period: "a" | "b", pitchType: string) {
+    const count = pitchCount(period, pitchType);
+    return <>{count}{count > 0 && count < 10 ? <small> (low n)</small> : null}</>;
+  }
+
+  const lowSamplePitchTypes = comparison
+    ? pitchTypes.filter((pitchType) =>
+        (["a", "b"] as const).some((period) => {
+          const count = pitchCount(period, pitchType);
+          return count > 0 && count < 10;
+        }),
       )
     : [];
 
@@ -317,34 +331,21 @@ function CompareView({ hidden, context }: CompareViewProps) {
     const periodACount = comparison.period_a.metrics.pitch_usage[pitchType]?.count ?? 0;
     const periodBCount = comparison.period_b.metrics.pitch_usage[pitchType]?.count ?? 0;
 
-    if (periodACount === 0 && periodBCount > 0) return "New in Period 2";
-    if (periodACount > 0 && periodBCount === 0) return "Missing in Period 2";
+    if (periodACount === 0 && periodBCount > 0) return "Only Period 2";
+    if (periodACount > 0 && periodBCount === 0) return "Only Period 1";
     return null;
   }
 
-  function largestDeltaWithUnit(
+  function topPitchTypeDelta(
     values: Record<string, number | null | undefined>,
-    unit: string,
-    digits = 1,
+    minimumCount = 0,
   ) {
-    const largest = Object.entries(values)
-      .filter((entry): entry is [string, number] => entry[1] !== null && entry[1] !== undefined)
-      .sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]))[0];
-
-    return largest ? `${formatPitchType(largest[0])} ${formatDeltaWithUnit(largest[1], "number", unit, digits)}` : "-";
-  }
-
-  function formatPointChange(value: number) {
-    return `${value > 0 ? "+" : ""}${(value * 100).toFixed(1)} pts`;
-  }
-
-  function directionPhrase(value: number, positive: string, negative: string) {
-    return value >= 0 ? positive : negative;
-  }
-
-  function topPitchTypeDelta(values: Record<string, number | null | undefined>) {
     return Object.entries(values)
-      .filter((entry): entry is [string, number] => entry[1] !== null && entry[1] !== undefined)
+      .filter((entry): entry is [string, number] =>
+        typeof entry[1] === "number" && Number.isFinite(entry[1]) &&
+        pitchCount("a", entry[0]) >= minimumCount &&
+        pitchCount("b", entry[0]) >= minimumCount,
+      )
       .sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]))[0] ?? null;
   }
 
@@ -360,57 +361,25 @@ function CompareView({ hidden, context }: CompareViewProps) {
 
     if (usageDelta && Math.abs(usageDelta[1]) >= 0.005) {
       insights.push(
-        `Period 2 used ${formatPitchType(usageDelta[0])} ${directionPhrase(
-          usageDelta[1],
-          "more often",
-          "less often",
-        )} (${formatPointChange(usageDelta[1])}).`,
+        `${formatPitchType(usageDelta[0])} usage ${usageDelta[1] > 0 ? "rose" : "fell"} ${Math.abs(usageDelta[1] * 100).toFixed(1)} percentage points (${pitchSampleLabel(usageDelta[0])}).`,
       );
     }
 
-    if (comparison.deltas.zone_rate !== null && Math.abs(comparison.deltas.zone_rate) >= 0.005) {
-      insights.push(
-        `Zone rate ${directionPhrase(comparison.deltas.zone_rate, "increased", "fell")} (${formatPointChange(
-          comparison.deltas.zone_rate,
-        )}).`,
-      );
-    }
-
-    if (comparison.deltas.whiff_rate !== null && Math.abs(comparison.deltas.whiff_rate) >= 0.005) {
-      insights.push(
-        `Whiff rate ${directionPhrase(comparison.deltas.whiff_rate, "improved", "dropped")} (${formatPointChange(
-          comparison.deltas.whiff_rate,
-        )}).`,
-      );
-    }
-
-    const velocityDelta = topPitchTypeDelta(comparison.deltas.average_velocity);
+    const velocityDelta = topPitchTypeDelta(comparison.deltas.average_velocity, 10);
     if (velocityDelta && Math.abs(velocityDelta[1]) >= 0.3) {
       insights.push(
-        `${formatPitchType(velocityDelta[0])} velocity ${directionPhrase(
-          velocityDelta[1],
-          "rose",
-          "fell",
-        )} ${Math.abs(velocityDelta[1]).toFixed(1)} mph.`,
+        `${formatPitchType(velocityDelta[0])} mean velocity ${velocityDelta[1] > 0 ? "rose" : "fell"} ${Math.abs(velocityDelta[1]).toFixed(1)} mph (${pitchSampleLabel(velocityDelta[0])}).`,
       );
     }
 
-    const spinDelta = topPitchTypeDelta(comparison.deltas.average_spin_rate);
+    const spinDelta = topPitchTypeDelta(comparison.deltas.average_spin_rate, 10);
     if (spinDelta && Math.abs(spinDelta[1]) >= 50) {
       insights.push(
-        `${formatPitchType(spinDelta[0])} spin ${directionPhrase(
-          spinDelta[1],
-          "rose",
-          "fell",
-        )} ${Math.abs(spinDelta[1]).toFixed(0)} rpm.`,
+        `${formatPitchType(spinDelta[0])} mean spin ${spinDelta[1] > 0 ? "rose" : "fell"} ${Math.abs(spinDelta[1]).toFixed(0)} rpm (${pitchSampleLabel(spinDelta[0])}).`,
       );
     }
 
-    if (insights.length === 0) {
-      return ["No major usage, command, whiff, velocity, or spin changes crossed the current summary thresholds."];
-    }
-
-    return insights.slice(0, 3);
+    return insights;
   }
 
   return (
@@ -446,6 +415,7 @@ function CompareView({ hidden, context }: CompareViewProps) {
                 <strong>{collapsedCompareSummary()}</strong>
               </div>
               <button
+                aria-expanded={!isSearchCollapsed}
                 className="secondary-button"
                 onClick={() => setIsSearchCollapsed((current) => !current)}
                 type="button"
@@ -516,6 +486,7 @@ function CompareView({ hidden, context }: CompareViewProps) {
                         const isSelected = selectedScopePitchTypes.includes(pitchType);
                         return (
                           <button
+                            aria-pressed={isSelected}
                             className={
                               isSelected
                                 ? "pitch-scope-chip is-active"
@@ -629,6 +600,7 @@ function CompareView({ hidden, context }: CompareViewProps) {
                             <span>{field.label.replace(`Period ${periodNumber} `, "")}</span>
                             {field.type === "select" ? (
                               <select
+                                aria-label={field.label}
                                 disabled={!compareDateRange}
                                 name={field.name}
                                 value={compareFilters[field.name]}
@@ -655,6 +627,7 @@ function CompareView({ hidden, context }: CompareViewProps) {
                               </select>
                             ) : (
                               <input
+                                aria-label={field.label}
                                 disabled={!compareDateRange}
                                 name={field.name}
                                 type={field.type}
@@ -734,6 +707,8 @@ function CompareView({ hidden, context }: CompareViewProps) {
                 </div>
                 <div className="save-row">
                   <input
+                    aria-label="Comparison name"
+                    id="compare-save-name"
                     placeholder="Name this comparison"
                     value={comparisonName}
                     onChange={(event) => setComparisonName(event.target.value)}
@@ -751,6 +726,7 @@ function CompareView({ hidden, context }: CompareViewProps) {
                       <strong>{countLabel(savedComparisons.length, "saved comparison")}</strong>
                     </div>
                     <button
+                      aria-expanded={!collapsedSections.savedComparisons}
                       aria-label={
                         collapsedSections.savedComparisons
                           ? "Expand saved comparisons"
@@ -804,6 +780,7 @@ function CompareView({ hidden, context }: CompareViewProps) {
                 <div className="display-pitch-chip-row" aria-label="Displayed pitch types">
                   {pitchTypes.map((pitchType) => (
                     <button
+                      aria-pressed={comparePitchTypes.includes(pitchType)}
                       className={
                         comparePitchTypes.includes(pitchType)
                           ? "pitch-display-chip is-active"
@@ -826,61 +803,60 @@ function CompareView({ hidden, context }: CompareViewProps) {
               </div>
               ) : null}
               {shouldShowResult(["summary"]) ? (
-              <section className="comparison-insight-card">
-                <span>What changed?</span>
-                <ul>
-                  {comparisonInsightItems().map((insight) => (
-                    <li key={insight}>{insight}</li>
-                  ))}
-                </ul>
+              <section className="compare-context focus-scroll-target" id="relay-compare-summary" aria-labelledby="compare-context-title">
+                <h3 id="compare-context-title">Comparison Context</h3>
+                <div className="table-wrap">
+                  <table className="mini-table" style={{ fontVariantNumeric: "tabular-nums" }}>
+                    <caption>All matching pitches. Change = Period 2 minus Period 1; rate changes in percentage points.</caption>
+                    <thead>
+                      <tr>
+                        <th scope="col">Metric</th>
+                        <th scope="col">Period 1</th>
+                        <th scope="col">Period 2</th>
+                        <th scope="col">Change</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr>
+                        <th scope="row">Pitches</th>
+                        <td>{comparison.period_a.metrics.pitch_count}</td>
+                        <td>{comparison.period_b.metrics.pitch_count}</td>
+                        <td>{formatDeltaWithUnit(comparison.deltas.pitch_count, "number", "", 0)}</td>
+                      </tr>
+                      {[
+                        { key: "strike_rate", label: "Strike events / pitch", definition: strikeEventsDefinition },
+                        { key: "whiff_rate", label: "Whiffs / pitch", definition: whiffsDefinition },
+                        { key: "zone_rate", label: "Zone rate", definition: "Pitches inside a fixed zone (plate_x -0.83 to 0.83 ft, plate_z 1.5 to 3.5 ft) / pitches with both location coordinates." },
+                      ].map((metric) => (
+                        <tr key={metric.key}>
+                          <th scope="row"><abbr title={metric.definition}>{metric.label}</abbr></th>
+                          <td>{formatRate(comparison.period_a.metrics[metric.key])}</td>
+                          <td>{formatRate(comparison.period_b.metrics[metric.key])}</td>
+                          <td>{formatDelta(comparison.deltas[metric.key], "rate")}</td>
+                        </tr>
+                      ))}
+                      <tr>
+                        <th scope="row">Mean arm angle (deg)</th>
+                        <td>{formatNumber(comparison.period_a.metrics.arm_angle, 1)}</td>
+                        <td>{formatNumber(comparison.period_b.metrics.arm_angle, 1)}</td>
+                        <td>{formatDeltaWithUnit(comparison.deltas.arm_angle, "number", "", 1)}</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+                <p>{comparisonInsightItems().join(" ")}</p>
+                <p className="field-help">
+                  Descriptive changes, not evidence of improvement. Velocity/spin highlights require at least 10 pitches of the type in each period; pitch totals are not counts of non-missing measurements.
+                </p>
+                {lowSamplePitchTypes.length > 0 ? (
+                  <p className="contextual-quality-note">
+                    Low sample (1-9 pitches): {lowSamplePitchTypes.map((pitchType) => `${formatPitchType(pitchType)} (${pitchSampleLabel(pitchType)})`).join("; ")}. Usage and other estimates may be unstable.
+                  </p>
+                ) : null}
               </section>
               ) : null}
 
-              {shouldShowResult(["summary"]) ? (
-              <div className="comparison-summary focus-scroll-target" id="relay-compare-summary">
-                <div className="metric-card">
-                  <span>Usage Delta</span>
-                  <strong>{topUsageDelta}</strong>
-                </div>
-                <div className="metric-card">
-                  <span>Pitch-Type Velo Delta</span>
-                  <strong>{largestDeltaWithUnit(comparison.deltas.average_velocity, "mph")}</strong>
-                </div>
-                <div className="metric-card">
-                  <span>Pitch-Type Spin Delta</span>
-                  <strong>{largestDeltaWithUnit(comparison.deltas.average_spin_rate, "rpm", 0)}</strong>
-                </div>
-                <div className="metric-card">
-                  <span>Pitch Count</span>
-                  <strong>{formatDelta(comparison.deltas.pitch_count, "number")}</strong>
-                </div>
-                <div className="metric-card">
-                  <span>Strike Rate</span>
-                  <strong>{formatDelta(comparison.deltas.strike_rate, "rate")}</strong>
-                </div>
-                <div className="metric-card">
-                  <span>Whiff Rate</span>
-                  <strong>{formatDelta(comparison.deltas.whiff_rate, "rate")}</strong>
-                </div>
-                <div className="metric-card">
-                  <span>Zone Rate</span>
-                  <strong>{formatDelta(comparison.deltas.zone_rate, "rate")}</strong>
-                </div>
-                <div className="metric-card">
-                  <span>Arm Angle</span>
-                  <strong>{formatDeltaWithUnit(comparison.deltas.arm_angle, "number", "deg", 1)}</strong>
-                </div>
-                <div className="metric-card">
-                  <span>Arsenal Changes</span>
-                  <strong>
-                    {newPitchTypes.length + missingPitchTypes.length === 0
-                      ? "None"
-                      : `${newPitchTypes.length} new / ${missingPitchTypes.length} missing`}
-                  </strong>
-                </div>
-              </div>
-              ) : null}
-
+              <div className={isFocusedResult ? "compare-visuals compare-visuals--focused" : "compare-visuals"}>
               {shouldShowResult(["movement", "movement_diff"]) ? (
               <div className="focus-scroll-target" id="relay-compare-movement">
                 {compareArmAngleQualityNote()}
@@ -892,6 +868,24 @@ function CompareView({ hidden, context }: CompareViewProps) {
                 />
               </div>
               ) : null}
+              {shouldShowResult(["location_delta"]) ? (
+              <div className="focus-scroll-target" id="relay-delta-heatmap">
+                <CompareDeltaHeatmap
+                  periodA={compareHeatmapA}
+                  periodB={compareHeatmapB}
+                  isLoading={isCompareHeatmapLoading}
+                  onLoadHeatmaps={() => void loadCompareHeatmaps(compareFilters, compareHeatmapMode)}
+                  periodAStart={comparison.period_a.start}
+                  periodAEnd={comparison.period_a.end}
+                  periodBStart={comparison.period_b.start}
+                  periodBEnd={comparison.period_b.end}
+                  pitcherHand={comparison.pitcher_hand}
+                  pitchType={compareFilters.pitch_type}
+                  batterHand={compareFilters.batter_hand}
+                />
+              </div>
+              ) : null}
+              </div>
 
               {shouldShowResult(["heatmap", "period_heatmaps"]) ? (
               <div className="results-header focus-scroll-target" id="relay-period-heatmaps">
@@ -910,6 +904,7 @@ function CompareView({ hidden, context }: CompareViewProps) {
                         : "Load Heatmaps"}
                   </button>
                   <button
+                    aria-expanded={!collapsedSections.periodHeatmaps}
                     aria-label={collapsedSections.periodHeatmaps ? "Expand period heatmaps" : "Collapse period heatmaps"}
                     className="disclosure-button"
                     onClick={() => toggleSection("periodHeatmaps")}
@@ -945,29 +940,12 @@ function CompareView({ hidden, context }: CompareViewProps) {
               </div>
               ) : null}
 
-              {shouldShowResult(["location_delta"]) ? (
-              <div className="focus-scroll-target" id="relay-delta-heatmap">
-                <CompareDeltaHeatmap
-                  periodA={compareHeatmapA}
-                  periodB={compareHeatmapB}
-                  isLoading={isCompareHeatmapLoading}
-                  onLoadHeatmaps={() => void loadCompareHeatmaps(compareFilters, compareHeatmapMode)}
-                  periodAStart={comparison.period_a.start}
-                  periodAEnd={comparison.period_a.end}
-                  periodBStart={comparison.period_b.start}
-                  periodBEnd={comparison.period_b.end}
-                  pitcherHand={comparison.pitcher_hand}
-                  pitchType={compareFilters.pitch_type}
-                  batterHand={compareFilters.batter_hand}
-                />
-              </div>
-              ) : null}
-
               {shouldShowResult(["period_tables"]) ? (
               <div className="results-header focus-scroll-target" id="relay-period-tables">
                 <h3>Period Tables</h3>
                 <div className="results-header-actions">
                   <button
+                    aria-expanded={!collapsedSections.periodTables}
                     aria-label={collapsedSections.periodTables ? "Expand period tables" : "Collapse period tables"}
                     className="disclosure-button"
                     onClick={() => toggleSection("periodTables")}
@@ -989,11 +967,11 @@ function CompareView({ hidden, context }: CompareViewProps) {
                     <strong>{comparison.period_a.metrics.pitch_count}</strong>
                   </div>
                   <div className="summary-row">
-                    <span>Strike Rate</span>
+                    <abbr title={strikeEventsDefinition}>Strike events / pitch</abbr>
                     <strong>{formatRate(comparison.period_a.metrics.strike_rate)}</strong>
                   </div>
                   <div className="summary-row">
-                    <span>Whiff Rate</span>
+                    <abbr title={whiffsDefinition}>Whiffs / pitch</abbr>
                     <strong>{formatRate(comparison.period_a.metrics.whiff_rate)}</strong>
                   </div>
                   <div className="summary-row">
@@ -1001,9 +979,11 @@ function CompareView({ hidden, context }: CompareViewProps) {
                     <strong>{formatRate(comparison.period_a.metrics.zone_rate)}</strong>
                   </div>
                   <table className="mini-table">
+                    <caption>Period 1 pitch totals; low n = 1-9 pitches. Means may use fewer measured pitches.</caption>
                     <thead>
                       <tr>
                         <th>Pitch</th>
+                        <th>Pitches</th>
                         <th>Usage</th>
                         <th>Velo (mph)</th>
                         <th>Spin (rpm)</th>
@@ -1016,6 +996,7 @@ function CompareView({ hidden, context }: CompareViewProps) {
                       {visiblePitchTypes.map((pitchType) => (
                         <tr key={pitchType}>
                           <td>{formatPitchType(pitchType)}</td>
+                          <td>{sampleCountCell("a", pitchType)}</td>
                           <td>
                             {formatRate(
                               comparison.period_a.metrics.pitch_usage[pitchType]
@@ -1045,9 +1026,9 @@ function CompareView({ hidden, context }: CompareViewProps) {
                           </td>
                           <td>
                             {formatNumber(
-                              comparison.period_a.metrics.average_horizontal_break[
+                              pitcherViewHB(comparison.period_a.metrics.average_horizontal_break[
                                 pitchType
-                              ],
+                              ]),
                             )}
                           </td>
                           <td>
@@ -1070,11 +1051,11 @@ function CompareView({ hidden, context }: CompareViewProps) {
                     <strong>{comparison.period_b.metrics.pitch_count}</strong>
                   </div>
                   <div className="summary-row">
-                    <span>Strike Rate</span>
+                    <abbr title={strikeEventsDefinition}>Strike events / pitch</abbr>
                     <strong>{formatRate(comparison.period_b.metrics.strike_rate)}</strong>
                   </div>
                   <div className="summary-row">
-                    <span>Whiff Rate</span>
+                    <abbr title={whiffsDefinition}>Whiffs / pitch</abbr>
                     <strong>{formatRate(comparison.period_b.metrics.whiff_rate)}</strong>
                   </div>
                   <div className="summary-row">
@@ -1082,9 +1063,11 @@ function CompareView({ hidden, context }: CompareViewProps) {
                     <strong>{formatRate(comparison.period_b.metrics.zone_rate)}</strong>
                   </div>
                   <table className="mini-table">
+                    <caption>Period 2 pitch totals; low n = 1-9 pitches. Means may use fewer measured pitches.</caption>
                     <thead>
                       <tr>
                         <th>Pitch</th>
+                        <th>Pitches</th>
                         <th>Usage</th>
                         <th>Velo (mph)</th>
                         <th>Spin (rpm)</th>
@@ -1097,6 +1080,7 @@ function CompareView({ hidden, context }: CompareViewProps) {
                       {visiblePitchTypes.map((pitchType) => (
                         <tr key={pitchType}>
                           <td>{formatPitchType(pitchType)}</td>
+                          <td>{sampleCountCell("b", pitchType)}</td>
                           <td>
                             {formatRate(
                               comparison.period_b.metrics.pitch_usage[pitchType]
@@ -1126,9 +1110,9 @@ function CompareView({ hidden, context }: CompareViewProps) {
                           </td>
                           <td>
                             {formatNumber(
-                              comparison.period_b.metrics.average_horizontal_break[
+                              pitcherViewHB(comparison.period_b.metrics.average_horizontal_break[
                                 pitchType
-                              ],
+                              ]),
                             )}
                           </td>
                           <td>
@@ -1157,13 +1141,17 @@ function CompareView({ hidden, context }: CompareViewProps) {
                         "relay-comparison.csv",
                         visiblePitchTypes.map((pitchType) => ({
                           pitch_type: pitchType,
+                          period_1_pitch_count: pitchCount("a", pitchType),
+                          period_2_pitch_count: pitchCount("b", pitchType),
                           period_1_usage: comparison.period_a.metrics.pitch_usage[pitchType]?.rate,
                           period_2_usage: comparison.period_b.metrics.pitch_usage[pitchType]?.rate,
                           period_2_minus_period_1_usage_delta: comparison.deltas.pitch_usage[pitchType]?.rate,
+                          period_1_velocity: comparison.period_a.metrics.average_velocity[pitchType],
+                          period_2_velocity: comparison.period_b.metrics.average_velocity[pitchType],
                           period_2_minus_period_1_velocity_delta: comparison.deltas.average_velocity[pitchType],
                           period_2_minus_period_1_spin_delta: comparison.deltas.average_spin_rate[pitchType],
                           period_2_minus_period_1_ivb_delta: comparison.deltas.average_induced_vertical_break[pitchType],
-                          period_2_minus_period_1_hb_delta: comparison.deltas.average_horizontal_break[pitchType],
+                          period_2_minus_period_1_pitcher_view_hb_delta_inches: pitcherViewHB(comparison.deltas.average_horizontal_break[pitchType]),
                           period_2_minus_period_1_arm_angle_delta: comparison.deltas.average_arm_angle[pitchType],
                         })),
                       )
@@ -1173,6 +1161,7 @@ function CompareView({ hidden, context }: CompareViewProps) {
                     Export CSV
                   </button>
                   <button
+                    aria-expanded={!collapsedSections.diffTable}
                     aria-label={collapsedSections.diffTable ? "Expand pitch-type diff table" : "Collapse pitch-type diff table"}
                     className="disclosure-button"
                     onClick={() => toggleSection("diffTable")}
@@ -1186,21 +1175,32 @@ function CompareView({ hidden, context }: CompareViewProps) {
               ) : null}
               {shouldShowResult(["table", "comparison_table"]) ? (
               <div className="table-wrap" hidden={collapsedSections.diffTable && !isFocusedResult}>
-                <table className="comparison-table">
+                <table className="comparison-table" style={{ fontVariantNumeric: "tabular-nums" }}>
+                  <caption>
+                    Period 2 minus Period 1. Usage change in percentage points. Low n = 1-9 pitches; means may use fewer measured pitches. Only Period 1/2 means observed only in that filtered sample, not an arsenal addition or removal.
+                  </caption>
                   <thead>
                     <tr>
-                      <th>Pitch</th>
-                      <th>Status</th>
-                      <th>Period 1 Usage</th>
-                      <th>Period 2 Usage</th>
-                      <th>Period 2 minus Period 1 Usage</th>
-                      <th>Period 1 Velo (mph)</th>
-                      <th>Period 2 Velo (mph)</th>
-                      <th>Period 2 minus Period 1 Velo (mph)</th>
-                      <th>Period 2 minus Period 1 Spin (rpm)</th>
-                      <th>Period 2 minus Period 1 IVB (in)</th>
-                      <th>Period 2 minus Period 1 HB (in)</th>
-                      <th>Period 2 minus Period 1 Arm (deg)</th>
+                      <th scope="col" rowSpan={2}>Pitch</th>
+                      <th scope="col" rowSpan={2}>Observed</th>
+                      <th scope="colgroup" colSpan={2}>Pitches</th>
+                      <th scope="colgroup" colSpan={3}>Usage (%)</th>
+                      <th scope="colgroup" colSpan={3}>Mean velo (mph)</th>
+                      <th scope="colgroup" colSpan={4}>Mean changes (P2 - P1)</th>
+                    </tr>
+                    <tr>
+                      <th scope="col">P1 n</th>
+                      <th scope="col">P2 n</th>
+                      <th scope="col">P1</th>
+                      <th scope="col">P2</th>
+                      <th scope="col">Change (pp)</th>
+                      <th scope="col">P1</th>
+                      <th scope="col">P2</th>
+                      <th scope="col">Change</th>
+                      <th scope="col">Spin (rpm)</th>
+                      <th scope="col">IVB (in)</th>
+                      <th scope="col">HB (in)</th>
+                      <th scope="col">Arm (deg)</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -1209,10 +1209,10 @@ function CompareView({ hidden, context }: CompareViewProps) {
                         className={[
                           "clickable-row",
                           drilldownPitchType === pitchType ? "is-selected" : "",
-                          pitchAvailabilityStatus(pitchType) === "New in Period 2"
+                          pitchAvailabilityStatus(pitchType) === "Only Period 2"
                             ? "is-new-pitch"
                             : "",
-                          pitchAvailabilityStatus(pitchType) === "Missing in Period 2"
+                          pitchAvailabilityStatus(pitchType) === "Only Period 1"
                             ? "is-missing-pitch"
                             : "",
                         ]
@@ -1220,13 +1220,22 @@ function CompareView({ hidden, context }: CompareViewProps) {
                           .join(" ")}
                         key={pitchType}
                         onClick={() => loadPitchTypeDrilldown(pitchType)}
+                        onKeyDown={(event) => {
+                          if (event.key === "Enter" || event.key === " ") {
+                            event.preventDefault();
+                            loadPitchTypeDrilldown(pitchType);
+                          }
+                        }}
+                        tabIndex={0}
+                        aria-label={`${formatPitchType(pitchType)}: ${pitchSampleLabel(pitchType)}`}
+                        aria-selected={drilldownPitchType === pitchType}
                       >
                         <td>{formatPitchType(pitchType)}</td>
                         <td>
                           {pitchAvailabilityStatus(pitchType) ? (
                             <span
                               className={
-                                pitchAvailabilityStatus(pitchType) === "New in Period 2"
+                                pitchAvailabilityStatus(pitchType) === "Only Period 2"
                                   ? "status-badge status-badge--new"
                                   : "status-badge status-badge--missing"
                               }
@@ -1237,6 +1246,8 @@ function CompareView({ hidden, context }: CompareViewProps) {
                             <span className="status-badge">Both</span>
                           )}
                         </td>
+                        <td>{sampleCountCell("a", pitchType)}</td>
+                        <td>{sampleCountCell("b", pitchType)}</td>
                         <td>
                           {formatRate(
                             comparison.period_a.metrics.pitch_usage[pitchType]
@@ -1250,39 +1261,41 @@ function CompareView({ hidden, context }: CompareViewProps) {
                           )}
                         </td>
                         <td>
-                          {formatDelta(
-                            comparison.deltas.pitch_usage[pitchType]?.rate,
-                            "rate",
+                          {formatDeltaWithUnit(
+                            comparison.deltas.pitch_usage[pitchType]?.rate == null
+                              ? null
+                              : comparison.deltas.pitch_usage[pitchType].rate * 100,
+                            "number", "", 1,
                           )}
                         </td>
                         <td>
-                          {formatNumberWithUnit(
+                          {formatNumber(
                             comparison.period_a.metrics.average_velocity[
                               pitchType
                             ],
-                            "mph",
+                            1,
                           )}
                         </td>
                         <td>
-                          {formatNumberWithUnit(
+                          {formatNumber(
                             comparison.period_b.metrics.average_velocity[
                               pitchType
                             ],
-                            "mph",
+                            1,
                           )}
                         </td>
                         <td>
                           {formatDeltaWithUnit(
                             comparison.deltas.average_velocity[pitchType],
                             "number",
-                            "mph",
+                            "", 1,
                           )}
                         </td>
                         <td>
                           {formatDeltaWithUnit(
                             comparison.deltas.average_spin_rate[pitchType],
                             "number",
-                            "rpm",
+                            "",
                             0,
                           )}
                         </td>
@@ -1292,21 +1305,21 @@ function CompareView({ hidden, context }: CompareViewProps) {
                               pitchType
                             ],
                             "number",
-                            "in",
+                            "", 1,
                           )}
                         </td>
                         <td>
                           {formatDeltaWithUnit(
-                            comparison.deltas.average_horizontal_break[pitchType],
+                            pitcherViewHB(comparison.deltas.average_horizontal_break[pitchType]),
                             "number",
-                            "in",
+                            "", 1,
                           )}
                         </td>
                         <td>
                           {formatDeltaWithUnit(
                             comparison.deltas.average_arm_angle[pitchType],
                             "number",
-                            "deg",
+                            "", 1,
                           )}
                         </td>
                       </tr>
@@ -1321,7 +1334,8 @@ function CompareView({ hidden, context }: CompareViewProps) {
                     <div>
                       <h3>{formatPitchType(drilldownPitchType)} Pitch Drilldown</h3>
                       <p>
-                        Selected pitch type from the diff table. Press Escape or clear selection to close.
+                        {pitchSampleLabel(drilldownPitchType)}.
+                        {lowSamplePitchTypes.includes(drilldownPitchType) ? " Low sample (1-9 pitches); estimates may be unstable." : ""}
                       </p>
                     </div>
                     <span>
@@ -1364,7 +1378,8 @@ function CompareView({ hidden, context }: CompareViewProps) {
                         ),
                       },
                       {
-                        label: "Whiff Rate",
+                        label: "Whiffs / pitch",
+                        definition: whiffsDefinition,
                         period1: formatRate(
                           comparison.period_a.metrics.whiff_rate_by_pitch_type[drilldownPitchType],
                         ),
@@ -1455,21 +1470,21 @@ function CompareView({ hidden, context }: CompareViewProps) {
                       {
                         label: "HB",
                         period1: formatNumberWithUnit(
-                          comparison.period_a.metrics.average_horizontal_break[
+                          pitcherViewHB(comparison.period_a.metrics.average_horizontal_break[
                             drilldownPitchType
-                          ],
+                          ]),
                           "in",
                         ),
                         period2: formatNumberWithUnit(
-                          comparison.period_b.metrics.average_horizontal_break[
+                          pitcherViewHB(comparison.period_b.metrics.average_horizontal_break[
                             drilldownPitchType
-                          ],
+                          ]),
                           "in",
                         ),
                         delta: formatDeltaWithUnit(
-                          comparison.deltas.average_horizontal_break[
+                          pitcherViewHB(comparison.deltas.average_horizontal_break[
                             drilldownPitchType
-                          ],
+                          ]),
                           "number",
                           "in",
                         ),
@@ -1496,7 +1511,7 @@ function CompareView({ hidden, context }: CompareViewProps) {
                       },
                     ].map((metric) => (
                       <div className="drilldown-summary-card" key={metric.label}>
-                        <span>{metric.label}</span>
+                        <span title={metric.definition}>{metric.label}</span>
                         <strong>{metric.delta}</strong>
                         <small>
                           Period 1 {metric.period1} | Period 2 {metric.period2}
@@ -1509,6 +1524,7 @@ function CompareView({ hidden, context }: CompareViewProps) {
                     <div className="results-header-actions">
                       <span>First 25 pitches from each period</span>
                       <button
+                        aria-expanded={!collapsedSections.drilldownPitches}
                         aria-label={collapsedSections.drilldownPitches ? "Expand pitch samples" : "Collapse pitch samples"}
                         className="disclosure-button"
                         onClick={() => toggleSection("drilldownPitches")}

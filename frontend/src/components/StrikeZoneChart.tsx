@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import type { PitchResult } from "../api";
-import { formatPitchType } from "../pitchTypes";
+import { formatPitchType, pitchColor } from "../pitchTypes";
 import { countLabel } from "../text";
 import Icon from "./Icon";
 
@@ -58,15 +58,6 @@ const zoneMiddle = (zoneTop + zoneBottom) / 2;
 const zoneCenterX = (zoneLeft + zoneRight) / 2;
 const zoomLevels = [1, 1.5, 2] as const;
 
-const pitchColors: Record<string, string> = {
-  FF: "#1d4f7a",
-  SI: "#287271",
-  SL: "#b5651d",
-  CH: "#7b4ea3",
-  CU: "#9a3326",
-  FC: "#44633f",
-  FS: "#4b5565",
-};
 
 const resultColors: Record<string, string> = {
   ball: "#8b95a6",
@@ -148,9 +139,6 @@ function pitcherViewX(plateX: number) {
   return plateX * -1;
 }
 
-function pitchColor(pitchType: string | null) {
-  return pitchType ? pitchColors[pitchType] ?? "#2f6f9f" : "#7f92a8";
-}
 
 function titleCaseCode(value: string | null | undefined) {
   if (!value) return "-";
@@ -877,7 +865,7 @@ function StrikeZoneChart({ pitches }: StrikeZoneChartProps) {
             <strong>{formatRate(selectedBucket.strikeRate)}</strong>
           </div>
           <div>
-            <span>Whiff Rate</span>
+            <span>Whiffs / pitch</span>
             <strong>{formatRate(selectedBucket.whiffRate)}</strong>
           </div>
           <div>
@@ -960,7 +948,7 @@ function StrikeZoneChart({ pitches }: StrikeZoneChartProps) {
             <strong>{similarPitchSet.length}</strong>
           </div>
           <div>
-            <span>Similar Whiff</span>
+            <span>Similar whiffs / pitch</span>
             <strong>{formatRate(summaryRate(similarPitchSet, isWhiff))}</strong>
           </div>
           <div>

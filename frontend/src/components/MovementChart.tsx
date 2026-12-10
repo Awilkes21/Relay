@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { PitchResult } from "../api";
-import { formatPitchType } from "../pitchTypes";
+import { formatPitchType, pitchColor } from "../pitchTypes";
 import { countLabel } from "../text";
 import Icon from "./Icon";
 
@@ -20,15 +20,6 @@ const padding = 92;
 const minDomainInches = 30;
 const domainPaddingInches = 3;
 
-const pitchColors: Record<string, string> = {
-  FF: "#1d4f7a",
-  SI: "#287271",
-  SL: "#b5651d",
-  CH: "#7b4ea3",
-  CU: "#9a3326",
-  FC: "#44633f",
-  FS: "#4b5565",
-};
 
 function scaleX(value: number, domainMax: number) {
   return padding + ((value + domainMax) / (domainMax * 2)) * (width - padding * 2);
@@ -38,9 +29,6 @@ function scaleY(value: number, domainMax: number) {
   return height - padding - ((value + domainMax) / (domainMax * 2)) * (height - padding * 2);
 }
 
-function pitchColor(pitchType: string | null) {
-  return pitchType ? pitchColors[pitchType] ?? "#2f6f9f" : "#7f92a8";
-}
 
 function pitcherViewHorizontalBreak(pfxX: number) {
   return pfxX * -12;
