@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import type { CachedPitcher } from "../api";
 
 type SortKey = "name" | "pitch_count" | "first_game_date" | "last_game_date";
@@ -6,6 +6,8 @@ type Props = {
   pitchers: CachedPitcher[];
   loading: boolean;
   error: string | null;
+  pins: number[];
+  onTogglePin: (id: number) => void;
   onOpen: (pitcher: CachedPitcher, view: "profile" | "explorer" | "compare") => void;
 };
 const pinKey = "relay.pinnedPitchers";
@@ -17,9 +19,19 @@ function readPins(): number[] {
   } catch { return []; }
 }
 
-export default function PitcherIndex({ pitchers, loading, error, onOpen }: Props) {
-  const [query, setQuery] = useState("");
+export function usePitcherPins() {
   const [pins, setPins] = useState(readPins);
+  function togglePin(id: number) {
+    const next = pins.includes(id) ? pins.filter((value) => value !== id) : [...pins, id];
+    setPins(next);
+    try { localStorage.setItem(pinKey, JSON.stringify(next)); } catch { /* Session pins still work when storage is unavailable. */ }
+  }
+  return { pins, togglePin };
+}
+
+export default function PitcherIndex({ pitchers, loading, error, pins, onTogglePin, onOpen }: Props) {
+  const headingId = useId();
+  const [query, setQuery] = useState("");
   const [onlyPinned, setOnlyPinned] = useState(false);
   const [sort, setSort] = useState<{ key: SortKey; direction: 1 | -1 }>({ key: "name", direction: 1 });
   const rows = useMemo(() => pitchers.filter((pitcher) => {
@@ -30,20 +42,15 @@ export default function PitcherIndex({ pitchers, loading, error, onOpen }: Props
     const right = sort.key === "name" ? b.player_name : b[sort.key];
     return left.localeCompare(right) * sort.direction;
   }), [pitchers, query, onlyPinned, pins, sort]);
-  function togglePin(id: number) {
-    const next = pins.includes(id) ? pins.filter((value) => value !== id) : [...pins, id];
-    setPins(next);
-    try { localStorage.setItem(pinKey, JSON.stringify(next)); } catch { /* Session pins still work when storage is unavailable. */ }
-  }
   function heading(key: SortKey, label: string) {
     const active = sort.key === key;
     return <th aria-sort={active ? sort.direction === 1 ? "ascending" : "descending" : "none"}>
       <button className="table-sort-button" onClick={() => setSort({ key, direction: active && sort.direction === 1 ? -1 : 1 })} type="button">{label}<span aria-hidden="true">{active ? sort.direction === 1 ? " ↑" : " ↓" : " ↕"}</span></button>
     </th>;
   }
-  return <section className="pitcher-index" aria-labelledby="pitcher-index-title">
+  return <section className="pitcher-index" aria-labelledby={headingId}>
     <div className="research-section-heading">
-      <div><h3 id="pitcher-index-title">Pitcher index</h3><span>{pitchers.length} pitchers / {pitchers.reduce((total, pitcher) => total + pitcher.pitch_count, 0).toLocaleString()} pitches in dataset</span></div>
+      <div><h3 id={headingId}>Pitcher index</h3><span>{pitchers.length} pitchers / {pitchers.reduce((total, pitcher) => total + pitcher.pitch_count, 0).toLocaleString()} pitches in dataset</span></div>
       <div className="index-controls">
         <div className="research-segments" aria-label="Pitcher list scope">
           <button aria-pressed={!onlyPinned} onClick={() => setOnlyPinned(false)} type="button">All pitchers</button>
@@ -58,7 +65,7 @@ export default function PitcherIndex({ pitchers, loading, error, onOpen }: Props
         <caption className="sr-only">Cached pitcher coverage. Pitch counts represent available data, not performance rankings.</caption>
         <thead><tr><th className="pin-column"><span className="sr-only">Pinned</span></th>{heading("name", "Pitcher")}{heading("pitch_count", "Pitches")}{heading("first_game_date", "First game")}{heading("last_game_date", "Latest game")}<th className="index-actions-heading">Research</th></tr></thead>
         <tbody>{rows.map((pitcher) => <tr key={pitcher.pitcher}>
-          <td className="pin-column"><input aria-label={`Pin ${displayName(pitcher.player_name)}`} type="checkbox" checked={pins.includes(pitcher.pitcher)} onChange={() => togglePin(pitcher.pitcher)} /></td>
+          <td className="pin-column"><input aria-label={`Pin ${displayName(pitcher.player_name)}`} type="checkbox" checked={pins.includes(pitcher.pitcher)} onChange={() => onTogglePin(pitcher.pitcher)} /></td>
           <th scope="row"><button className="player-link" title={`MLBAM ${pitcher.pitcher}`} onClick={() => onOpen(pitcher, "profile")} type="button">{displayName(pitcher.player_name)}</button></th>
           <td className="numeric">{pitcher.pitch_count.toLocaleString()}</td><td className="numeric">{pitcher.first_game_date}</td><td className="numeric">{pitcher.last_game_date}</td>
           <td className="index-row-actions"><button aria-label={`Explore ${displayName(pitcher.player_name)}`} onClick={() => onOpen(pitcher, "explorer")} type="button">Explore</button><button aria-label={`Compare ${displayName(pitcher.player_name)}`} onClick={() => onOpen(pitcher, "compare")} type="button">Compare</button></td>

@@ -143,6 +143,19 @@ test('research table remembers visible columns without changing full CSV export'
   await expect(table.locator('th[aria-sort]')).not.toHaveCount(0);
 });
 
+test('data coverage reports measured samples and shares pitcher pins with Home', async ({ page }) => {
+  await page.goto('/?view=data');
+  const completeness = page.getByRole('table', { name: 'Field completeness' });
+  await expect(completeness.getByRole('row', { name: /batted.ball/i })).toContainText('balls in play');
+  await expect(completeness.getByRole('columnheader', { name: 'Missing' })).toBeVisible();
+  await page.getByRole('checkbox', { name: 'Pin Kevin Gausman', exact: true }).check();
+  await page.getByRole('button', { name: 'Home', exact: true }).click();
+  await page.getByRole('button', { name: 'Pinned (1)', exact: true }).click();
+  const index = page.getByRole('region', { name: 'Pitcher index', exact: true });
+  await expect(index.getByRole('checkbox', { name: 'Pin Kevin Gausman', exact: true })).toBeChecked();
+  await expect(index.getByRole('row')).toHaveCount(2);
+});
+
 test('profile analysis tabs preserve pitch and disclose rate methodology', async ({ page }) => {
   await page.goto(profile);
   await page.getByRole('tab', { name: 'Outcomes', exact: true }).click();
@@ -203,6 +216,12 @@ test('comparison HB matches chart perspective and avoids tiny-sample highlights'
   await page.getByRole('button', { name: 'Expand period tables', exact: true }).click();
   const periodRow = page.locator('.comparison-panels .mini-table').first().locator('tbody tr').filter({ has: page.locator('td', { hasText: /^Changeup$/ }) });
   await expect(periodRow.locator('td').nth(6)).toHaveText((-comparison.period_a.metrics.average_horizontal_break.CH).toFixed(1));
+  const changeup = page.locator('.compare-movement-pair[aria-label^="Changeup movement"]');
+  await changeup.focus();
+  await expect(page.locator('.movement-readout')).toContainText('Changeup');
+  await changeup.press('Enter');
+  await expect(changeup).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.selection-panel').filter({ hasText: 'Arm Angle Delta' })).toContainText(`${comparison.deltas.average_arm_angle.CH.toFixed(1)} deg`);
 });
 
 test('trend keyboard navigation changes readout and heatmap canvas is painted', async ({ page }) => {
@@ -245,7 +264,10 @@ for (const width of [360, 768, 1280]) {
       await expect(page.locator('h2:visible').first()).toBeVisible();
       if (route === profile) await expect(page.locator('.profile-arsenal-row').first()).toBeVisible();
       if (route === explorer) await expect(page.locator('.collapsed-search-bar')).toBeVisible();
-      if (route === compare) await expect(page.locator('.compare-result-header')).toBeVisible();
+      if (route === compare) {
+        await expect(page.locator('.compare-result-header')).toBeVisible();
+        await expect.poll(() => page.locator('.compare-context .table-wrap').evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+      }
       await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     }
     expect(errors).toEqual([]);

@@ -2,11 +2,11 @@
 
 ## Research Redesign, Second Brief
 
-Implementation milestone verified following the user's revised product direction. This pass prioritizes statistical credibility and sustained research workflows over a generic dashboard appearance. Previous completed audit is retained below as historical evidence.
+Completed December 10, 2026 on `frontend-refactor`. Relay now provides a pitcher coverage index, a configurable pitch research table, focused profile analyses and sample-aware comparisons over the existing Statcast cache. The previous audit is retained below as historical evidence.
 
 Selected direction: statistical atlas with white/graphite surfaces and a limited carmine accent. Alternatives considered: monochrome scorebook and cool-gray terminal. The selected direction provides clear interaction hierarchy without baseball-field colors or terminal ornamentation.
 
-Public references and access limits are documented in FRONTEND_PLAN.md. New baseline/after screenshots and verification receipts will be recorded here as work progresses.
+Public references and access limits are documented in [the frontend plan](FRONTEND_PLAN.md). The starting UI had useful filters and charts, but wide raw tables were hard to scan, several definitions were implicit, and long chart stacks left related data far apart.
 
 Initial credibility finding: backend whiff_rate is whiffs divided by all pitches, not swings. Relabeling it as 'Whiffs / pitch' preserves the data contract and prevents a misleading conventional Whiff% interpretation.
 
@@ -18,17 +18,43 @@ Initial credibility finding: backend whiff_rate is whiffs divided by all pitches
 - Compare replaces oversized KPI cards with a denominator-aware context table, grouped pitch changes, sample counts, neutral descriptive highlights and adjacent primary plots. Tiny samples remain inspectable but cannot win the movement callout.
 - HB display and sorting use pitcher-view signs throughout raw tables, comparison tables, drilldown and comparison CSV. Backend raw fields are unchanged; raw pitch CSV remains Statcast source data in feet.
 - Global methodology discloses fixed-zone assumptions, differing event definitions, contact denominators, expected outcomes, coverage and low-sample limitations.
-- Current production build: entry JS 284.56 kB / 87.45 kB gzip, compared with 277.26 / 85.08 at this brief's baseline. The added research workflows cost approximately 2.4 kB compressed. No new dependencies in this pass. CSS 95.35 kB / 15.61 kB gzip.
-- All 23 Chrome browser checks passed in 30.3 seconds, including real-data HB comparisons, storage, presets, URL restoration, exports, keyboard plots, painted canvas, responsive widths and light/dark automated WCAG A/AA checks. API 87 and backend 74 checks also passed during this phase.
+- Data Coverage has a compact metadata grid and a comparable field-completeness table, with explicit available, missing and sample counts. It reuses the Home pitcher index and shares its pins. Missing snapshot metadata is not reported as zero.
+- Final production build: entry JS 284.65 kB / 87.50 kB gzip, compared with 277.26 / 85.08 at this brief's baseline. The added research workflows cost approximately 2.4 kB compressed. No new dependencies in this pass. CSS 97.01 kB / 15.86 kB gzip. The lazy-loaded Data view fell from 5.01 kB to 3.45 kB by reusing the index.
+- All 24 installed-Chrome checks passed in 32.2 seconds, including real-data HB and arm-angle comparisons, shared pins, presets, URL restoration, exports, keyboard plots, painted canvas, responsive widths and light/dark automated WCAG A/AA checks. All 87 API and 74 backend tests passed, as did `git diff --check`. The production build includes TypeScript checks; there is no configured lint command.
 
 ### Iterations
 
 1. Reference/contract/formula audit and preserved desktop/mobile baselines.
 2. New identity and substantive research workflows across Home, Explorer, Profile and Compare.
 3. Browser refinement: fixed Home overflow and active-tab contrast, compacted sticky identifiers, made contact presets and analysis grouping persistent.
-4. Whole-app screenshot review: grouped comparison plots, aligned every comparison HB sign, prevented tiny samples from producing the movement highlight. Final review is in progress.
+4. Whole-app screenshot review: grouped comparison plots, aligned comparison HB signs and prevented tiny samples from producing the movement highlight.
+5. Compare inspection: replaced the occluding tooltip with a fixed readout, used the selected pitch's arm-angle change, corrected SVG semantics after axe flagged nested controls, and tightened mobile axes and summary width. The wide detailed tables intentionally scroll within their own regions.
+6. Data coverage inspection: replaced card lists with a completeness table and unified pitcher search/pins across entry points. Verified the new flow and refreshed captures at all five sizes/themes.
 
-New visual evidence is under `docs/frontend/research-before`, `docs/frontend/research-after` and `docs/frontend/research-states`; the final report will link representative images and the local commits.
+### Visual Evidence
+
+12 baseline images, 30 final images and 10 interaction details. All five pages were captured at desktop (1440px), laptop (1280px), tablet (768px), phone (390px) and desktop dark. The scripted 360px, 768px and 1280px checks confirmed no document overflow or page errors.
+
+| Page | Before | After |
+| --- | --- | --- |
+| Home | [Desktop](docs/frontend/research-before/home-desktop.png) | [Desktop](docs/frontend/research-after/home-desktop.png) |
+| Pitcher Profile | [Desktop](docs/frontend/research-before/profile-desktop.png) | [Dark](docs/frontend/research-after/profile-dark.png), [Tracking](docs/frontend/research-states/profile-tracking-desktop.png) |
+| Pitch Explorer | [Mobile](docs/frontend/research-before/explorer-mobile.png) | [Laptop](docs/frontend/research-after/explorer-laptop.png), [Mobile table](docs/frontend/research-states/table-mobile.png) |
+| Compare | [Desktop](docs/frontend/research-before/compare-desktop.png) | [Desktop](docs/frontend/research-after/compare-desktop.png), [Mobile](docs/frontend/research-after/compare-mobile.png) |
+| Data | [Desktop](docs/frontend/research-before/data-desktop.png) | [Desktop](docs/frontend/research-after/data-desktop.png) |
+
+Reproduce the captures from `frontend` with `$env:SNAPSHOT_LABEL='research-after'; npm.cmd run test:visual` and `node scripts/capture-research-states.mjs`, using the loopback setup below.
+
+### Limits And Next Steps
+
+- The curated data does not support league percentile, breakout, or qualified leaderboard claims. Trend/compare thresholds control presentation only; they are not tests of significance.
+- Profile/Explorer and Compare event definitions remain different under the existing contracts; a future backend change should harmonize them and backfill tests for both views. The comparison CSV explicitly names the pitcher-view HB field; the raw-pitch CSV retains source fields.
+- Further work: test with a screen reader and a much larger cache, and measure hosted load performance separately. Local build sizes are not Lighthouse or Render timings. No dependencies, data ingestion, or deployment changes were made.
+
+### Local Commits
+
+- `1df5f6a`: Research workspace, tables, statistical definitions and first integrated verification.
+- Follow-up commit containing this report: Final comparison refinements, visual evidence and verification. No push or deployment.
 
 ## Status
 

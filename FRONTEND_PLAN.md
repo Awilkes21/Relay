@@ -20,8 +20,8 @@ The new brief supersedes the green workspace direction below. Current committed 
 - [x] Consolidate Profile analyses into focused Shape/Outcomes/Tracking views without losing analytical capabilities.
 - [x] Audit statistical labels and sample denominators; disclose filtering and methodology.
 - [x] Make comparison summaries neutral and sample-aware rather than promoting noise.
-- [ ] Validate all pages and workflows in Chrome, including keyboard and responsive behavior.
-- [ ] Refine from rendered screenshots, record evidence and measurements, create local commits.
+- [x] Validate all pages and workflows in Chrome, including keyboard and responsive behavior.
+- [x] Refine from rendered screenshots, record evidence and measurements, create local commits.
 
 ### Reference Study
 

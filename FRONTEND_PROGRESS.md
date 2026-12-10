@@ -1,6 +1,6 @@
 # Frontend Progress
 
-## Active Research Redesign
+## Completed Research Redesign
 
 New brief read in full. Worktree started clean at 49f6bc4. Selected statistical-atlas identity: neutral white/graphite with restrained carmine interaction color. Audited backend formulas: whiff_rate uses all pitches, so current conventional 'Whiff Rate' naming needs correction. Backend contracts remain unchanged.
 
@@ -9,6 +9,8 @@ In progress: real pitcher index/pinned watchlist on Home, configurable Explorer 
 First implementation complete: Home index/pins, column preferences, Profile analysis tabs and sortable arsenal, factual Compare context and grouped table. Formula audit also found raw HB sign differed from aggregate/movement charts; raw display and HB sorting now use pitcher-view -pfx_x. Empty numeric cells render as dashes. Baseline and initial redesigned screenshots captured at desktop/mobile. Browser review fixed Home overflow and tab contrast; qualification now explicitly explains omitted noise. All agents finished; main owns integrated verification to avoid simultaneous test-artifact writes.
 
 Integrated pass: 22 browser checks passed in 29.8 seconds, covering presets, pinned pitchers, URL-restored analysis/month grouping, real-data HB sorting, exports, responsive frames and light/dark axe checks. Added compact ISO dates and 180px combined sticky identity columns; default pitch/contact/all table presets avoid excessive column toggling. Final all-viewport screenshot audit is complete with no page overflow. It revealed oversized comparison plots, a tiny-sample movement highlight, and raw-sign comparison HB cells. These are corrected in the next verification pass: adjacent primary plots at desktop, qualified highlights, pitcher-view values throughout tables/drilldown/comparison CSV. Raw pitch CSV remains source Statcast data.
+
+Local implementation milestone: `1df5f6a`. Final refinement moved the comparison movement readout outside the plotting area, fixed per-pitch arm-angle deltas, and reduced mobile axis crowding. Chrome caught an SVG image role containing focusable controls; replaced it with a labelled group, and verified Tab/Enter and pressed state on plot marks. Data Coverage now uses a completeness table and shares pitcher pins with Home. The final production build, 24 Chrome checks (32.2 seconds), 87 API checks, 74 backend checks and diff check passed. Screenshots and final review are recorded in the follow-up local commit. No backend contract or data changes; no push or deployment.
 
 ## Active
 

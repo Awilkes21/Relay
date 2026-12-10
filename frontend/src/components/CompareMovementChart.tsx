@@ -235,6 +235,7 @@ function CompareMovementChart({
   const largestMover = movementPairs
     .filter((pair) => pair.distance !== null && !pair.lowSample)
     .sort((a, b) => (b.distance ?? 0) - (a.distance ?? 0))[0];
+  const readoutPair = movementPairs.find((pair) => pair.pitchType === (hoveredPitchType ?? selectedPitchType)) ?? largestMover ?? movementPairs[0];
   const maxMovement = movementPairs.reduce((currentMax, pair) => {
     const points = [pair.a, pair.b].filter((point): point is MovementPoint => Boolean(point));
     return points.reduce(
@@ -293,52 +294,6 @@ function CompareMovementChart({
     return scaleYFromCenter(point.inducedVerticalBreak, sideCenterY, radius, domainMax);
   }
 
-  function tooltipPosition(point: { x: number; y: number }) {
-    const tooltipWidth = 190;
-    const tooltipHeight = 108;
-
-    return {
-      x: Math.min(Math.max(point.x + 14, 24), width - 24 - tooltipWidth),
-      y: Math.min(Math.max(point.y - tooltipHeight - 10, 24), height - 24 - tooltipHeight),
-      width: tooltipWidth,
-      height: tooltipHeight,
-    };
-  }
-
-  function renderPairTooltip(pair: MovementPair | null) {
-    if (!pair) return null;
-    const anchor = pair.b ?? pair.a;
-    if (!anchor) return null;
-
-    const point = {
-      x: pointX(anchor, anchor.period),
-      y: pointY(anchor),
-    };
-    const tooltip = tooltipPosition(point);
-
-    return (
-      <g
-        className="chart-tooltip"
-        pointerEvents="none"
-        transform={`translate(${tooltip.x} ${tooltip.y})`}
-      >
-        <rect height={tooltip.height} rx="8" width={tooltip.width} />
-        <text className="chart-tooltip-title" x="12" y="21">
-          {truncateLabel(formatPitchType(pair.pitchType))}
-        </text>
-        <text x="12" y="43">{periodACompactLabel}: {countLabel(pair.a?.count ?? 0, "pitch")} | HB {formatNumber(pair.a?.horizontalBreak)}</text>
-        <text x="12" y="61">{periodBCompactLabel}: {countLabel(pair.b?.count ?? 0, "pitch")} | HB {formatNumber(pair.b?.horizontalBreak)}</text>
-        <text x="12" y="79">
-          {pair.status === "new"
-            ? "New in Period 2"
-            : pair.status === "missing"
-              ? "Missing in Period 2"
-              : `Shape change ${formatNumber(pair.distance)}"`}
-        </text>
-        <text x="12" y="97">Click to pin</text>
-      </g>
-    );
-  }
 
   function renderMovementFrame(centerX: number, radius: number, label?: string) {
     const outerLabelY = sideCenterY - radius - 10;
@@ -363,7 +318,7 @@ function CompareMovementChart({
                 {ringValue}"
               </text>
               <text
-                className="plot-label movement-ring-label"
+                className={ringValue % 10 === 0 ? "plot-label movement-ring-label movement-ring-label--full-step" : "plot-label movement-ring-label"}
                 x={centerX}
                 y={sideCenterY - ringRadius}
               >
@@ -428,7 +383,7 @@ function CompareMovementChart({
     const color = pitchColor(pair.pitchType);
 
     return (
-      <g className="compare-movement-inset">
+      <g className="compare-movement-inset" aria-hidden="true" pointerEvents="none">
         <rect
           className="compare-movement-inset-background"
           height={insetSize}
@@ -443,20 +398,6 @@ function CompareMovementChart({
         <text className="plot-label compare-movement-inset-scale" x={x + 12} y={y + insetSize - 12}>
           +/-{domain.radius}" window
         </text>
-        {selectedPitchType ? (
-          <g
-            className="compare-movement-inset-close"
-            onClick={(event) => {
-              event.stopPropagation();
-              setSelectedPitchType(null);
-            }}
-            tabIndex={0}
-          >
-            <circle cx={x + insetSize - 18} cy={y + 16} r="10" />
-            <line x1={x + insetSize - 22} x2={x + insetSize - 14} y1={y + 12} y2={y + 20} />
-            <line x1={x + insetSize - 14} x2={x + insetSize - 22} y1={y + 12} y2={y + 20} />
-          </g>
-        ) : null}
         <line
           className="movement-ring"
           x1={centerX}
@@ -537,6 +478,7 @@ function CompareMovementChart({
             <span className="lens-label">View</span>
             <div className="zoom-controls" aria-label="Movement diff view">
               <button
+                aria-pressed={chartMode === "overlay"}
                 className={chartMode === "overlay" ? "zoom-button is-active" : "zoom-button"}
                 onClick={() => setChartMode("overlay")}
                 type="button"
@@ -544,6 +486,7 @@ function CompareMovementChart({
                 Overlay
               </button>
               <button
+                aria-pressed={chartMode === "side_by_side"}
                 className={chartMode === "side_by_side" ? "zoom-button is-active" : "zoom-button"}
                 onClick={() => setChartMode("side_by_side")}
                 type="button"
@@ -572,11 +515,16 @@ function CompareMovementChart({
         </div>
       </div>
 
+      {readoutPair ? <div className="movement-readout">
+        <strong>{formatPitchType(readoutPair.pitchType)}{readoutPair.lowSample ? " / Low sample" : ""}</strong>
+        <span>{periodACompactLabel}: {countLabel(readoutPair.a?.count ?? 0, "pitch")} / HB {formatNumber(readoutPair.a?.horizontalBreak)} in / IVB {formatNumber(readoutPair.a?.inducedVerticalBreak)} in</span>
+        <span>{periodBCompactLabel}: {countLabel(readoutPair.b?.count ?? 0, "pitch")} / HB {formatNumber(readoutPair.b?.horizontalBreak)} in / IVB {formatNumber(readoutPair.b?.inducedVerticalBreak)} in</span>
+      </div> : null}
       <div className="strike-zone-frame">
         <svg
           aria-label="Pitch movement comparison chart"
           className="strike-zone-chart compare-movement-chart"
-          role="img"
+          role="group"
           viewBox={`0 0 ${width} ${height}`}
         >
           <defs>
@@ -658,6 +606,9 @@ function CompareMovementChart({
               <g
                 className={compareMovementClass(pair, isSelected)}
                 key={pair.pitchType}
+                role="button"
+                aria-label={`${formatPitchType(pair.pitchType)} movement, ${periodACompactLabel} ${countLabel(pair.a?.count ?? 0, "pitch")}, ${periodBCompactLabel} ${countLabel(pair.b?.count ?? 0, "pitch")}`}
+                aria-pressed={isSelected}
                 onClick={() =>
                   setSelectedPitchType((current) =>
                     current === pair.pitchType ? null : pair.pitchType,
@@ -665,6 +616,7 @@ function CompareMovementChart({
                 }
                 onKeyDown={(event) => {
                   if (event.key === "Enter" || event.key === " ") {
+                    event.preventDefault();
                     setSelectedPitchType((current) =>
                       current === pair.pitchType ? null : pair.pitchType,
                     );
@@ -672,6 +624,8 @@ function CompareMovementChart({
                 }}
                 onMouseEnter={() => setHoveredPitchType(pair.pitchType)}
                 onMouseLeave={() => setHoveredPitchType(null)}
+                onFocus={() => setHoveredPitchType(pair.pitchType)}
+                onBlur={() => setHoveredPitchType(null)}
                 tabIndex={0}
               >
                 {chartMode === "overlay" && aX !== null && aY !== null && connectorEnd ? (
@@ -711,13 +665,6 @@ function CompareMovementChart({
               </g>
             );
           })}
-          {hoveredPitchType || selectedPitchType
-            ? renderPairTooltip(
-                movementPairs.find(
-                  (pair) => pair.pitchType === (hoveredPitchType ?? selectedPitchType),
-                ) ?? null,
-              )
-            : null}
           {selectedPair ? renderInset(selectedPair) : null}
         </svg>
         {movementPairs.length === 0 ? (
@@ -739,9 +686,9 @@ function CompareMovementChart({
             <span>Status</span>
             <strong>
               {selectedPair.status === "new"
-                ? "New in Period 2"
+                ? "Only observed in Period 2"
                 : selectedPair.status === "missing"
-                  ? "Missing in Period 2"
+                  ? "Only observed in Period 1"
                   : "Both periods"}
             </strong>
           </div>
@@ -756,13 +703,13 @@ function CompareMovementChart({
           <div>
             <span>{periodALabel} Shape</span>
             <strong>
-              {formatNumber(selectedPair.a?.horizontalBreak)} HB / {formatNumber(selectedPair.a?.inducedVerticalBreak)} IVB
+              HB {formatNumber(selectedPair.a?.horizontalBreak)} in / IVB {formatNumber(selectedPair.a?.inducedVerticalBreak)} in
             </strong>
           </div>
           <div>
             <span>{periodBLabel} Shape</span>
             <strong>
-              {formatNumber(selectedPair.b?.horizontalBreak)} HB / {formatNumber(selectedPair.b?.inducedVerticalBreak)} IVB
+              HB {formatNumber(selectedPair.b?.horizontalBreak)} in / IVB {formatNumber(selectedPair.b?.inducedVerticalBreak)} in
             </strong>
           </div>
           <div>
@@ -771,7 +718,7 @@ function CompareMovementChart({
           </div>
           <div>
             <span>Arm Angle Delta</span>
-            <strong>{formatNumber(comparison.deltas.arm_angle)} deg</strong>
+            <strong>{formatNumber(comparison.deltas.average_arm_angle[selectedPair.pitchType])} deg</strong>
           </div>
           {selectedPair.lowSample ? (
             <div>

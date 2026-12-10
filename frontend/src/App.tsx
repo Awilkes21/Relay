@@ -39,7 +39,7 @@ const CompareMovementChart = lazy(() => import("./components/CompareMovementChar
 const CompareDeltaHeatmap = lazy(() => import("./components/CompareDeltaHeatmap"));
 import Icon from "./components/Icon";
 import PitcherCombobox from "./components/PitcherCombobox";
-import PitcherIndex from "./components/PitcherIndex";
+import PitcherIndex, { usePitcherPins } from "./components/PitcherIndex";
 import Methodology from "./components/Methodology";
 import { formatPitchType, formatPitchTypeWithCode } from "./pitchTypes";
 import { countLabel } from "./text";
@@ -905,6 +905,7 @@ function App() {
   const [pitcherError, setPitcherError] = useState<string | null>(null);
   const [cacheMetadata, setCacheMetadata] = useState<CacheMetadataResponse | null>(null);
   const [isDataRefreshing, setIsDataRefreshing] = useState(false);
+  const { pins, togglePin } = usePitcherPins();
   const [profilePitcherId, setProfilePitcherId] = useState(initialRoute.profilePitcherId);
   const [profilePitcherName, setProfilePitcherName] = useState(initialRoute.profilePitcherName);
   const [profileSeason, setProfileSeason] = useState(initialRoute.profileSeason);
@@ -3447,6 +3448,17 @@ function App() {
     );
   }
 
+  function openIndexedPitcher(pitcher: CachedPitcher, view: "profile" | "explorer" | "compare") {
+    if (view === "profile") { openPitcherProfileFromContext({ pitcher }); return; }
+    if (view === "explorer") {
+      setActiveView("explorer");
+      setLastAppliedQuery("");
+      void runPitchSearch({ ...initialFilters, pitcher_id: String(pitcher.pitcher), pitcher_name: formatPersonName(pitcher.player_name), season: latestProfileSeason(pitcher) }, "all");
+    } else {
+      void applyParsedSkillCall(`Compare ${formatPersonName(pitcher.player_name)} seasons`, { skill: "compare_pitcher_periods", args: { pitcher_name: formatPersonName(pitcher.player_name), preset: "previous_current_season" }, warnings: [] }, { openFullPage: true });
+    }
+  }
+
   async function handleSearch(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     await runPitchSearch(filters, heatmapMode);
@@ -4286,16 +4298,7 @@ function App() {
             </div>
           ) : null}
         </section>
-        <PitcherIndex pitchers={pitchers} loading={isDataRefreshing} error={pitcherError} onOpen={(pitcher, view) => {
-          if (view === "profile") { openPitcherProfileFromContext({ pitcher }); return; }
-          if (view === "explorer") {
-            setActiveView("explorer");
-            setLastAppliedQuery("");
-            void runPitchSearch({ ...initialFilters, pitcher_id: String(pitcher.pitcher), pitcher_name: formatPersonName(pitcher.player_name), season: latestProfileSeason(pitcher) }, "all");
-          } else {
-            void applyParsedSkillCall(`Compare ${formatPersonName(pitcher.player_name)} seasons`, { skill: "compare_pitcher_periods", args: { pitcher_name: formatPersonName(pitcher.player_name), preset: "previous_current_season" }, warnings: [] }, { openFullPage: true });
-          }
-        }} />
+        <PitcherIndex pitchers={pitchers} loading={isDataRefreshing} error={pitcherError} pins={pins} onTogglePin={togglePin} onOpen={openIndexedPitcher} />
         {homeAnswers.length > 0 ? (
           <section className="home-answer-stack" aria-label="Relay answers">
             {homeAnswers.map((answer) => {
@@ -4361,10 +4364,11 @@ function App() {
       {activeView === "data" ? <DataView
         cacheMetadata={cacheMetadata}
         formatDate={formatDate}
-        formatPersonName={formatPersonName}
         hidden={activeView !== "data"}
         isRefreshing={isDataRefreshing}
-        onOpenPitcherProfile={(pitcher) => openPitcherProfileFromContext({ pitcher })}
+        onOpenPitcher={openIndexedPitcher}
+        pins={pins}
+        onTogglePin={togglePin}
         onRefresh={() => {
           void refreshCacheData();
         }}
