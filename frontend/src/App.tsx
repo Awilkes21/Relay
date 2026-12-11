@@ -4143,9 +4143,48 @@ function App() {
       <a className="skip-link" href="#workspace-content">Skip to workspace</a>
       <header className="app-header">
         <div className="workspace-brand">
-          <img src="/favicon.svg" alt="" width="32" height="32" />
           <div><h1>Relay<span className="brand-rule" aria-hidden="true">/</span></h1><p>Baseball research</p></div>
         </div>
+        <nav className="view-tabs" aria-label="Relay views">
+          <button
+            className={activeView === "home" ? "view-tab is-active" : "view-tab"}
+            aria-current={activeView === "home" ? "page" : undefined}
+            onClick={() => setActiveView("home")}
+            type="button"
+          >
+            Home
+          </button>
+          <button
+            className={activeView === "profile" ? "view-tab is-active" : "view-tab"}
+            aria-current={activeView === "profile" ? "page" : undefined}
+            onClick={() => {
+              setActiveView("profile");
+            }}
+            type="button"
+          >
+            Pitcher Profile
+          </button>
+          <button
+            className={activeView === "explorer" ? "view-tab is-active" : "view-tab"}
+            aria-current={activeView === "explorer" ? "page" : undefined}
+            onClick={() => {
+              setActiveView("explorer");
+            }}
+            type="button"
+          >
+            Pitch Explorer
+          </button>
+          <button
+            className={activeView === "compare" ? "view-tab is-active" : "view-tab"}
+            aria-current={activeView === "compare" ? "page" : undefined}
+            onClick={() => {
+              setActiveView("compare");
+            }}
+            type="button"
+          >
+            Compare
+          </button>
+        </nav>
         <div className="header-actions">
           <button
             className={activeView === "data" ? "demo-data-button is-active" : "demo-data-button"}
@@ -4155,7 +4194,7 @@ function App() {
           >
             <Icon name="database" />
             <span>
-              <strong>Demo Data</strong>
+              <strong>Data coverage</strong>
               <small>{dataSummary ?? "Coverage"}</small>
             </span>
           </button>
@@ -4175,53 +4214,11 @@ function App() {
           </div>
         </div>
       </header>
-
-      <nav className="view-tabs" aria-label="Relay views">
-        <button
-          className={activeView === "home" ? "view-tab is-active" : "view-tab"}
-          aria-current={activeView === "home" ? "page" : undefined}
-          onClick={() => setActiveView("home")}
-          type="button"
-        >
-          Home
-        </button>
-        <button
-          className={activeView === "profile" ? "view-tab is-active" : "view-tab"}
-          aria-current={activeView === "profile" ? "page" : undefined}
-          onClick={() => {
-            setActiveView("profile");
-          }}
-          type="button"
-        >
-          Pitcher Profile
-        </button>
-        <button
-          className={activeView === "explorer" ? "view-tab is-active" : "view-tab"}
-          aria-current={activeView === "explorer" ? "page" : undefined}
-          onClick={() => {
-            setActiveView("explorer");
-          }}
-          type="button"
-        >
-          Pitch Explorer
-        </button>
-        <button
-          className={activeView === "compare" ? "view-tab is-active" : "view-tab"}
-          aria-current={activeView === "compare" ? "page" : undefined}
-          onClick={() => {
-            setActiveView("compare");
-          }}
-          type="button"
-        >
-          Compare
-        </button>
-      </nav>
       <div id="workspace-content" tabIndex={-1} />
       <Suspense fallback={<div className="route-loading" role="status">Opening workspace...</div>}>
       <section className="home-section" hidden={activeView !== "home"} aria-labelledby="home-title">
         <div className="home-copy">
           <h2 id="home-title">Research desk</h2>
-          <p>Pitchers, pitch characteristics, and changes over time.</p>
         </div>
         <section className="ask-relay-panel" aria-label="Ask Relay">
           <form className="ask-relay-form" onSubmit={handleAskRelay}>

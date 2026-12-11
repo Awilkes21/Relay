@@ -700,10 +700,10 @@ function CompareView({ hidden, context }: CompareViewProps) {
                   <h3>
                     {searchFiltersPitcherName(compareFilters)}
                   </h3>
-                  <p>
-                    Period 2 ({formatShortDateRange(comparison.period_b.start, comparison.period_b.end)}) minus{" "}
-                    Period 1 ({formatShortDateRange(comparison.period_a.start, comparison.period_a.end)})
-                  </p>
+                  <dl className="period-key">
+                    <div><dt>Period 1</dt><dd>{formatShortDateRange(comparison.period_a.start, comparison.period_a.end)}</dd></div>
+                    <div><dt>Period 2</dt><dd>{formatShortDateRange(comparison.period_b.start, comparison.period_b.end)}</dd></div>
+                  </dl>
                 </div>
                 <div className="save-row">
                   <input
@@ -804,7 +804,7 @@ function CompareView({ hidden, context }: CompareViewProps) {
               ) : null}
               {shouldShowResult(["summary"]) ? (
               <section className="compare-context focus-scroll-target" id="relay-compare-summary" aria-labelledby="compare-context-title">
-                <h3 id="compare-context-title">Comparison Context</h3>
+                <h3 id="compare-context-title">Period comparison</h3>
                 <div className="table-wrap">
                   <table className="mini-table" style={{ fontVariantNumeric: "tabular-nums" }}>
                     <caption>All matching pitches. Change = Period 2 minus Period 1; rate changes in percentage points.</caption>

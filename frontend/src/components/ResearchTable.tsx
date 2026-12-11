@@ -85,7 +85,7 @@ function stickyStyle(key: ColumnKey, header = false): CSSProperties | undefined 
     whiteSpace: "normal",
     overflowWrap: "anywhere",
     zIndex: header ? 3 : 2,
-    background: header ? "var(--relay-surface-soft)" : "var(--relay-surface)",
+    background: header ? "var(--relay-table-head)" : "var(--relay-row)",
   };
 }
 
@@ -148,9 +148,9 @@ function ResearchTable({ sortedResults, renderSortableHeader, exportAllMatchingP
         </details>
       </div>
       <div className="table-wrap" role="region" aria-label="Pitch research results" tabIndex={0}>
-        <table className="research-table" aria-label="Pitch results" style={{ tableLayout: "fixed", minWidth: 180 + (visibleColumns.length - 2) * 130, width: 180 + (visibleColumns.length - 2) * 130 }}>
+        <table className="research-table" aria-label="Pitch results" style={{ tableLayout: "fixed", minWidth: 180 + (visibleColumns.length - 2) * 112, width: "100%" }}>
           <colgroup>
-            {visibleColumns.map((column) => <col key={column.key} style={{ width: column.key === "game_date" ? 100 : column.key === "pitch_type" ? 80 : 130 }} />)}
+            {visibleColumns.map((column) => <col key={column.key} style={{ width: column.key === "game_date" ? 100 : column.key === "pitch_type" ? 80 : undefined }} />)}
           </colgroup>
           <thead>
             <tr>

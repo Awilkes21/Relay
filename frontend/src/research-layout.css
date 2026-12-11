@@ -1,0 +1,106 @@
+/* Workspace composition. Keep brand, navigation and utilities in reading order. */
+:root .app-shell > .app-header, :root[data-theme="dark"] .app-shell > .app-header {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 32px;
+  align-items: center;
+  min-height: 70px;
+  padding: 0;
+  border-top: 3px solid var(--relay-brand);
+  border-bottom: 1px solid var(--relay-border);
+}
+.workspace-brand h1, .home-copy h2, .section-heading h2, .profile-hero h3, .compare-result-header h3 {
+  font-family: Cambria, Georgia, serif;
+  font-weight: 700;
+}
+.workspace-brand h1 { font-size: 30px; }
+.workspace-brand p { margin: 2px 0 0; color: var(--relay-muted); font-size: 11px; }
+.app-header .view-tabs { align-self: stretch; align-items: stretch; width: auto; gap: 22px; border: 0; }
+.view-tab { font-size: 14px; }
+.header-actions .demo-data-button { color: var(--relay-link); text-transform: none; }
+.header-actions .demo-data-button strong { font-size: 12px; text-transform: none; }
+.home-copy h2, .section-heading h2 { font-size: 28px; }
+.page-section, .home-section { padding-top: 22px; }
+.section-heading { margin-bottom: 16px; }
+.home-section { gap: 16px; }
+.ask-relay-form { max-width: 960px; }
+.ask-relay-field input, .ask-relay-form .search-button { min-height: 44px; }
+.query-examples button { min-height: 56px; }
+.pitcher-index { border-top: 1px solid var(--relay-border); padding-top: 16px; }
+.player-link, .index-row-actions button, .methodology a, .connection-retry { color: var(--relay-link); }
+.research-segments button[aria-pressed="true"] { background: var(--relay-selected); color: var(--relay-primary); }
+.search-button:not(:disabled):hover { background: var(--relay-primary-hover); }
+.search-button:disabled { background: var(--relay-disabled); color: var(--relay-muted); }
+button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible,
+summary:focus-visible, [tabindex]:focus-visible { outline: 2px solid var(--relay-focus); outline-offset: 2px; }
+
+/* Tables use uninterrupted rows; fixed identifiers share the active row color. */
+.table-wrap { background: var(--relay-surface); }
+table thead th, .table-wrap table thead th.numeric {
+  background: var(--relay-table-head); font: 600 12px/1.35 "Segoe UI", system-ui, sans-serif;
+  text-transform: none; color: var(--relay-muted);
+}
+.table-wrap table tbody tr { --relay-row: var(--relay-surface); }
+.table-wrap table tbody tr:is(:hover,:focus-within) { --relay-row: var(--relay-hover); }
+:root .table-wrap table tbody tr:not(.is-active) > :is(td,th),
+:root[data-theme="dark"] .table-wrap table tbody tr:not(.is-active) > :is(td,th) {
+  background: var(--relay-row);
+}
+.table-wrap :is(td,th) { border-color: var(--relay-border-soft); }
+.table-wrap .numeric, .mini-table td:not(:first-child) { font-size: 13px; }
+.index-table :is(td,th) { height: 38px; padding-block: 7px; }
+.index-table .index-actions-heading { text-align: right; }
+.index-table thead th:nth-child(n+3) { text-align: right; }
+.coverage-quality-table tbody th { color: var(--relay-text); }
+.research-table-tools { flex-wrap: wrap; }
+.table-preset select, .column-picker summary { background: var(--relay-surface); color: var(--relay-secondary); }
+.compare-context table td:last-child { font-weight: 650; }
+.compare-context table thead th:last-child { color: var(--relay-text); }
+.compare-context caption { font-size: 12px; }
+.compare-result-header, .display-pitch-filter-row, .results-header, .table-disclosure-bar {
+  border: 0; border-bottom: 1px solid var(--relay-border); border-radius: 0; background: transparent;
+  padding: 12px 0;
+}
+.compare-result-header h3 { font-size: 23px; }
+.period-key { display: flex; flex-wrap: wrap; gap: 8px 20px; margin: 8px 0 0; font-size: 13px; }
+.period-key > div { display: flex; flex-wrap: wrap; gap: 6px; align-items: baseline; }
+.period-key dt { color: var(--relay-muted); }
+.period-key dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
+:root .display-pitch-chip-row .pitch-display-chip.is-active {
+  color: var(--relay-primary); border-color: var(--relay-border); background: var(--relay-selected);
+}
+.collapsed-search-bar, .collapsible-strip, .table-disclosure-bar { border-radius: 3px; }
+.collapsed-search-bar span, .table-disclosure-bar span, .display-pitch-filter-heading span,
+.profile-hero-metrics span, .profile-season-switcher > span { text-transform: none; font-size: 12px; }
+.profile-hero { padding-bottom: 14px; }
+.profile-hero-side { gap: 10px; }
+.profile-metric-grid .metric-card { align-content: center; min-height: 60px; gap: 4px; }
+.profile-metric-grid .metric-card strong { align-self: auto; }
+.profile-time-grid--arsenal .chart-heading { min-height: 58px; }
+.chart-heading h3, .research-section-heading h3 { color: var(--relay-text); }
+.profile-trend-stat span, .profile-trend-stat small { font-size: 11px; }
+.coverage-facts { background: var(--relay-surface); margin: 12px 0 20px; padding: 14px; }
+.coverage-facts dd { font-size: 15px; }
+.heatmap-legend .heatmap-gradient {
+  background: linear-gradient(90deg,var(--relay-heat-low),var(--relay-heat-mid),var(--relay-heat-high));
+  border-radius: 1px;
+}
+.delta-heatmap-legend .delta-heatmap-gradient {
+  background: linear-gradient(90deg,var(--relay-delta-low),var(--relay-delta-zero),var(--relay-delta-high));
+  border-radius: 1px;
+}
+@media (max-width: 900px) {
+  :root .app-shell > .app-header, :root[data-theme="dark"] .app-shell > .app-header { grid-template-columns: 1fr auto; gap: 0 12px; padding-top: 10px; }
+  .app-header .view-tabs { grid-row: 2; grid-column: 1 / -1; }
+  .app-header .header-actions { grid-column: 2; grid-row: 1; }
+}
+@media (max-width: 720px) {
+  .home-copy h2, .section-heading h2 { font-size: 24px; }
+  .app-header .view-tabs { gap: 15px; }
+  .view-tab { font-size: 13px; }
+  .index-table .index-row-actions { white-space: nowrap; }
+  .table-preset { margin-left: 0; }
+  .research-table-tools { gap: 6px; }
+  .coverage-facts { padding: 12px; gap: 12px; }
+  .period-key { display: grid; gap: 4px; }
+}

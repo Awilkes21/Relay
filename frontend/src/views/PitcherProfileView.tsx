@@ -560,7 +560,7 @@ function PitcherProfileView({ hidden, context }: PitcherProfileViewProps) {
               </div>
               <div>
                 <span>Season Pitches</span>
-                <strong>{countLabel(profileTotalPitchCount, "pitch")}</strong>
+                <strong>{isProfileLoading && !hasProfileData ? "Loading..." : countLabel(profileTotalPitchCount, "pitch")}</strong>
               </div>
             </div>
           </div>

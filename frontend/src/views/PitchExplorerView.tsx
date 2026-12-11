@@ -116,7 +116,7 @@ function PitchExplorerView({ hidden, context }: PitchExplorerViewProps) {
     if (!activeFocusTarget || hidden) return;
 
     const targetMap: Record<string, { id: string; section?: keyof typeof collapsedSections }> = {
-      summary: { id: "relay-explorer-results" },
+      summary: { id: isFocusedResult ? "relay-explorer-results" : "relay-arsenal-summary" },
       data_quality: { id: "relay-data-quality", section: "dataQuality" },
       arsenal: { id: "relay-arsenal-summary", section: "arsenal" },
       heatmap: { id: "relay-pitch-heatmap" },
@@ -140,7 +140,7 @@ function PitchExplorerView({ hidden, context }: PitchExplorerViewProps) {
         block: "start",
       });
     });
-  }, [activeFocusTarget, explorerFocus, hidden]);
+  }, [activeFocusTarget, explorerFocus, hidden, isFocusedResult]);
 
   function toggleSection(section: keyof typeof collapsedSections) {
     setCollapsedSections((current) => ({
@@ -520,7 +520,7 @@ function PitchExplorerView({ hidden, context }: PitchExplorerViewProps) {
           </section>
         ) : null}
 
-        {!isSearching && shouldShowResult(["summary"]) ? (
+        {!isSearching && isFocusedResult && shouldShowResult(["summary"]) ? (
         <div className="results-header focus-scroll-target" id="relay-explorer-results">
           <h3>Results</h3>
           <div className="results-header-actions">
@@ -537,7 +537,7 @@ function PitchExplorerView({ hidden, context }: PitchExplorerViewProps) {
             <div className="chart-heading collapsible-heading">
               <h3>Arsenal Summary</h3>
               <div className="section-actions">
-                <span>These results</span>
+                <span>{countLabel(totalResultCount, "matching pitch")}</span>
                 <button
                   aria-label={collapsedSections.arsenal ? "Expand arsenal summary" : "Collapse arsenal summary"}
                   className="disclosure-button"

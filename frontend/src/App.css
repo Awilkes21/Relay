@@ -1,53 +1,7 @@
 :root {
-  color: #162033;
-  background: #f4f7fb;
   --relay-theme-transition: 220ms ease;
-  --relay-bg: #f4f7fb;
-  --relay-surface: #ffffff;
-  --relay-surface-soft: #f8fafc;
-  --relay-surface-tint: #eef6fb;
-  --relay-border: #d4deea;
-  --relay-border-soft: #e6edf5;
-  --relay-text: #162033;
-  --relay-muted: #566477;
-  --relay-faint: #8491a3;
-  --relay-primary: #174f78;
-  --relay-primary-hover: #0f4165;
-  --relay-primary-soft: #e6f1f7;
-  --relay-accent: #0f766e;
-  --relay-warning: #b7791f;
-  --relay-danger: #b33a31;
-  --relay-shadow: 0 14px 36px rgba(20, 33, 53, 0.09);
-  --relay-shadow-soft: 0 6px 18px rgba(20, 33, 53, 0.06);
-  --relay-shadow-flat: 0 1px 2px rgba(20, 33, 53, 0.05);
-  font-family:
-    Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI",
-    sans-serif;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
-}
-
-:root[data-theme="dark"] {
-  color: #dbe6f3;
-  background: #0d1420;
-  --relay-bg: #0d1420;
-  --relay-surface: #121c2a;
-  --relay-surface-soft: #172335;
-  --relay-surface-tint: #132c37;
-  --relay-border: #26364a;
-  --relay-border-soft: #203044;
-  --relay-text: #e8eef7;
-  --relay-muted: #a4b1c2;
-  --relay-faint: #748398;
-  --relay-primary: #62a8dc;
-  --relay-primary-hover: #8dc4e9;
-  --relay-primary-soft: #173044;
-  --relay-accent: #5fc6b8;
-  --relay-warning: #f2c46d;
-  --relay-danger: #f08b80;
-  --relay-shadow: 0 12px 34px rgba(0, 0, 0, 0.36);
-  --relay-shadow-soft: 0 6px 20px rgba(0, 0, 0, 0.24);
-  color-scheme: dark;
 }
 
 * {
@@ -2977,24 +2931,14 @@ button:disabled {
 }
 
 .delta-heatmap-readout rect {
-  fill: rgba(255, 255, 255, 0.94);
+  fill: var(--relay-surface);
   stroke: var(--relay-border);
-  filter: drop-shadow(0 8px 18px rgba(16, 24, 39, 0.12));
 }
 
 .delta-heatmap-readout text {
-  fill: #314257;
-  font-size: 12px;
-  font-weight: 800;
-}
-
-:root[data-theme="dark"] .delta-heatmap-readout rect {
-  fill: rgba(18, 28, 42, 0.96);
-  filter: drop-shadow(0 10px 22px rgba(0, 0, 0, 0.34));
-}
-
-:root[data-theme="dark"] .delta-heatmap-readout text {
   fill: var(--relay-text);
+  font-size: 12px;
+  font-weight: 600;
 }
 
 .delta-heatmap-label {

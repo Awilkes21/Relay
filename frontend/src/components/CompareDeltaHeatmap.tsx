@@ -1,3 +1,4 @@
+import { canvasScale } from "../chartScale";
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
 import type { PitchHeatmapCell, PitchHeatmapResponse } from "../api";
 import Icon from "./Icon";
@@ -156,26 +157,6 @@ function formatPeriod(start?: string, end?: string) {
     : "selected period";
 }
 
-function interpolateColor(
-  start: [number, number, number],
-  end: [number, number, number],
-  amount: number,
-) {
-  return start.map((channel, index) =>
-    Math.round(channel + (end[index] - channel) * amount),
-  ) as [number, number, number];
-}
-
-function deltaRgb(value: number) {
-  const neutral: [number, number, number] = [239, 242, 246];
-  const red: [number, number, number] = [190, 48, 54];
-  const blue: [number, number, number] = [54, 95, 150];
-  const clamped = Math.max(-1, Math.min(value, 1));
-
-  return clamped > 0
-    ? interpolateColor(neutral, red, Math.pow(clamped, 0.72))
-    : interpolateColor(neutral, blue, Math.pow(Math.abs(clamped), 0.72));
-}
 
 function cellGeometry(cell: PitchHeatmapCell, heatmap: PitchHeatmapResponse) {
   const xStart = scaleX(pitcherViewX(cell.x_end), heatmap);
@@ -224,6 +205,7 @@ function drawDeltaCanvas(
   context.clearRect(0, 0, width, height);
 
   const rootStyles = getComputedStyle(document.documentElement);
+  const colorAt = canvasScale(rootStyles, ["delta-low", "delta-zero", "delta-high"]);
   context.fillStyle =
     rootStyles.getPropertyValue("--relay-surface-soft").trim() || "#f7f9fb";
   context.fillRect(padding, padding, plotWidth, plotHeight);
@@ -281,7 +263,7 @@ function drawDeltaCanvas(
     const magnitude = Math.abs(normalized);
     const cutoff = 0.22;
     const visibleValue = magnitude <= cutoff ? 0 : (magnitude - cutoff) / (1 - cutoff);
-    const color = deltaRgb(Math.sign(normalized) * visibleValue);
+    const color = colorAt((1 + Math.sign(normalized) * Math.pow(visibleValue, 0.72)) / 2);
     const imageIndex = index * 4;
 
     image.data[imageIndex] = color[0];
@@ -531,7 +513,7 @@ function CompareDeltaHeatmap({
                 x={width - padding - 12}
                 y={padding + 20}
               >
-                Red: Period 2 higher share
+                Copper: Period 2 higher share
               </text>
               {hoverReadout ? (
                 <g className="delta-heatmap-readout">

@@ -1,3 +1,4 @@
+import { canvasScale } from "../chartScale";
 import { useEffect, useId, useRef, useState, type PointerEvent } from "react";
 import type { HeatmapMode, PitchHeatmapResponse } from "../api";
 import { formatPitchType } from "../pitchTypes";
@@ -80,26 +81,6 @@ function horizontalSideLabels(pitcherHand?: string | null) {
   return { left: "Glove Side", right: "Arm Side" };
 }
 
-function interpolateColor(
-  start: [number, number, number],
-  end: [number, number, number],
-  amount: number,
-) {
-  return start.map((channel, index) =>
-    Math.round(channel + (end[index] - channel) * amount),
-  ) as [number, number, number];
-}
-
-function heatRgb(density: number) {
-  const easedDensity = Math.pow(Math.max(0, Math.min(density, 1)), 0.72);
-  const low: [number, number, number] = [126, 156, 201];
-  const mid: [number, number, number] = [239, 226, 222];
-  const high: [number, number, number] = [190, 48, 54];
-
-  return easedDensity < 0.5
-    ? interpolateColor(low, mid, easedDensity * 2)
-    : interpolateColor(mid, high, (easedDensity - 0.5) * 2);
-}
 
 function cellGeometry(
   cell: { x_start: number; x_end: number; z_start: number; z_end: number },
@@ -153,6 +134,7 @@ function drawHeatmapCanvas(
   context.clearRect(0, 0, width, height);
 
   const rootStyles = getComputedStyle(document.documentElement);
+  const colorAt = canvasScale(rootStyles, ["heat-low", "heat-mid", "heat-high"]);
   const surface = rootStyles.getPropertyValue("--relay-surface").trim() || "#fbfcfd";
   const surfaceSoft =
     rootStyles.getPropertyValue("--relay-surface-soft").trim() || "#f0f4f7";
@@ -208,7 +190,7 @@ function drawHeatmapCanvas(
     const normalized = field[index] / maxValue;
     const cutoff = mode === "hard_contact" || mode === "whiffs" ? 0.09 : 0.065;
     const visibleValue = normalized <= cutoff ? 0 : (normalized - cutoff) / (1 - cutoff);
-    const color = heatRgb(visibleValue);
+    const color = colorAt(Math.pow(visibleValue, 0.72));
     const alpha =
       visibleValue <= 0
         ? 0
