@@ -1,7 +1,7 @@
 import type { CompareFilters, PitchFilters, RelaySkillCall } from "./api";
 
-export function samePitchFilters(left: PitchFilters, right: PitchFilters) {
-  const keys = new Set([...Object.keys(left), ...Object.keys(right)] as Array<keyof PitchFilters>);
+export function samePitchFilters<T extends PitchFilters | CompareFilters>(left: T, right: T) {
+  const keys = new Set([...Object.keys(left), ...Object.keys(right)] as Array<keyof T>);
   return [...keys].every(key => (left[key]?.toString() ?? "") === (right[key]?.toString() ?? ""));
 }
 

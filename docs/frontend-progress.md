@@ -33,11 +33,14 @@ Latest local preview: `http://127.0.0.1:8037/` (production build against the bun
 - Movement comparison: pitch legend buttons and single-stop keyboard inspection, scoped SVG IDs, and a compact period table with the detail inset outside the plot. Verified the selected changeup against real movement values; reviewed light desktop and dark mobile.
 - Global navigation uses real links while normal activation preserves the existing workspace. A modified click opens the exact applied search in a new tab without sharing draft filters; Back restores data.
 - Compare results have a section index that jumps directly to the summary, movement, location delta, heatmaps and tables. Jumping to a collapsed section expands it and transfers focus to its heading group. Numeric changes keep their units together. Visually verified the index alongside global navigation at 360 px dark and 1280 px light.
+- Compare separates draft edits from the last applied comparison. Copy Link, saved comparisons, result labels, refreshes, and drilldowns use the applied scope. Failed runs preserve the previous result, and Discard restores the applied inputs. Verified retry, new-tab scope and applied date changes end to end.
+- Pitch changes and both period tables offer compact Mix and Shape views plus All metrics. Removed duplicate season totals from period breakdowns. Pitch names open a keyboard-accessible drilldown, and CSV output does not change with the selected table mode. Reviewed the new tables in light desktop and dark mobile and verified signed horizontal break against the API.
+- Compare drilldown calculates its metrics from the full period aggregates as before, but now requests raw rows only on expanding Pitch Samples, with 25 rows per side. The sample has independent loading, retry and empty states with no placeholder rows. Replaced eight metric cards with one table and contained raw table overflow at 360 px. For 2025 Skubal changeups in the April 1-June 1 window, one raw response shrank from 18.0 KB to 2.0 KB gzipped while its total remained 311 pitches.
 
 ## Next audits
 
-- Review the full period and pitch-change tables on narrow screens; prioritize a compact scan without dropping measurements or export fields.
-- Audit shared state for same-view links, including comparison links that currently serialize draft dates.
+- Review pitch-change metric summaries and determine whether key columns would benefit from sorting or whether the existing stable pitch order is more useful.
+- Review server-rendered load failures with the app offline or the cache absent; stale views should preserve any data already available and present a clear recovery action.
 - Audit residual duplicate IDs in repeated chart instances.
 - Consolidate the styles touched by each pass; avoid unrelated CSS or backend changes.
 

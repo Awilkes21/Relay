@@ -1,7 +1,98 @@
 import { test, expect, type Page } from '@playwright/test';
+import { readFile } from 'node:fs/promises';
 
 const compare = '/?view=compare&pitcher_name=Tarik+Skubal&a_start=2024-04-01&a_end=2024-06-01&b_start=2025-04-01&b_end=2025-06-01';
 const matchup = compare.replace('a_start=2024-04-01&a_end=2024-06-01', 'a_start=2025-04-01&a_end=2025-09-01') + '&b_pitcher_id=592332';
+
+test('draft comparison dates do not replace results or links until a successful run', async ({ page, context }) => {
+  await page.goto(matchup);
+  await expect(page.locator('.compare-context')).toContainText('Kevin Gausman');
+  await page.getByRole('button', { name: 'Edit Comparison' }).click();
+  await page.getByRole('button', { name: 'Custom dates' }).click();
+  const form = page.locator('#compare-setup');
+  const bEnd = form.locator('input[name=b_end]');
+  await expect(bEnd).toHaveValue('2025-06-01');
+  await bEnd.fill('2025-05-18');
+  await expect(page.getByRole('status').filter({ hasText: 'Unapplied changes' })).toBeVisible();
+  await expect(page).toHaveURL(/b_end=2025-06-01/);
+  await expect(page.locator('.compare-context')).toContainText('Kevin Gausman');
+  const share = await page.getByRole('navigation', { name: 'Relay views' }).getByRole('link', { name: 'Compare' }).getAttribute('href');
+  const otherTab = await context.newPage();
+  await otherTab.goto(share!);
+  await expect(otherTab.locator('.compare-context')).toContainText('Kevin Gausman');
+  await expect(otherTab).toHaveURL(/b_end=2025-06-01/);
+  await otherTab.close();
+  await page.route('**/compare/pitcher?*', route => route.fulfill({ status: 503 }));
+  await form.getByRole('button', { name: 'Compare', exact: true }).click();
+  await expect(page.locator('.error-banner')).toBeVisible();
+  await expect(page).toHaveURL(/b_end=2025-06-01/);
+  await expect(page.locator('.compare-context')).toContainText('Kevin Gausman');
+  await page.getByRole('button', { name: 'Discard edits' }).click();
+  await expect(bEnd).toHaveValue('2025-06-01');
+  await page.unroute('**/compare/pitcher?*');
+  await bEnd.fill('2025-05-18');
+  await form.getByRole('button', { name: 'Compare', exact: true }).click();
+  await expect(page).toHaveURL(/b_end=2025-05-18/);
+  await expect(page.locator('.compare-result-header')).toContainText('May 18');
+});
+
+test('phone pitch changes fit in Mix and Shape without dropping full metrics', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.goto(compare);
+  const index = page.getByRole('group', { name: 'Jump to comparison section' });
+  await index.getByRole('button', { name: 'Pitch changes' }).click();
+  const modes = page.getByRole('group', { name: 'Pitch change columns' });
+  const table = page.locator('.comparison-table');
+  async function exportMetrics() {
+    const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Export CSV', exact: true }).click()]);
+    return readFile((await download.path())!, 'utf8');
+  }
+  await expect(modes.getByRole('button', { name: 'Mix', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  const fits = () => table.locator('..').evaluate(el => el.scrollWidth <= el.clientWidth);
+  expect(await fits()).toBe(true);
+  const mixCsv = await exportMetrics();
+  expect(mixCsv).toContain('period_2_minus_period_1_pitcher_view_hb_delta_inches');
+  await modes.getByRole('button', { name: 'Shape', exact: true }).click();
+  await expect(table.getByRole('columnheader', { name: 'IVB (in)' })).toBeVisible();
+  expect(await fits()).toBe(true);
+  await table.getByRole('button', { name: 'Changeup', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Changeup Pitch Drilldown' })).toBeVisible();
+  await modes.getByRole('button', { name: 'All metrics' }).click();
+  await expect(table.getByRole('columnheader', { name: 'Mean velo (mph)' })).toBeVisible();
+  await expect(table.getByRole('button', { name: 'Changeup', exact: true })).toHaveAttribute('aria-expanded', 'true');
+  expect(await exportMetrics()).toBe(mixCsv);
+});
+
+test('comparison drilldown requests only the visible raw sample and retries locally', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  const rawRequests: URL[] = [];
+  await page.route('**/pitches?*', route => {
+    rawRequests.push(new URL(route.request().url()));
+    return rawRequests.length <= 2 ? route.fulfill({ status: 503 }) : route.continue();
+  });
+  await page.goto(compare);
+  await page.getByRole('group', { name: 'Jump to comparison section' }).getByRole('button', { name: 'Pitch changes' }).click();
+  await page.locator('.comparison-table').getByRole('button', { name: 'Changeup', exact: true }).click();
+  const drilldown = page.getByRole('region', { name: 'Changeup Pitch Drilldown' });
+  await expect(drilldown).toBeFocused();
+  await expect(drilldown).toContainText('Period 1 n=242');
+  expect(rawRequests).toEqual([]);
+  await drilldown.getByRole('button', { name: 'Expand pitch samples' }).click();
+  await expect(drilldown.getByRole('button', { name: 'Retry samples' })).toBeVisible();
+  await drilldown.getByRole('button', { name: 'Retry samples' }).click();
+  const sample = drilldown.getByRole('region', { name: 'Period 1 raw pitches' });
+  await expect(sample.getByRole('table').locator('tbody tr')).toHaveCount(25);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
+  expect(rawRequests).toHaveLength(4);
+  for (const url of rawRequests) {
+    expect(url.searchParams.get('limit')).toBe('25');
+    expect(url.searchParams.get('pitch_type')).toBe('CH');
+  }
+  await drilldown.getByRole('button', { name: 'Collapse pitch samples' }).click();
+  await drilldown.getByRole('button', { name: 'Expand pitch samples' }).click();
+  await expect(sample.getByRole('table')).toBeVisible();
+  expect(rawRequests).toHaveLength(4);
+});
 
 test('a phone can jump straight to collapsed comparison tables with keyboard focus', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 800 });
@@ -13,6 +104,11 @@ test('a phone can jump straight to collapsed comparison tables with keyboard foc
   const periodHeader = page.getByRole('group', { name: 'Period tables', exact: true });
   await expect(periodHeader).toBeFocused();
   await expect(periodHeader.getByRole('button', { name: 'Collapse period tables' })).toHaveAttribute('aria-expanded', 'true');
+  const periods = page.getByRole('group', { name: 'Period table columns' });
+  await periods.getByRole('button', { name: 'Shape', exact: true }).click();
+  const periodTable = page.getByRole('region', { name: 'Period 1 pitch metrics' });
+  await expect(periodTable.getByRole('columnheader', { name: 'HB (in)' })).toBeVisible();
+  expect(await periodTable.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
   await index.getByRole('button', { name: 'Heatmaps' }).click();
   const maps = page.getByRole('group', { name: 'Period Heatmaps', exact: true });
   await expect(maps).toBeFocused();

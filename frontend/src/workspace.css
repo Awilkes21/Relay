@@ -146,7 +146,7 @@ td { color: var(--relay-text); padding: 11px 12px; }
 .explorer-chart-grid #relay-movement { grid-column: 1 / -1; }
 .explorer-chart-grid .movement-chart { max-width: 580px; margin-inline: auto; }
 .compare-period-card { border-radius: 5px; box-shadow: none; }
-.profile-outcome-context-grid > div, .diagnostic-item, .data-quality-card, .drilldown-summary-card { border-radius: 5px; box-shadow: none; }
+.profile-outcome-context-grid > div, .diagnostic-item, .data-quality-card { border-radius: 5px; box-shadow: none; }
 .no-results-diagnostics, .no-results-suggestions { border-radius: 0; padding: 14px 0; border: 0; background: transparent; }
 .suggestion-card { border-radius: 5px; box-shadow: none; }
 .suggestion-card:hover { transform: none; }

@@ -54,7 +54,7 @@ import "./App.css";
 import "./workspace.css";
 
 import { initialFilters, initialCompareFilters, routeUrl, readRouteState, explorerTabForTarget, type ActiveView, type ExplorerTab, type ProfileAnalysis, type RouteState } from "./routes";
-import { availableSeasons, compareFiltersWithPreset, compareFiltersWithSeasonYears, swapComparePeriods, type ComparePreset } from "./comparisonPeriods";
+import { availableSeasons, COMPARE_SAMPLE_LIMIT, compareFiltersWithPreset, compareFiltersWithSeasonYears, swapComparePeriods, type ComparePreset } from "./comparisonPeriods";
 import { COMPARISON_NAME_LIMIT, readSavedComparisons, writeSavedComparisons } from "./savedComparisons";
 
 type BackendStatus = "checking" | "connected" | "error";
@@ -711,6 +711,9 @@ function App() {
   const [compareFilters, setCompareFilters] = useState<CompareFilters>(
     initialRoute.compareFilters,
   );
+  const [appliedCompareFilters, setAppliedCompareFilters] = useState<CompareFilters | null>(
+    initialRoute.hasCompareFilters ? initialRoute.compareFilters : null,
+  );
   const [comparison, setComparison] = useState<PitcherCompareResponse | null>(
     null,
   );
@@ -724,6 +727,8 @@ function App() {
   const [drilldownPitchType, setDrilldownPitchType] = useState<string | null>(null);
   const [drilldownA, setDrilldownA] = useState<PitchResult[]>([]);
   const [drilldownB, setDrilldownB] = useState<PitchResult[]>([]);
+  const [drilldownSamplesLoaded, setDrilldownSamplesLoaded] = useState(false);
+  const [drilldownError, setDrilldownError] = useState<string | null>(null);
   const [isDrilldownLoading, setIsDrilldownLoading] = useState(false);
   const [savedComparisons, setSavedComparisons] = useState<SavedComparison[]>([]);
   const [comparisonSaveNotice, setComparisonSaveNotice] = useState("");
@@ -749,6 +754,7 @@ function App() {
   const profileLoadRequestId = useRef(0);
   const pitchSearchRequest = useRef<AbortController | null>(null);
   const compareSearchRequestId = useRef(0);
+  const compareSearchRequest = useRef<AbortController | null>(null);
   const compareMapRequest = useRef<AbortController | null>(null);
   const drilldownRequest = useRef<AbortController | null>(null);
   const previousView = useRef(activeView);
@@ -841,7 +847,7 @@ function App() {
     return routeUrl(
       view,
       appliedPitchFilters ?? initialFilters,
-      compareFilters,
+      appliedCompareFilters ?? initialCompareFilters,
       profilePitcherId,
       profilePitcherName,
       profileSeason,
@@ -869,7 +875,7 @@ function App() {
     }
     previousView.current = activeView;
     restoringHistory.current = false;
-  }, [activeView, appliedPitchFilters, compareFilters, profilePitcherId, profilePitcherName, profileSeason, profilePitchType, heatmapMode, compareHeatmapMode, profileAnalysis, profileBucket, explorerTab, teamScope]);
+  }, [activeView, appliedPitchFilters, appliedCompareFilters, profilePitcherId, profilePitcherName, profileSeason, profilePitchType, heatmapMode, compareHeatmapMode, profileAnalysis, profileBucket, explorerTab, teamScope]);
 
   useEffect(() => {
     function applyRouteFromHistory() {
@@ -891,6 +897,7 @@ function App() {
         setCompareHeatmapMode(route.compareHeatmapMode);
         invalidateComparison();
         setCompareFilters(route.compareFilters);
+        setAppliedCompareFilters(route.hasCompareFilters ? route.compareFilters : null);
         setPresetSeason(route.compareFilters.b_end.slice(0, 4));
       }
 
@@ -955,9 +962,7 @@ function App() {
   useEffect(() => {
     function clearSelection(event: KeyboardEvent) {
       if (event.key === "Escape") {
-        setDrilldownPitchType(null);
-        setDrilldownA([]);
-        setDrilldownB([]);
+        resetDrilldown();
       }
     }
 
@@ -1064,6 +1069,10 @@ function App() {
   ]);
 
   const secondPitcher = pitchers.find(p => String(p.pitcher) === compareFilters.b_pitcher_id);
+  const resultCompareFilters = appliedCompareFilters ?? compareFilters;
+  const resultSecondPitcher = pitchers.find(p => String(p.pitcher) === resultCompareFilters.b_pitcher_id);
+  const resultFirstPitcher = selectedPitcherForFilters(resultCompareFilters);
+  const hasUnappliedComparison = Boolean(appliedCompareFilters && !samePitchFilters(compareFilters, appliedCompareFilters));
   const compareOptions = useComparisonOptions(activeView === "compare" ? resolvableComparePitcher()?.pitcher : undefined, emptyPitchOptions);
   const otherOptions = useComparisonOptions(activeView === "compare" ? secondPitcher?.pitcher : undefined, emptyPitchOptions);
   const presetYears = useMemo(() => availableSeasons(compareOptions.game_dates)
@@ -1474,8 +1483,8 @@ function App() {
   function setComparePreset(preset: ComparePreset) {
     const next = presetFilters(preset);
     if (!next) return;
-    invalidateComparison();
     setCompareFilters(next);
+    setCompareError(null);
   }
 
   function skillNameLabel(skill: RelaySkillCall["skill"]) {
@@ -1985,45 +1994,50 @@ function App() {
   }
 
   async function runCompareSearch(searchFilters: CompareFilters, mode = compareHeatmapMode): Promise<CompareAnswerSnapshot | null> {
-    invalidateComparison();
-    const requestId = compareSearchRequestId.current;
     searchFilters = completePitcherName(searchFilters);
-    setCompareFilters(searchFilters);
-    setCompareHeatmapMode(mode);
-    setPresetSeason(searchFilters.b_end.slice(0, 4));
     if (searchFilters.b_pitcher_id && !pitchers.some(p => String(p.pitcher) === searchFilters.b_pitcher_id)) {
-      setIsComparing(false);
       setCompareError("Choose a cached second pitcher.");
       return null;
     }
 
     if (!selectedPitcherForFilters(searchFilters)) {
-      setIsComparing(false);
       setCompareError("Choose a cached pitcher before comparing.");
       return null;
     }
 
     if (!searchFilters.a_start || !searchFilters.a_end || !searchFilters.b_start || !searchFilters.b_end) {
-      setIsComparing(false);
       setCompareError("Choose start and end dates for both periods.");
       return null;
     }
+    if (searchFilters.a_start > searchFilters.a_end || searchFilters.b_start > searchFilters.b_end) {
+      setCompareError("Start dates must be on or before end dates.");
+      return null;
+    }
+
+    compareSearchRequest.current?.abort();
+    const controller = new AbortController();
+    compareSearchRequest.current = controller;
+    const requestId = ++compareSearchRequestId.current;
+    setCompareFilters(searchFilters);
+    setPresetSeason(searchFilters.b_end.slice(0, 4));
 
     setIsComparing(true);
     setCompareError(null);
 
     try {
       const queryFilters = pitcherIdQueryFilters(searchFilters);
-      const response = await comparePitcher(queryFilters, mode, true);
+      const response = await comparePitcher(queryFilters, mode, true, controller.signal);
       if (requestId !== compareSearchRequestId.current) return null;
+      compareMapRequest.current?.abort();
+      setIsCompareHeatmapLoading(false);
+      resetDrilldown();
+      setAppliedCompareFilters(searchFilters);
+      setCompareHeatmapMode(mode);
       const nextPitchTypes = collectPitchTypes(response);
       setComparison(response);
       setComparePitchTypes(nextPitchTypes);
       setCompareHeatmapA(response.chart_data?.heatmaps.period_a ?? null);
       setCompareHeatmapB(response.chart_data?.heatmaps.period_b ?? null);
-      setDrilldownPitchType(null);
-      setDrilldownA([]);
-      setDrilldownB([]);
       setAskNotice(null);
       return {
         filters: queryFilters,
@@ -2035,9 +2049,6 @@ function App() {
       };
     } catch (error) {
       if (requestId !== compareSearchRequestId.current) return null;
-      setComparison(null);
-      setCompareHeatmapA(null);
-      setCompareHeatmapB(null);
       setCompareError(error instanceof Error ? error.message : "Comparison failed");
       return null;
     } finally {
@@ -2083,6 +2094,7 @@ function App() {
         ...skillArgsToCompareFilters(call.args),
       });
       invalidateComparison();
+      setAppliedCompareFilters(null);
       const scopeId = compareSearchRequestId.current;
       setCompareFilters(scopedFilters);
       const finishComparison = async (filters: CompareFilters) => {
@@ -2282,25 +2294,22 @@ function App() {
 
   function invalidateComparison() {
     ++compareSearchRequestId.current;
+    compareSearchRequest.current?.abort();
     compareMapRequest.current?.abort();
-    drilldownRequest.current?.abort();
     setIsCompareHeatmapLoading(false);
-    setIsDrilldownLoading(false);
-    setDrilldownA([]);
-    setDrilldownB([]);
+    resetDrilldown();
     setComparePitchTypes([]);
     setIsComparing(false);
     setComparison(null);
     setCompareError(null);
     setCompareHeatmapA(null);
     setCompareHeatmapB(null);
-    setDrilldownPitchType(null);
     setComparisonName("");
     setComparisonSaveNotice("");
   }
 
   function updateCompareFilter(name: keyof CompareFilters, value: string) {
-    invalidateComparison();
+    setCompareError(null);
     if (name === "pitcher_name" || name === "b_pitcher_id") setPresetSeason("");
     setCompareFilters((currentFilters) => ({
       ...currentFilters,
@@ -2328,7 +2337,7 @@ function App() {
   }
 
   function selectComparePitcher(pitcher: CachedPitcher) {
-    invalidateComparison();
+    setCompareError(null);
     setPresetSeason("");
     setCompareFilters((currentFilters) => ({
       ...currentFilters,
@@ -2563,8 +2572,15 @@ function App() {
 
   function clearCompareFilters() {
     setPresetSeason("");
-    invalidateComparison();
+    setCompareError(null);
     setCompareFilters(initialCompareFilters);
+  }
+
+  function discardCompareEdits() {
+    if (!appliedCompareFilters) return;
+    setCompareFilters(appliedCompareFilters);
+    setPresetSeason(appliedCompareFilters.b_end.slice(0, 4));
+    setCompareError(null);
   }
 
   function updateProfilePitcher(value: string) {
@@ -2793,6 +2809,7 @@ function App() {
     if (previous && latest) void runCompareSearch(scope);
     else {
       invalidateComparison();
+      setAppliedCompareFilters(null);
       setCompareFilters(scope);
     }
   }
@@ -2814,17 +2831,19 @@ function App() {
   }
 
   function openComparePitcherProfile(period?: "a" | "b") {
-    const pitcher = period === "b" && secondPitcher ? secondPitcher : resolvableComparePitcher();
+    const filters = period && appliedCompareFilters ? appliedCompareFilters : compareFilters;
+    const followingSecond = period === "b" && resultSecondPitcher;
+    const pitcher = followingSecond || (period ? resultFirstPitcher : resolvableComparePitcher());
     if (!pitcher) {
       setCompareError("Choose a cached pitcher before opening a profile.");
       return;
     }
-    const pitchType = compareFilters.pitch_type && !compareFilters.pitch_type.includes(",")
-      ? compareFilters.pitch_type
+    const pitchType = filters.pitch_type && !filters.pitch_type.includes(",")
+      ? filters.pitch_type
       : "";
     const date = period === "b" || (!period && !secondPitcher)
-      ? compareFilters.b_end || compareFilters.a_end
-      : compareFilters.a_end;
+      ? filters.b_end || filters.a_end
+      : filters.a_end;
     openPitcherProfileFromContext({
       pitcher,
       season: date.slice(0, 4),
@@ -3062,45 +3081,53 @@ function App() {
 
   async function updateCompareHeatmapMode(mode: HeatmapMode) {
     setCompareHeatmapMode(mode);
-    if (!comparison) return;
+    if (!comparison || !appliedCompareFilters) return;
 
-    await loadCompareHeatmaps(compareFilters, mode);
+    await loadCompareHeatmaps(appliedCompareFilters, mode);
   }
 
-  async function loadPitchTypeDrilldown(pitchType: string) {
+  function resetDrilldown(pitchType: string | null = null) {
     drilldownRequest.current?.abort();
-    if (drilldownPitchType === pitchType) {
-      setIsDrilldownLoading(false);
-      setDrilldownPitchType(null);
-      setDrilldownA([]);
-      setDrilldownB([]);
-      return;
-    }
+    setIsDrilldownLoading(false);
+    setDrilldownSamplesLoaded(false);
+    setDrilldownError(null);
+    setDrilldownA([]);
+    setDrilldownB([]);
+    setDrilldownPitchType(pitchType);
+  }
 
+  function selectPitchTypeDrilldown(pitchType: string) {
+    resetDrilldown(drilldownPitchType === pitchType ? null : pitchType);
+  }
+
+  async function loadDrilldownSamples() {
+    if (!appliedCompareFilters || !drilldownPitchType || drilldownSamplesLoaded || isDrilldownLoading) return;
+    drilldownRequest.current?.abort();
     drilldownRequest.current = new AbortController();
     const { signal } = drilldownRequest.current;
-    setDrilldownPitchType(pitchType);
     setIsDrilldownLoading(true);
-    setCompareError(null);
+    setDrilldownError(null);
+    const limit = String(COMPARE_SAMPLE_LIMIT);
     try {
       const [periodA, periodB] = await Promise.all([
         searchPitches({
-          ...comparePeriodPitchFilters(compareFilters, "a", pitchType),
-          limit: "5000",
+          ...comparePeriodPitchFilters(appliedCompareFilters, "a", drilldownPitchType),
+          limit,
         }, signal),
         searchPitches({
-          ...comparePeriodPitchFilters(compareFilters, "b", pitchType),
-          limit: "5000",
+          ...comparePeriodPitchFilters(appliedCompareFilters, "b", drilldownPitchType),
+          limit,
         }, signal),
       ]);
       if (signal.aborted) return;
       setDrilldownA(periodA.results);
       setDrilldownB(periodB.results);
+      setDrilldownSamplesLoaded(true);
     } catch (error) {
       if (signal.aborted) return;
       setDrilldownA([]);
       setDrilldownB([]);
-      setCompareError(error instanceof Error ? error.message : "Pitch drilldown failed");
+      setDrilldownError(error instanceof Error ? error.message : "Pitch samples failed to load");
     } finally {
       if (!signal.aborted) setIsDrilldownLoading(false);
     }
@@ -3108,12 +3135,9 @@ function App() {
 
   async function handleCompare(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const searchFilters = completePitcherName(compareFilters);
-    if (searchFilters.a_start > searchFilters.a_end || searchFilters.b_start > searchFilters.b_end) {
-      setCompareError("Start dates must be on or before end dates.");
-      return;
-    }
-    await runCompareSearch(searchFilters);
+    setLastAppliedQuery("");
+    setCompareFocus(null);
+    await runCompareSearch(compareFilters);
   }
 
   function runComparisonFromControls(scope: CompareFilters, mode = compareHeatmapMode) {
@@ -3123,13 +3147,13 @@ function App() {
   }
 
   function swapComparison() {
-    const first = resolvableComparePitcher();
-    if (!comparison || !first) return;
-    const swapped = swapComparePeriods(compareFilters);
-    runComparisonFromControls(secondPitcher ? {
+    const first = resultFirstPitcher;
+    if (!comparison || !first || !appliedCompareFilters) return;
+    const swapped = swapComparePeriods(appliedCompareFilters);
+    runComparisonFromControls(resultSecondPitcher ? {
       ...swapped,
-      pitcher_id: String(secondPitcher.pitcher),
-      pitcher_name: formatPersonName(secondPitcher.player_name),
+      pitcher_id: String(resultSecondPitcher.pitcher),
+      pitcher_name: formatPersonName(resultSecondPitcher.player_name),
       b_pitcher_id: String(first.pitcher),
     } : swapped);
   }
@@ -3290,7 +3314,10 @@ function App() {
 
     if (answer.view === "compare" && answer.compare) {
       invalidateComparison();
-      setCompareFilters(answer.compare.filters);
+      const filters = completePitcherName(answer.compare.filters);
+      setCompareFilters(filters);
+      setAppliedCompareFilters(filters);
+      setPresetSeason(filters.b_end.slice(0, 4));
       setComparison(answer.compare.comparison);
       setCompareHeatmapA(answer.compare.heatmapA);
       setCompareHeatmapB(answer.compare.heatmapB);
@@ -3580,12 +3607,12 @@ function App() {
 
   function saveCurrentComparison() {
     const name = comparisonName.trim().slice(0, COMPARISON_NAME_LIMIT);
-    if (!name || !comparison) return;
+    if (!name || !comparison || !appliedCompareFilters) return;
     const next = [
       {
         id: crypto.randomUUID(),
         name,
-        filters: compareFilters,
+        filters: appliedCompareFilters,
         heatmap_mode: compareHeatmapMode,
         created_at: new Date().toISOString(),
       },
@@ -4039,6 +4066,11 @@ function App() {
           formatDate,
           formatPersonName,
           compareFilters,
+          resultCompareFilters,
+          resultFirstPitcher,
+          resultSecondPitcher,
+          hasUnappliedComparison,
+          discardCompareEdits,
           completePitcherName,
           updateCompareFilter,
           selectComparePitcher,
@@ -4071,7 +4103,7 @@ function App() {
           ),
           openSavedComparison: (saved: SavedComparison) => runComparisonFromControls(saved.filters, saved.heatmap_mode),
           swapComparison,
-          clearComparisonScope: () => runComparisonFromControls({ ...compareFilters, pitch_type: "", batter_hand: "" }),
+          clearComparisonScope: () => runComparisonFromControls({ ...resultCompareFilters, pitch_type: "", batter_hand: "" }),
           downloadCsv,
           visiblePitchTypes,
           savedComparisons,
@@ -4093,13 +4125,14 @@ function App() {
           formatNumber,
           formatNumberWithUnit,
           drilldownPitchType,
-          loadPitchTypeDrilldown,
+          selectPitchTypeDrilldown,
+          loadDrilldownSamples,
+          drilldownSamplesLoaded,
+          drilldownError,
+          resetDrilldown,
           isDrilldownLoading,
           drilldownA,
           drilldownB,
-          setDrilldownPitchType,
-          setDrilldownA,
-          setDrilldownB,
           formatBatter,
           formatDescription,
           formatEvent,

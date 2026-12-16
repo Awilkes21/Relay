@@ -188,6 +188,39 @@ table thead th, .table-wrap table thead th.numeric {
 .compare-section-index { display: flex; flex-wrap: wrap; gap: 4px 12px; border-block: 1px solid var(--relay-border); margin: 14px 0; padding: 4px 0; }
 .compare-section-index .secondary-button { border-color: transparent; background: transparent; color: var(--relay-link); text-align: start; padding-inline: 7px; }
 .compare-section-index .secondary-button:hover { background: var(--relay-hover); text-decoration: underline; }
+.compare-table-modes { display: flex; gap: 3px; margin: 8px 0; }
+.compare-table-modes button { min-height: 34px; border: 1px solid var(--relay-border); border-radius: 4px; background: var(--relay-surface); color: var(--relay-text); padding: 4px 10px; font-size: 12px; }
+.compare-table-modes button[aria-pressed="true"] { border-color: var(--relay-primary); background: var(--relay-primary-soft); color: var(--relay-primary); }
+.comparison-table.comparison-table--compact { min-width: 0; font-variant-numeric: tabular-nums; }
+.comparison-table--compact caption { text-align: left; padding: 6px 8px; color: var(--relay-muted); }
+.comparison-table--compact tbody th, .comparison-table--full tbody th { position: static; text-transform: none; }
+.comparison-table--compact tr > :not(:first-child) { text-align: right; }
+.comparison-table--compact td > small { display: block; color: var(--relay-muted); font-size: 11px; }
+.comparison-table .is-selected th, .comparison-table .is-selected td { box-shadow: inset 0 -2px var(--relay-primary); }
+.compare-pitch-link { min-height: 30px; }
+.period-metric-panel { min-width: 0; border: 0; background: transparent; padding: 5px 0 0; }
+.period-metric-panel .mini-table { margin: 0; }
+.period-metric-panel .mini-table caption { text-align: left; padding: 6px 8px; color: var(--relay-muted); }
+.period-metric-panel .mini-table tbody th { text-transform: none; position: static; }
+.period-metric-panel .mini-table th { white-space: normal; }
+.compare-drilldown { margin-top: 14px; padding: 16px 0 0; border-top: 1px solid var(--relay-border); min-width: 0; }
+.compare-drilldown .chart-heading { display: flex; flex-direction: row; justify-content: space-between; align-items: start; }
+.compare-drilldown .icon-action-button { flex: none; }
+.drilldown-metrics .mini-table, .drilldown-samples .mini-table { margin-top: 0; }
+.drilldown-metrics .mini-table tbody th { position: static; text-align: left; text-transform: none; white-space: normal; }
+.drilldown-metrics .mini-table td { white-space: nowrap; }
+.drilldown-metrics .mini-table tr > :last-child { font-weight: 650; }
+.drilldown-samples .comparison-panel { min-width: 0; }
+.drilldown-samples .compact-table-wrap { scrollbar-gutter: auto; }
+.drilldown-samples .mini-table { min-width: 510px; }
+.drilldown-samples .mini-table td:nth-child(2) { text-align: left; font-family: inherit; }
+
+@media (max-width: 560px) {
+  .comparison-table--compact :is(th, td) { padding-inline: 4px; white-space: normal; }
+  .comparison-table--compact .compare-pitch-link { font-size: 12px; line-height: 1.25; }
+  .period-metric-panel .mini-table :is(th, td) { padding-inline: 4px; }
+  .drilldown-metrics .mini-table :is(th, td) { padding-inline: 4px; }
+}
 .team-controls > .scope-team-link { display: inline-flex; align-items: center; min-height: 40px; font-size: 13px; }
 .team-summary {
   display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));

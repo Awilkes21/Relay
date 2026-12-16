@@ -1,5 +1,7 @@
 import type { CompareFilters } from "./api";
 
+export const COMPARE_SAMPLE_LIMIT = 25;
+
 export type ComparePreset =
   | "last30_previous30"
   | "month_month"

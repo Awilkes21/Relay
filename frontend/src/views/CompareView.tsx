@@ -8,7 +8,8 @@ import PitcherCombobox from "../components/PitcherCombobox";
 import { formatPitchType, formatPitchTypeWithCode } from "../pitchTypes";
 import { countLabel } from "../text";
 import { COMPARISON_NAME_LIMIT } from "../savedComparisons";
-import type { SavedComparison } from "../api";
+import type { PeriodMetrics, PitchResult, SavedComparison } from "../api";
+import { COMPARE_SAMPLE_LIMIT } from "../comparisonPeriods";
 
 type CompareViewContext = Record<string, any> & {
   activeCompareFilterList: any[];
@@ -19,8 +20,8 @@ type CompareViewContext = Record<string, any> & {
     pitch_types: any[];
   };
   comparePitchTypes: string[];
-  drilldownA: any[];
-  drilldownB: any[];
+  drilldownA: PitchResult[];
+  drilldownB: PitchResult[];
   pitchTypes: string[];
   savedComparisons: SavedComparison[];
   visiblePitchTypes: string[];
@@ -43,6 +44,22 @@ const comparisonSections = [
   ["Period tables", "relay-period-tables", "periodTables"],
 ] as const;
 
+const periodColumns = [
+  ["Velo (mph)", "average_velocity", 1], ["Spin (rpm)", "average_spin_rate", 0],
+  ["IVB (in)", "average_induced_vertical_break", 1], ["HB (in)", "average_horizontal_break", 1],
+  ["Arm (deg)", "average_arm_angle", 1],
+] as const;
+
+type TableMode = "mix" | "shape" | "full";
+
+function TableModes({ label, value, onChange }: { label: string; value: TableMode; onChange: (mode: TableMode) => void }) {
+  return <div className="compare-table-modes" role="group" aria-label={label}>
+    {([["mix", "Mix"], ["shape", "Shape"], ["full", "All metrics"]] as const).map(([mode, name]) => (
+      <button key={mode} type="button" aria-pressed={value === mode} onClick={() => onChange(mode)}>{name}</button>
+    ))}
+  </div>;
+}
+
 function pitcherViewHB(value: number | null | undefined) {
   return value == null ? null : -value;
 }
@@ -56,6 +73,11 @@ function CompareView({ hidden, context }: CompareViewProps) {
     formatDate,
     formatPersonName,
     compareFilters,
+    resultCompareFilters,
+    resultFirstPitcher,
+    resultSecondPitcher,
+    hasUnappliedComparison,
+    discardCompareEdits,
     completePitcherName,
     updateCompareFilter,
     selectComparePitcher,
@@ -106,13 +128,14 @@ function CompareView({ hidden, context }: CompareViewProps) {
     formatNumber,
     formatNumberWithUnit,
     drilldownPitchType,
-    loadPitchTypeDrilldown,
+    selectPitchTypeDrilldown,
+    loadDrilldownSamples,
+    drilldownSamplesLoaded,
+    drilldownError,
+    resetDrilldown,
     isDrilldownLoading,
     drilldownA,
     drilldownB,
-    setDrilldownPitchType,
-    setDrilldownA,
-    setDrilldownB,
     formatBatter,
     formatDescription,
     formatEvent,
@@ -126,6 +149,8 @@ function CompareView({ hidden, context }: CompareViewProps) {
   const activeFocusTarget = compareFocus?.target || focusedResultTarget;
   const [isSearchCollapsed, setIsSearchCollapsed] = useState(false);
   const [periodMode, setPeriodMode] = useState<"presets" | "custom">("presets");
+  const [pitchTableMode, setPitchTableMode] = useState<TableMode>("mix");
+  const [periodTableMode, setPeriodTableMode] = useState<TableMode>("mix");
   const firstDateInput = useRef<HTMLInputElement>(null);
   const secondDateInput = useRef<HTMLInputElement>(null);
   const [collapsedSections, setCollapsedSections] = useState({
@@ -136,7 +161,6 @@ function CompareView({ hidden, context }: CompareViewProps) {
     drilldownPitches: true,
   });
   const [autoHeatmapRequestKey, setAutoHeatmapRequestKey] = useState("");
-  const sampleTableRowCount = 25;
   const hasCompareHeatmaps = Boolean(compareHeatmapA && compareHeatmapB);
   const hasBothSamples = Boolean(comparison?.period_a.metrics.pitch_count && comparison?.period_b.metrics.pitch_count);
 
@@ -202,18 +226,18 @@ function CompareView({ hidden, context }: CompareViewProps) {
     }
 
     const requestKey = JSON.stringify({
-      filters: compareFilters,
+      filters: resultCompareFilters,
       mode: compareHeatmapMode,
       target: activeFocusTarget,
     });
     if (requestKey === autoHeatmapRequestKey) return;
 
     setAutoHeatmapRequestKey(requestKey);
-    void loadCompareHeatmaps(compareFilters, compareHeatmapMode);
+    void loadCompareHeatmaps(resultCompareFilters, compareHeatmapMode);
   }, [
     activeFocusTarget,
     autoHeatmapRequestKey,
-    compareFilters,
+    resultCompareFilters,
     compareHeatmapMode,
     comparison,
     hasBothSamples,
@@ -274,7 +298,7 @@ function CompareView({ hidden, context }: CompareViewProps) {
   }
 
   function comparePitchScopeLabel() {
-    const selectedTypes = compareFilters.pitch_type
+    const selectedTypes = resultCompareFilters.pitch_type
       .split(",")
       .map((pitchType: string) => pitchType.trim())
       .filter(Boolean);
@@ -284,23 +308,8 @@ function CompareView({ hidden, context }: CompareViewProps) {
   }
 
   function comparisonNameLabel() {
-    const first = compareDateRange ? formatPersonName(compareDateRange.player_name) : searchFiltersPitcherName(compareFilters);
-    return secondPitcher ? first + " vs " + formatPersonName(secondPitcher.player_name) : first;
-  }
-
-  function paddedPitchSamples(pitches: any[]) {
-    const samples = pitches.slice(0, sampleTableRowCount);
-    return [
-      ...samples,
-      ...Array.from(
-        { length: Math.max(sampleTableRowCount - samples.length, 0) },
-        (_unused, index) => ({
-          empty: true,
-          first: index === 0,
-          loadedCount: samples.length,
-        }),
-      ),
-    ];
+    const first = resultFirstPitcher ? formatPersonName(resultFirstPitcher.player_name) : searchFiltersPitcherName(resultCompareFilters);
+    return resultSecondPitcher ? first + " vs " + formatPersonName(resultSecondPitcher.player_name) : first;
   }
 
   const selectedScopePitchTypes = compareFilters.pitch_type
@@ -312,8 +321,8 @@ function CompareView({ hidden, context }: CompareViewProps) {
     return comparison?.[`period_${period}`].metrics.pitch_usage[pitchType]?.count ?? 0;
   }
 
-  const labelA = secondPitcher && compareDateRange ? formatPersonName(compareDateRange.player_name) : "Period 1";
-  const labelB = secondPitcher ? formatPersonName(secondPitcher.player_name) : "Period 2";
+  const labelA = resultSecondPitcher && resultFirstPitcher ? formatPersonName(resultFirstPitcher.player_name) : "Period 1";
+  const labelB = resultSecondPitcher ? formatPersonName(resultSecondPitcher.player_name) : "Period 2";
 
   function pitchSampleLabel(pitchType: string) {
     return `${labelA} n=${pitchCount("a", pitchType)}, ${labelB} n=${pitchCount("b", pitchType)}`;
@@ -322,6 +331,52 @@ function CompareView({ hidden, context }: CompareViewProps) {
   function sampleCountCell(period: "a" | "b", pitchType: string) {
     const count = pitchCount(period, pitchType);
     return <>{count}{count > 0 && count < 10 ? <small> (low n)</small> : null}</>;
+  }
+
+  function compactSampleCount(period: "a" | "b", pitchType: string) {
+    const count = pitchCount(period, pitchType);
+    return <small>n={count}{count > 0 && count < 10 ? <><span aria-hidden="true">*</span><span className="sr-only"> (low sample)</span></> : null}</small>;
+  }
+
+  function pitchDrilldownButton(pitchType: string) {
+    return <button type="button" className="player-link compare-pitch-link" aria-controls={drilldownPitchType === pitchType ? "relay-drilldown" : undefined}
+      aria-expanded={drilldownPitchType === pitchType} onClick={() => {
+        setCollapsedSections(current => ({ ...current, drilldownPitches: true }));
+        selectPitchTypeDrilldown(pitchType);
+        if (drilldownPitchType !== pitchType) jumpToSection("relay-drilldown");
+      }}
+      title={formatPitchType(pitchType)}>
+      {formatPitchType(pitchType)}
+    </button>;
+  }
+
+  function renderPeriodTable(side: "a" | "b", metrics: PeriodMetrics, label: string) {
+    const showUsage = periodTableMode !== "shape";
+    const columns = periodTableMode === "mix" ? periodColumns.slice(0, 1) :
+      periodTableMode === "shape" ? periodColumns.slice(1) : periodColumns;
+    return (
+      <section className="comparison-panel period-metric-panel" key={side}>
+        <h3>{label}</h3>
+        <div className="table-wrap" tabIndex={periodTableMode === "full" ? 0 : undefined} role="region" aria-label={`${label} pitch metrics`}>
+          <table className="mini-table">
+            <caption>Low n = 1-9 pitches. Means may use fewer measured pitches.</caption>
+            <thead><tr>
+              <th scope="col">Pitch</th>
+              {showUsage ? <><th scope="col">Pitches</th><th scope="col">Usage</th></> : null}
+              {columns.map(([title, key]) => <th scope="col" key={key}>{title}</th>)}
+            </tr></thead>
+            <tbody>{visiblePitchTypes.map(pitchType => (
+              <tr key={pitchType}>
+                <th scope="row">{formatPitchType(pitchType)}</th>
+                {showUsage ? <><td>{sampleCountCell(side, pitchType)}</td><td>{formatRate(metrics.pitch_usage[pitchType]?.rate)}</td></> : null}
+                {columns.map(([, key, digits]) => <td key={key}>{formatNumber(key === "average_horizontal_break" ?
+                  pitcherViewHB(metrics[key][pitchType]) : metrics[key][pitchType], digits)}</td>)}
+              </tr>
+            ))}</tbody>
+          </table>
+        </div>
+      </section>
+    );
   }
 
   const lowSamplePitchTypes = comparison
@@ -364,7 +419,7 @@ function CompareView({ hidden, context }: CompareViewProps) {
     Object.entries(comparison.deltas.pitch_usage as Record<string, { rate: number | null | undefined }>).forEach(([pitchType, metric]) => {
       usageRates[pitchType] = metric.rate;
     });
-    const direction = (delta: number) => secondPitcher
+    const direction = (delta: number) => resultSecondPitcher
       ? (delta > 0 ? "was higher by" : "was lower by")
       : (delta > 0 ? "rose" : "fell");
     const usageDelta = topPitchTypeDelta(usageRates);
@@ -459,7 +514,7 @@ function CompareView({ hidden, context }: CompareViewProps) {
           {comparison && !isFocusedResult ? (
             <header className="compare-result-header">
               <div className="matchup-identity">
-                {!secondPitcher ? <h3>{comparisonNameLabel()}</h3> : null}
+                {!resultSecondPitcher ? <h3>{comparisonNameLabel()}</h3> : null}
                 <dl className="period-key matchup-periods">
                   {(["a", "b"] as const).map(side => {
                     const label = side === "a" ? labelA : labelB;
@@ -474,11 +529,11 @@ function CompareView({ hidden, context }: CompareViewProps) {
                     );
                   })}
                 </dl>
-                <p className="matchup-scope">{comparePitchScopeLabel()} | {batterSideLabel(compareFilters.batter_hand)}</p>
+                <p className="matchup-scope">{comparePitchScopeLabel()} | {batterSideLabel(resultCompareFilters.batter_hand)}</p>
               </div>
               <div className="matchup-actions">
                 <div className="section-heading-actions">
-                  <button className="icon-action-button" type="button" onClick={swapComparison}
+                  <button className="icon-action-button" type="button" onClick={swapComparison} disabled={hasUnappliedComparison}
                     aria-label="Swap comparison sides" title="Swap comparison sides">
                     <Icon name="arrowLeftRight" />
                   </button>
@@ -504,6 +559,10 @@ function CompareView({ hidden, context }: CompareViewProps) {
             </header>
           ) : null}
 
+          {hasUnappliedComparison ? <div className="explorer-panel-status">
+            <div role="status"><strong>Unapplied changes</strong><p>Results and links still use the applied comparison.</p></div>
+            <button className="secondary-button" type="button" onClick={discardCompareEdits}>Discard edits</button>
+          </div> : null}
           <form
             id="compare-setup"
             className={isSearchCollapsed ? "filter-panel compare-workflow is-collapsed" : "filter-panel compare-workflow"}
@@ -687,8 +746,8 @@ function CompareView({ hidden, context }: CompareViewProps) {
                 </button>
               </div>}
               <dl className="compare-period-preview">
-                <div><dt>{secondPitcher ? labelA : "Period 1"}</dt><dd>{compareFilters.a_start && compareFilters.a_end ? formatShortDateRange(compareFilters.a_start, compareFilters.a_end) : "No dates selected"}</dd></div>
-                <div><dt>{secondPitcher ? labelB : "Period 2"}</dt><dd>{compareFilters.b_start && compareFilters.b_end ? formatShortDateRange(compareFilters.b_start, compareFilters.b_end) : "No dates selected"}</dd></div>
+                <div><dt>{secondPitcher && compareDateRange ? formatPersonName(compareDateRange.player_name) : "Period 1"}</dt><dd>{compareFilters.a_start && compareFilters.a_end ? formatShortDateRange(compareFilters.a_start, compareFilters.a_end) : "No dates selected"}</dd></div>
+                <div><dt>{secondPitcher ? formatPersonName(secondPitcher.player_name) : "Period 2"}</dt><dd>{compareFilters.b_start && compareFilters.b_end ? formatShortDateRange(compareFilters.b_start, compareFilters.b_end) : "No dates selected"}</dd></div>
               </dl>
               </div>
               <div className="compare-period-layout" hidden={periodMode !== "custom"}>
@@ -813,7 +872,7 @@ function CompareView({ hidden, context }: CompareViewProps) {
             <>
               {!isFocusedResult && hasBothSamples ? <div className="compare-section-index" role="group" aria-label="Jump to comparison section">
                 {comparisonSections.map(([label, id, section]) => (
-                  id === "relay-compare-movement" && !visiblePitchTypes.length ? null :
+                  ["relay-compare-movement", "relay-period-tables", "relay-comparison-table"].includes(id) && !visiblePitchTypes.length ? null :
                     <button className="secondary-button" type="button" key={id} onClick={() => jumpToSection(id, section)}>{label}</button>
                 ))}
               </div> : null}
@@ -833,7 +892,7 @@ function CompareView({ hidden, context }: CompareViewProps) {
                       const input = comparison.period_a.metrics.pitch_count ? secondDateInput : firstDateInput;
                       window.requestAnimationFrame(() => input.current?.focus());
                     }}>Adjust dates</button>
-                    {compareFilters.pitch_type || compareFilters.batter_hand ? (
+                    {(resultCompareFilters.pitch_type || resultCompareFilters.batter_hand) && !hasUnappliedComparison ? (
                       <button className="secondary-button" type="button" onClick={clearComparisonScope}>Compare all pitches</button>
                     ) : null}
                   </div>
@@ -841,16 +900,16 @@ function CompareView({ hidden, context }: CompareViewProps) {
               ) : null}
               {shouldShowResult(["summary"]) ? (
               <section className="compare-context focus-scroll-target" id="relay-compare-summary" tabIndex={-1} aria-labelledby="compare-context-title">
-                <h3 id="compare-context-title">{secondPitcher ? "Pitcher comparison" : "Period comparison"}</h3>
+                <h3 id="compare-context-title">{resultSecondPitcher ? "Pitcher comparison" : "Period comparison"}</h3>
                 <div className="table-wrap">
                   <table className="mini-table" style={{ fontVariantNumeric: "tabular-nums" }}>
-                    <caption>All matching pitches. {secondPitcher ? "Difference" : "Change"} = {labelB} minus {labelA}; rates in percentage points.</caption>
+                    <caption>All matching pitches. {resultSecondPitcher ? "Difference" : "Change"} = {labelB} minus {labelA}; rates in percentage points.</caption>
                     <thead>
                       <tr>
                         <th scope="col">Metric</th>
                         <th scope="col"><span className="matchup-marker matchup-marker--a" aria-hidden="true" />{labelA}</th>
                         <th scope="col"><span className="matchup-marker matchup-marker--b" aria-hidden="true" />{labelB}</th>
-                        <th scope="col">{secondPitcher ? "Difference" : "Change"}</th>
+                        <th scope="col">{resultSecondPitcher ? "Difference" : "Change"}</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -967,14 +1026,14 @@ function CompareView({ hidden, context }: CompareViewProps) {
                   periodA={compareHeatmapA}
                   periodB={compareHeatmapB}
                   isLoading={isCompareHeatmapLoading}
-                  onLoadHeatmaps={() => void loadCompareHeatmaps(compareFilters, compareHeatmapMode)}
+                  onLoadHeatmaps={() => void loadCompareHeatmaps(resultCompareFilters, compareHeatmapMode)}
                   periodAStart={comparison.period_a.start}
                   periodAEnd={comparison.period_a.end}
                   periodBStart={comparison.period_b.start}
                   periodBEnd={comparison.period_b.end}
                   pitcherHand={comparison.period_a.metrics.pitcher_hand === comparison.period_b.metrics.pitcher_hand ? comparison.pitcher_hand : null}
-                  pitchType={compareFilters.pitch_type}
-                  batterHand={compareFilters.batter_hand}
+                  pitchType={resultCompareFilters.pitch_type}
+                  batterHand={resultCompareFilters.batter_hand}
                 />
               </div>
               ) : null}
@@ -987,7 +1046,7 @@ function CompareView({ hidden, context }: CompareViewProps) {
                   <button
                     className="secondary-button compact-action-button"
                     disabled={isCompareHeatmapLoading}
-                    onClick={() => void loadCompareHeatmaps(compareFilters, compareHeatmapMode)}
+                    onClick={() => void loadCompareHeatmaps(resultCompareFilters, compareHeatmapMode)}
                     type="button"
                   >
                     {isCompareHeatmapLoading
@@ -1052,180 +1111,18 @@ function CompareView({ hidden, context }: CompareViewProps) {
               ) : null}
 
               {visiblePitchTypes.length > 0 && shouldShowResult(["period_tables"]) ? (
-              <div className="comparison-panels" hidden={collapsedSections.periodTables && !isFocusedResult}>
-                <section className="comparison-panel">
-                  <h3>{labelA}</h3>
-                  <div className="summary-row">
-                    <span>Pitches</span>
-                    <strong>{comparison.period_a.metrics.pitch_count}</strong>
-                  </div>
-                  <div className="summary-row">
-                    <abbr title={strikeEventsDefinition}>Strike events / pitch</abbr>
-                    <strong>{formatRate(comparison.period_a.metrics.strike_rate)}</strong>
-                  </div>
-                  <div className="summary-row">
-                    <abbr title={whiffsDefinition}>Whiffs / pitch</abbr>
-                    <strong>{formatRate(comparison.period_a.metrics.whiff_rate)}</strong>
-                  </div>
-                  <div className="summary-row">
-                    <span>Zone Rate</span>
-                    <strong>{formatRate(comparison.period_a.metrics.zone_rate)}</strong>
-                  </div>
-                  <table className="mini-table">
-                    <caption>Period 1 pitch totals; low n = 1-9 pitches. Means may use fewer measured pitches.</caption>
-                    <thead>
-                      <tr>
-                        <th>Pitch</th>
-                        <th>Pitches</th>
-                        <th>Usage</th>
-                        <th>Velo (mph)</th>
-                        <th>Spin (rpm)</th>
-                        <th>IVB (in)</th>
-                        <th>HB (in)</th>
-                        <th>Arm (deg)</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {visiblePitchTypes.map((pitchType) => (
-                        <tr key={pitchType}>
-                          <td>{formatPitchType(pitchType)}</td>
-                          <td>{sampleCountCell("a", pitchType)}</td>
-                          <td>
-                            {formatRate(
-                              comparison.period_a.metrics.pitch_usage[pitchType]
-                                ?.rate,
-                            )}
-                          </td>
-                          <td>
-                            {formatNumber(
-                              comparison.period_a.metrics.average_velocity[
-                                pitchType
-                              ],
-                            )}
-                          </td>
-                          <td>
-                            {formatNumber(
-                              comparison.period_a.metrics.average_spin_rate[
-                                pitchType
-                              ],
-                              0,
-                            )}
-                          </td>
-                          <td>
-                            {formatNumber(
-                              comparison.period_a.metrics
-                                .average_induced_vertical_break[pitchType],
-                            )}
-                          </td>
-                          <td>
-                            {formatNumber(
-                              pitcherViewHB(comparison.period_a.metrics.average_horizontal_break[
-                                pitchType
-                              ]),
-                            )}
-                          </td>
-                          <td>
-                            {formatNumber(
-                              comparison.period_a.metrics.average_arm_angle[
-                                pitchType
-                              ],
-                            )}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </section>
-
-                <section className="comparison-panel">
-                  <h3>{labelB}</h3>
-                  <div className="summary-row">
-                    <span>Pitches</span>
-                    <strong>{comparison.period_b.metrics.pitch_count}</strong>
-                  </div>
-                  <div className="summary-row">
-                    <abbr title={strikeEventsDefinition}>Strike events / pitch</abbr>
-                    <strong>{formatRate(comparison.period_b.metrics.strike_rate)}</strong>
-                  </div>
-                  <div className="summary-row">
-                    <abbr title={whiffsDefinition}>Whiffs / pitch</abbr>
-                    <strong>{formatRate(comparison.period_b.metrics.whiff_rate)}</strong>
-                  </div>
-                  <div className="summary-row">
-                    <span>Zone Rate</span>
-                    <strong>{formatRate(comparison.period_b.metrics.zone_rate)}</strong>
-                  </div>
-                  <table className="mini-table">
-                    <caption>Period 2 pitch totals; low n = 1-9 pitches. Means may use fewer measured pitches.</caption>
-                    <thead>
-                      <tr>
-                        <th>Pitch</th>
-                        <th>Pitches</th>
-                        <th>Usage</th>
-                        <th>Velo (mph)</th>
-                        <th>Spin (rpm)</th>
-                        <th>IVB (in)</th>
-                        <th>HB (in)</th>
-                        <th>Arm (deg)</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {visiblePitchTypes.map((pitchType) => (
-                        <tr key={pitchType}>
-                          <td>{formatPitchType(pitchType)}</td>
-                          <td>{sampleCountCell("b", pitchType)}</td>
-                          <td>
-                            {formatRate(
-                              comparison.period_b.metrics.pitch_usage[pitchType]
-                                ?.rate,
-                            )}
-                          </td>
-                          <td>
-                            {formatNumber(
-                              comparison.period_b.metrics.average_velocity[
-                                pitchType
-                              ],
-                            )}
-                          </td>
-                          <td>
-                            {formatNumber(
-                              comparison.period_b.metrics.average_spin_rate[
-                                pitchType
-                              ],
-                              0,
-                            )}
-                          </td>
-                          <td>
-                            {formatNumber(
-                              comparison.period_b.metrics
-                                .average_induced_vertical_break[pitchType],
-                            )}
-                          </td>
-                          <td>
-                            {formatNumber(
-                              pitcherViewHB(comparison.period_b.metrics.average_horizontal_break[
-                                pitchType
-                              ]),
-                            )}
-                          </td>
-                          <td>
-                            {formatNumber(
-                              comparison.period_b.metrics.average_arm_angle[
-                                pitchType
-                              ],
-                            )}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </section>
+              <div className="compare-period-results" hidden={collapsedSections.periodTables && !isFocusedResult}>
+                <TableModes label="Period table columns" value={periodTableMode} onChange={setPeriodTableMode} />
+                <div className="comparison-panels">
+                  {renderPeriodTable("a", comparison.period_a.metrics, labelA)}
+                  {renderPeriodTable("b", comparison.period_b.metrics, labelB)}
+                </div>
               </div>
               ) : null}
 
               {visiblePitchTypes.length > 0 && shouldShowResult(["table", "comparison_table"]) ? (
               <div className="results-header focus-scroll-target" id="relay-comparison-table" tabIndex={-1} role="group" aria-label="Pitch-type changes">
-                <h3>{secondPitcher ? "Pitch Type Differences" : "Pitch Type Changes"}</h3>
+                <h3>{resultSecondPitcher ? "Pitch Type Differences" : "Pitch Type Changes"}</h3>
                 <div className="results-header-actions">
                   <button
                     className="secondary-button compact-action-button"
@@ -1267,8 +1164,38 @@ function CompareView({ hidden, context }: CompareViewProps) {
               </div>
               ) : null}
               {visiblePitchTypes.length > 0 && shouldShowResult(["table", "comparison_table"]) ? (
-              <div className="table-wrap" hidden={collapsedSections.diffTable && !isFocusedResult}>
-                <table className="comparison-table" style={{ fontVariantNumeric: "tabular-nums" }}>
+              <div hidden={collapsedSections.diffTable && !isFocusedResult}>
+                <TableModes label="Pitch change columns" value={pitchTableMode} onChange={setPitchTableMode} />
+                {pitchTableMode !== "full" ? <div className="table-wrap compare-compact-wrap">
+                  <table className="comparison-table comparison-table--compact">
+                    <caption>Changes are Period 2 minus Period 1.{pitchTableMode === "mix" ? " * 1-9 pitches." : " Means may use fewer pitches."}</caption>
+                    <thead><tr>
+                      <th scope="col">Pitch</th>
+                      {pitchTableMode === "mix" ? <>
+                        <th scope="col">P1 usage</th><th scope="col">P2 usage</th><th scope="col">Usage (pp)</th><th scope="col">Velo (mph)</th>
+                      </> : <>
+                        <th scope="col">HB (in)</th><th scope="col">IVB (in)</th><th scope="col">Spin (rpm)</th><th scope="col">Arm (deg)</th>
+                      </>}
+                    </tr></thead>
+                    <tbody>{visiblePitchTypes.map(pitchType => (
+                      <tr key={pitchType} className={drilldownPitchType === pitchType ? "is-selected" : undefined}>
+                        <th scope="row">{pitchDrilldownButton(pitchType)}</th>
+                        {pitchTableMode === "mix" ? <>
+                          <td><span>{formatRate(comparison.period_a.metrics.pitch_usage[pitchType]?.rate)}</span>{compactSampleCount("a", pitchType)}</td>
+                          <td><span>{formatRate(comparison.period_b.metrics.pitch_usage[pitchType]?.rate)}</span>{compactSampleCount("b", pitchType)}</td>
+                          <td>{formatDeltaWithUnit(comparison.deltas.pitch_usage[pitchType]?.rate == null ? null : comparison.deltas.pitch_usage[pitchType].rate * 100, "number", "", 1)}</td>
+                          <td>{formatDeltaWithUnit(comparison.deltas.average_velocity[pitchType], "number", "", 1)}</td>
+                        </> : <>
+                          <td>{formatDeltaWithUnit(pitcherViewHB(comparison.deltas.average_horizontal_break[pitchType]), "number", "", 1)}</td>
+                          <td>{formatDeltaWithUnit(comparison.deltas.average_induced_vertical_break[pitchType], "number", "", 1)}</td>
+                          <td>{formatDeltaWithUnit(comparison.deltas.average_spin_rate[pitchType], "number", "", 0)}</td>
+                          <td>{formatDeltaWithUnit(comparison.deltas.average_arm_angle[pitchType], "number", "", 1)}</td>
+                        </>}
+                      </tr>
+                    ))}</tbody>
+                  </table>
+                </div> : <div className="table-wrap compare-full-wrap" tabIndex={0} role="region" aria-label="All pitch change metrics">
+                <table className="comparison-table comparison-table--full" style={{ fontVariantNumeric: "tabular-nums" }}>
                   <caption>
                     Period 2 minus Period 1. Usage change in percentage points. Low n = 1-9 pitches; means may use fewer measured pitches. Only Period 1/2 means observed only in that filtered sample, not an arsenal addition or removal.
                   </caption>
@@ -1300,7 +1227,6 @@ function CompareView({ hidden, context }: CompareViewProps) {
                     {visiblePitchTypes.map((pitchType) => (
                       <tr
                         className={[
-                          "clickable-row",
                           drilldownPitchType === pitchType ? "is-selected" : "",
                           pitchAvailabilityStatus(pitchType) === "Only Period 2"
                             ? "is-new-pitch"
@@ -1312,18 +1238,8 @@ function CompareView({ hidden, context }: CompareViewProps) {
                           .filter(Boolean)
                           .join(" ")}
                         key={pitchType}
-                        onClick={() => loadPitchTypeDrilldown(pitchType)}
-                        onKeyDown={(event) => {
-                          if (event.key === "Enter" || event.key === " ") {
-                            event.preventDefault();
-                            loadPitchTypeDrilldown(pitchType);
-                          }
-                        }}
-                        tabIndex={0}
-                        aria-label={`${formatPitchType(pitchType)}: ${pitchSampleLabel(pitchType)}`}
-                        aria-selected={drilldownPitchType === pitchType}
                       >
-                        <td>{formatPitchType(pitchType)}</td>
+                        <th scope="row">{pitchDrilldownButton(pitchType)}</th>
                         <td>
                           {pitchAvailabilityStatus(pitchType) ? (
                             <span
@@ -1419,41 +1335,35 @@ function CompareView({ hidden, context }: CompareViewProps) {
                     ))}
                   </tbody>
                 </table>
+                </div>}
               </div>
               ) : null}
               {drilldownPitchType && visiblePitchTypes.includes(drilldownPitchType) && shouldShowResult(["drilldown"]) ? (
-                <section className="chart-panel focus-scroll-target" id="relay-drilldown">
+                <section className="compare-drilldown focus-scroll-target" id="relay-drilldown" tabIndex={-1} aria-labelledby="compare-drilldown-heading">
                   <div className="chart-heading">
                     <div>
-                      <h3>{formatPitchType(drilldownPitchType)} Pitch Drilldown</h3>
-                      <p>
-                        {pitchSampleLabel(drilldownPitchType)}.
-                        {lowSamplePitchTypes.includes(drilldownPitchType) ? " Low sample (1-9 pitches); estimates may be unstable." : ""}
-                      </p>
+                      <h3 id="compare-drilldown-heading">{formatPitchType(drilldownPitchType)} Pitch Drilldown</h3>
+                      <p>{pitchSampleLabel(drilldownPitchType)}.{lowSamplePitchTypes.includes(drilldownPitchType) ? " Low sample (1-9 pitches); estimates may be unstable." : ""}</p>
                     </div>
-                    <span>
-                      {isDrilldownLoading
-                        ? "Loading pitches..."
-                        : `${countLabel(drilldownA.length, "pitch")} in Period 1 | ${countLabel(drilldownB.length, "pitch")} in Period 2`}
-                    </span>
-                  </div>
-                  <div className="selection-summary-bar">
-                    <span>Selected</span>
-                    <strong>{formatPitchType(drilldownPitchType)}</strong>
                     <button
-                      className="detail-close-button clear-selection-button"
+                      className="icon-action-button"
+                      aria-label="Clear pitch drilldown"
+                      title="Clear pitch drilldown"
                       onClick={() => {
-                        setDrilldownPitchType(null);
-                        setDrilldownA([]);
-                        setDrilldownB([]);
+                        const link = document.querySelector<HTMLButtonElement>(".compare-pitch-link[aria-expanded='true']");
+                        resetDrilldown();
+                        link?.focus();
                       }}
                       type="button"
                     >
                       <Icon name="x" />
-                      <span>Clear Selection</span>
                     </button>
                   </div>
-                  <div className="drilldown-summary-grid">
+                  <div className="table-wrap drilldown-metrics">
+                  <table className="mini-table">
+                    <caption className="sr-only">Selected pitch measurements across both periods</caption>
+                    <thead><tr><th scope="col">Metric</th><th scope="col">Period 1</th><th scope="col">Period 2</th><th scope="col">Change</th></tr></thead>
+                    <tbody>
                     {[
                       {
                         label: "Usage",
@@ -1603,24 +1513,26 @@ function CompareView({ hidden, context }: CompareViewProps) {
                         ),
                       },
                     ].map((metric) => (
-                      <div className="drilldown-summary-card" key={metric.label}>
-                        <span title={metric.definition}>{metric.label}</span>
-                        <strong>{metric.delta}</strong>
-                        <small>
-                          Period 1 {metric.period1} | Period 2 {metric.period2}
-                        </small>
-                      </div>
+                      <tr key={metric.label}>
+                        <th scope="row" title={metric.definition}>{metric.label}</th>
+                        <td>{metric.period1}</td><td>{metric.period2}</td><td>{metric.delta}</td>
+                      </tr>
                     ))}
+                    </tbody>
+                  </table>
                   </div>
                   <div className="results-header drilldown-table-header">
                     <h3>Pitch Samples</h3>
                     <div className="results-header-actions">
-                      <span>First 25 pitches from each period</span>
+                      <span>Latest {COMPARE_SAMPLE_LIMIT} pitches per period</span>
                       <button
                         aria-expanded={!collapsedSections.drilldownPitches}
                         aria-label={collapsedSections.drilldownPitches ? "Expand pitch samples" : "Collapse pitch samples"}
                         className="disclosure-button"
-                        onClick={() => toggleSection("drilldownPitches")}
+                        onClick={() => {
+                          if (collapsedSections.drilldownPitches) void loadDrilldownSamples();
+                          toggleSection("drilldownPitches");
+                        }}
                         title={collapsedSections.drilldownPitches ? "Expand" : "Collapse"}
                         type="button"
                       >
@@ -1628,7 +1540,11 @@ function CompareView({ hidden, context }: CompareViewProps) {
                       </button>
                     </div>
                   </div>
-                  <div className="comparison-panels" hidden={collapsedSections.drilldownPitches}>
+                  {!collapsedSections.drilldownPitches && isDrilldownLoading ? <LoadingSkeleton label="Loading pitch samples" metricCount={2} /> : null}
+                  {!collapsedSections.drilldownPitches && drilldownError ? <div className="explorer-panel-status">
+                    <p role="status">{drilldownError}</p><button className="secondary-button" type="button" onClick={() => void loadDrilldownSamples()}>Retry samples</button>
+                  </div> : null}
+                  {drilldownSamplesLoaded && !collapsedSections.drilldownPitches ? <div className="comparison-panels drilldown-samples">
                     {[
                       {
                         label: "Period 1",
@@ -1641,8 +1557,8 @@ function CompareView({ hidden, context }: CompareViewProps) {
                     ].map((period) => (
                       <section className="comparison-panel" key={period.label}>
                         <h3>{period.label}</h3>
-                        <p>{countLabel(period.pitches.length, "pitch")} loaded</p>
-                        <div className="table-wrap compact-table-wrap">
+                        <p>{countLabel(period.pitches.length, "pitch")}</p>
+                        <div className="table-wrap compact-table-wrap" tabIndex={0} role="region" aria-label={`${period.label} raw pitches`}>
                           <table className="mini-table">
                             <thead>
                               <tr>
@@ -1655,8 +1571,7 @@ function CompareView({ hidden, context }: CompareViewProps) {
                               </tr>
                             </thead>
                             <tbody>
-                              {paddedPitchSamples(period.pitches).map((pitch, index) =>
-                                pitch && !pitch.empty ? (
+                              {period.pitches.length ? period.pitches.map((pitch, index) => (
                                   <tr key={`${period.label}-${pitch.game_date}-${index}`}>
                                     <td>{formatDate(pitch.game_date)}</td>
                                     <td>{formatBatter(pitch)}</td>
@@ -1669,25 +1584,13 @@ function CompareView({ hidden, context }: CompareViewProps) {
                                     <td>{formatDescription(pitch.description)}</td>
                                     <td>{formatEvent(pitch.events)}</td>
                                   </tr>
-                                ) : (
-                                  <tr
-                                    className="empty-sample-row"
-                                    key={`${period.label}-empty-${index}`}
-                                  >
-                                    <td colSpan={6}>
-                                      {pitch?.first
-                                        ? `No more ${period.label} samples loaded`
-                                        : "\u00a0"}
-                                    </td>
-                                  </tr>
-                                ),
-                              )}
+                              )) : <tr className="empty-sample-row"><td colSpan={6}>No matching pitches in {period.label}.</td></tr>}
                             </tbody>
                           </table>
                         </div>
                       </section>
                     ))}
-                  </div>
+                  </div> : null}
                 </section>
               ) : null}
             </>
