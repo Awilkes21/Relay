@@ -4,6 +4,7 @@ import PitchHeatmap from "../components/PitchHeatmap";
 import StrikeZoneChart from "../components/StrikeZoneChart";
 import Icon from "../components/Icon";
 import LoadingSkeleton from "../components/LoadingSkeleton";
+import BookmarkButton, { type BookmarkAction } from "../components/BookmarkButton";
 import ResearchTable from "../components/ResearchTable";
 import type { PitchFilters, PitchResult } from "../api";
 import { formatPitchType, formatPitchTypeWithCode } from "../pitchTypes";
@@ -38,6 +39,7 @@ type PitchExplorerViewContext = Record<string, any> & {
   results: PitchResult[];
   sortedResults: PitchResult[];
   explorerTab: ExplorerTab;
+  bookmark?: BookmarkAction;
   selectExplorerTab: (tab: ExplorerTab) => void;
 };
 
@@ -115,6 +117,7 @@ function PitchExplorerView({ hidden, context }: PitchExplorerViewProps) {
     noResultsSuggestions,
     applyNoResultsSuggestion,
     copyCurrentUrl,
+    bookmark,
     shareNotice,
     explorerFocus,
     lastAppliedQuery,
@@ -354,6 +357,7 @@ function PitchExplorerView({ hidden, context }: PitchExplorerViewProps) {
           </div>
           <div className="section-heading-actions">
             {shareNotice ? <span>{shareNotice}</span> : null}
+            <BookmarkButton action={bookmark} />
             <button className="secondary-button compact-action-button" onClick={copyCurrentUrl} type="button">
               Copy Link
             </button>

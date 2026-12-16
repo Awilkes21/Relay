@@ -46,6 +46,7 @@ import Methodology from "./components/Methodology";
 import { formatPitchType, formatPitchTypeWithCode } from "./pitchTypes";
 import { countLabel, pitchSampleLabel } from "./text";
 import { teamName } from "./teams";
+import { readResearchBookmarks, writeResearchBookmarks, type ResearchBookmark } from "./savedResearch";
 import { displayPitcherName, exactPitcherMatch, resolvePitcher } from "./pitcherNames";
 import "./App.css";
 import "./workspace.css";
@@ -746,6 +747,8 @@ function App() {
   const homeMapRequests = useRef(new Map<string, AbortController>());
   const [didAutoRunRoute, setDidAutoRunRoute] = useState(false);
   const [shareNotice, setShareNotice] = useState("");
+  const [researchBookmarks, setResearchBookmarks] = useState(readResearchBookmarks);
+  const [bookmarkNotice, setBookmarkNotice] = useState("");
   const profileLoadRequestId = useRef(0);
   const pitchSearchRequest = useRef<AbortController | null>(null);
   const compareSearchRequestId = useRef(0);
@@ -1951,6 +1954,25 @@ function App() {
       setShareNotice("Copy failed");
     }
     window.setTimeout(() => setShareNotice(""), 1800);
+  }
+
+  function changeResearchBookmarks(items: ResearchBookmark[], notice: string) {
+    try {
+      writeResearchBookmarks(items);
+      setResearchBookmarks(items.slice(0, 20));
+      setBookmarkNotice(notice);
+    } catch {
+      setBookmarkNotice("This browser could not save the bookmark.");
+    }
+  }
+
+  function researchBookmarkAction(title: string, detail: string) {
+    const path = routeUrl(activeView, appliedPitchFilters ?? initialFilters, compareFilters, profilePitcherId, profilePitcherName, profileSeason, profilePitchType, heatmapMode, compareHeatmapMode, profileAnalysis, profileBucket, explorerTab, teamScope).split("#")[0];
+    const saved = researchBookmarks.some(item => item.path === path);
+    return { saved, notice: bookmarkNotice, toggle: () => {
+      const rest = researchBookmarks.filter(item => item.path !== path);
+      changeResearchBookmarks(saved ? rest : [{ path, title, detail }, ...rest], saved ? "Bookmark removed." : "Research view bookmarked.");
+    } };
   }
 
   async function runCompareSearch(searchFilters: CompareFilters, mode = compareHeatmapMode): Promise<CompareAnswerSnapshot | null> {
@@ -3838,6 +3860,23 @@ function App() {
             </div>
           ) : null}
         </section>
+        {researchBookmarks.length > 0 ? (
+          <section className="research-bookmarks" aria-labelledby="research-bookmarks-title">
+            <h3 id="research-bookmarks-title">Bookmarked views</h3>
+            <ul>
+              {researchBookmarks.map(item => (
+                <li key={item.path}>
+                  <a href={item.path}><strong>{item.title}</strong><small>{item.detail}</small></a>
+                  <button className="icon-action-button" type="button" aria-label={`Remove bookmark: ${item.title}`}
+                    title="Remove bookmark" onClick={() => changeResearchBookmarks(
+                      researchBookmarks.filter(bookmark => bookmark.path !== item.path), "Bookmark removed.",
+                    )}><Icon name="x" /></button>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ) : null}
+        <span className="sr-only" role="status" hidden={activeView !== "home"}>{bookmarkNotice}</span>
         {homeAnswers.length > 0 ? (
           <section className="home-answer-stack" aria-label="Relay answers">
             {homeAnswers.map((answer) => {
@@ -3927,6 +3966,7 @@ function App() {
       {activeView === "teams" ? <TeamView
         scope={teamScope} onScopeChange={setTeamScope}
         copyLink={copyCurrentUrl} shareNotice={shareNotice}
+        makeBookmark={researchBookmarkAction}
         onOpenPitcher={(id, team, season, view) => {
           const pitcher = pitchers.find(candidate => candidate.pitcher === id);
           if (!pitcher) return;
@@ -3946,6 +3986,10 @@ function App() {
           profileSeason,
           profilePitchType,
           profileAnalysis,
+          bookmark: profileSummary && profilePitcherId && profileSeason ? researchBookmarkAction(
+            `${profilePitcherName} | ${profileSeason}`,
+            ["Pitcher Profile", profilePitchType ? formatPitchType(profilePitchType) : "", profileAnalysis].filter(Boolean).join(" / "),
+          ) : undefined,
           setProfileAnalysis,
           profileBucket,
           setProfileBucket,
@@ -3986,6 +4030,14 @@ function App() {
           filters,
           appliedFilters: appliedPitchFilters,
           explorerTab,
+          bookmark: appliedPitchFilters && totalResultCount > 0 ? researchBookmarkAction(
+            [appliedPitchFilters.pitcher_name || "Pitch Explorer", appliedPitchFilters.season].filter(Boolean).join(" | "),
+            [
+              "Pitch Explorer", explorerTab === "log" ? "Pitch log" : explorerTab,
+              appliedPitchFilters.pitch_type ? formatPitchType(String(appliedPitchFilters.pitch_type)) : "",
+              appliedPitchFilters.team ? teamName(appliedPitchFilters.team, appliedPitchFilters.season) : "",
+            ].filter(Boolean).join(" / "),
+          ) : undefined,
           selectExplorerTab: setExplorerTab,
           appliedPitcher: appliedPitchFilters ? selectedPitcherForFilters(appliedPitchFilters) : undefined,
           hasUnappliedChanges: Boolean(appliedPitchFilters && !samePitchFilters(filters, appliedPitchFilters)),

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { getTeamCoverage, getTeamProfile, type TeamCoverage, type TeamProfile } from "../api";
 import LoadingSkeleton from "../components/LoadingSkeleton";
+import BookmarkButton, { type BookmarkAction } from "../components/BookmarkButton";
 import { formatPitchTypeWithCode, pitchColor } from "../pitchTypes";
 import type { TeamScope } from "../routes";
 import { teamName } from "../teams";
@@ -10,6 +11,7 @@ type Props = {
   scope: TeamScope;
   onScopeChange: (scope: TeamScope) => void;
   copyLink: () => void;
+  makeBookmark: (title: string, detail: string) => BookmarkAction;
   shareNotice: string;
   onOpenPitcher: (id: number, team: string, season: string, view: "profile" | "explorer") => void;
   pitchersReady: boolean;
@@ -23,7 +25,7 @@ const dateLabel = (iso: string, monthOnly = false) => new Intl.DateTimeFormat("e
   month: "short", ...(monthOnly ? {} : { day: "numeric" }), timeZone: "UTC",
 }).format(new Date(monthOnly ? iso + "-01" : iso));
 
-export default function TeamView({ scope, onScopeChange, copyLink, shareNotice, onOpenPitcher, pitchersReady }: Props) {
+export default function TeamView({ scope, onScopeChange, copyLink, shareNotice, onOpenPitcher, pitchersReady, makeBookmark }: Props) {
   const [coverage, setCoverage] = useState<TeamCoverage[] | null>(null);
   const [profile, setProfile] = useState<TeamProfile | null>(null);
   const [coverageError, setCoverageError] = useState("");
@@ -62,6 +64,10 @@ export default function TeamView({ scope, onScopeChange, copyLink, shareNotice, 
     return () => controller.abort();
   }, [scope.team, season, coverage, profileAttempt]);
 
+  useEffect(() => {
+    if (scope.team && season && !scope.season) onScopeChange({ team: scope.team, season });
+  }, [scope, season, onScopeChange]);
+
   const rows = (coverage ?? []).filter(row => String(row.season) === season &&
     `${row.team} ${teamName(row.team, row.season)}`.toLowerCase().includes(query.trim().toLowerCase()));
   if (sort === "club") rows.sort((a, b) => teamName(a.team, a.season).localeCompare(teamName(b.team, b.season)));
@@ -77,6 +83,7 @@ export default function TeamView({ scope, onScopeChange, copyLink, shareNotice, 
         </div>
         {scope.team ? <div className="section-heading-actions">
           <span role="status">{shareNotice}</span>
+          <BookmarkButton action={summary ? makeBookmark(`${teamName(scope.team, season)} | ${season}`, "Team pitching") : undefined} />
           <button type="button" className="secondary-button" onClick={copyLink}>Copy Link</button>
         </div> : null}
       </div>

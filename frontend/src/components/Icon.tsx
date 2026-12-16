@@ -1,5 +1,6 @@
 type IconName =
   | "arrowLeftRight"
+  | "bookmark"
   | "chevronDown"
   | "chevronLeft"
   | "chevronRight"
@@ -18,6 +19,7 @@ type IconProps = {
 function Icon({ name }: IconProps) {
   const paths: Record<IconName, ReactNode> = {
     arrowLeftRight: <path d="M3 8h18m-4-4 4 4-4 4M21 16H3m4-4-4 4 4 4" />,
+    bookmark: <path d="M6 5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v16l-6-4-6 4V5Z" />,
     chevronDown: <polyline points="6 9 12 15 18 9" />,
     chevronLeft: <polyline points="15 6 9 12 15 18" />,
     chevronRight: <polyline points="9 6 15 12 9 18" />,

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import type { CachedPitcher, ProfileBucketRow, ProfileSummaryResponse } from "../api";
 import LoadingSkeleton from "../components/LoadingSkeleton";
+import BookmarkButton, { type BookmarkAction } from "../components/BookmarkButton";
 import PitcherCombobox from "../components/PitcherCombobox";
 import {
   TimeSeriesChart,
@@ -22,6 +23,7 @@ type PitcherProfileViewContext = Record<string, any> & {
   profilePitchType: string;
   profileSummary: ProfileSummaryResponse | null;
   profileTotalPitchCount: number;
+  bookmark?: BookmarkAction;
 };
 
 type PitcherProfileViewProps = {
@@ -285,6 +287,7 @@ function PitcherProfileView({ hidden, context }: PitcherProfileViewProps) {
     openProfileInExplorer,
     openProfileInCompare,
     copyCurrentUrl,
+    bookmark,
     shareNotice,
   } = context;
   const selectedPitcher = context.profilePitcherId ? selectedProfilePitcher() : undefined;
@@ -491,6 +494,7 @@ function PitcherProfileView({ hidden, context }: PitcherProfileViewProps) {
         </div>
         <div className="section-heading-actions">
           {shareNotice ? <span>{shareNotice}</span> : null}
+          <BookmarkButton action={bookmark} />
           <button className="secondary-button compact-action-button" onClick={copyCurrentUrl} type="button">
             Copy Link
           </button>

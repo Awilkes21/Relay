@@ -32,6 +32,21 @@
 .query-examples > span { display: block; padding: 2px 0 8px; text-transform: none; font-weight: 600; }
 .query-examples button:is(:hover,:focus-visible):not(:disabled) { background: var(--relay-hover); }
 .query-examples button small { color: var(--relay-muted); }
+.research-bookmark-button[aria-pressed="true"] { color: var(--relay-primary); background: var(--relay-selected); border-color: var(--relay-primary); }
+.research-bookmark-button[aria-pressed="true"] svg { fill: currentColor; }
+.research-bookmarks { padding: 12px 0 4px; border-top: 1px solid var(--relay-border); }
+.research-bookmarks h3 { margin: 0 0 9px; font-size: 15px; }
+.research-bookmarks ul {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(245px, 100%), 1fr));
+  gap: 4px 18px; padding: 0; margin: 0; list-style: none;
+}
+.research-bookmarks li {
+  display: flex; min-width: 0; align-items: center; justify-content: space-between;
+  border-bottom: 1px solid var(--relay-border-soft); padding: 6px 0;
+}
+.research-bookmarks a { display: grid; gap: 3px; padding: 4px; color: var(--relay-link); font-size: 13px; overflow-wrap: anywhere; }
+.research-bookmarks a small { color: var(--relay-muted); text-transform: capitalize; }
+.research-bookmarks .icon-action-button { flex-shrink: 0; }
 .demo-link-arrow { color: var(--relay-link); }
 .pitcher-index { border-top: 1px solid var(--relay-border); padding-top: 16px; }
 .player-link, .index-row-actions button, .methodology a, .connection-retry { color: var(--relay-link); }

@@ -1,0 +1,40 @@
+import { test, expect } from '@playwright/test';
+
+test('a bookmark restores the applied Explorer scope without replaying Ask Relay', async ({ page }) => {
+  await page.goto('/?view=explorer&pitcher_name=Kevin+Gausman&season=2025&pitch_type=FS&mode=whiffs&tab=locations');
+  const bookmark = page.getByRole('button', { name: 'Bookmark research view' });
+  await expect(bookmark).toHaveAttribute('aria-pressed', 'false');
+  await page.getByRole('button', { name: 'Edit Search' }).click();
+  await page.locator('select[name=season]').selectOption('2024');
+  await expect(page.getByText('Unapplied changes')).toBeVisible();
+  await bookmark.click();
+  await expect(bookmark).toHaveAttribute('aria-pressed', 'true');
+  await page.goto('/');
+  const list = page.getByRole('region', { name: 'Bookmarked views' });
+  const item = list.getByRole('link', { name: /Kevin Gausman.*2025/ });
+  await expect(item).toHaveAttribute('href', /season=2025.*pitch_type=FS.*mode=whiffs.*tab=locations/);
+  let parses = 0;
+  page.on('request', request => { if (new URL(request.url()).pathname === '/query') parses++; });
+  await item.click();
+  await expect(page.getByRole('tab', { name: 'Locations' })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('button', { name: 'Whiffs', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(bookmark).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('button', { name: 'Home', exact: true }).click();
+  await list.getByRole('button', { name: /Remove bookmark/ }).click();
+  await expect(list).toHaveCount(0);
+  expect(parses).toBe(0);
+});
+
+test('bookmarks pin the selected profile pitch and team year', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 850 });
+  await page.goto('/?view=profile&pitcher_name=Kevin+Gausman&season=2025&pitch_type=FS&analysis=Tracking');
+  await page.getByRole('button', { name: 'Bookmark research view' }).click();
+  await page.goto('/?view=teams&team=TOR');
+  await expect(page).toHaveURL(/team=TOR&season=\d{4}/);
+  await page.getByRole('button', { name: 'Bookmark research view' }).click();
+  await page.goto('/');
+  const list = page.getByRole('region', { name: 'Bookmarked views' });
+  await expect(list.getByRole('link', { name: /Kevin Gausman/ })).toHaveAttribute('href', /season=2025.*pitch_type=FS.*analysis=Tracking/);
+  await expect(list.getByRole('link', { name: /Toronto Blue Jays/ })).toHaveAttribute('href', /team=TOR&season=\d{4}/);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
+});

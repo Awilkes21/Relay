@@ -18,11 +18,12 @@ Branch: `new-frontend`. The baseline checkpoint is `0dd755c`. Work is local; do 
 - Trend charts: x coordinates now represent calendar distance, and keyboard inspection has a spoken readout. Profile line points use the same date lookup as their paths, including when a series has sparse measurements.
 - Compare setup: split Presets from Custom dates, keep an inline preview of the resolved windows, and put start/end on one row where they fit. Verified the 360 px dark and 1280 px light layouts, in addition to preset math, dates surviving the mode switch, and the empty-result recovery link.
 - Pitcher picker: index and autocomplete share accent-insensitive token matching. Explicit names in either order beat partial matches; ambiguous Enter does not select an arbitrary pitcher. Profile waits for a committed selection before showing a season header.
+- Research bookmarks: Profile, Teams and Explorer save a shareable applied URL, not question text or pending filter edits. Verified the original season, pitch, tab and heatmap mode reopen without a parser request. Compare retains named saves. Reviewed Home in both themes at 360 px and 1280 px.
 
 ## Next audits
 
-- Reassess chart focus, navigation targets, and covered/uncovered transitions across the remaining views.
-- Improve repeat research: investigate returning to an exact result after changing views, and distinguish parsing success from data availability in Home's recent and saved questions.
+- Improve recovery for outdated shared links and identify clear focus targets when navigation originates below the fold.
+- Distinguish parsing success from data availability in Home's recent questions.
 - Consolidate the styles touched by each pass; avoid unrelated CSS or backend changes.
 
 ## Verification checklist for each checkpoint
