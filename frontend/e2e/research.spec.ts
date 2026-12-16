@@ -3,6 +3,41 @@ import { test, expect, type Page } from '@playwright/test';
 const compare = '/?view=compare&pitcher_name=Tarik+Skubal&a_start=2024-04-01&a_end=2024-06-01&b_start=2025-04-01&b_end=2025-06-01';
 const matchup = compare.replace('a_start=2024-04-01&a_end=2024-06-01', 'a_start=2025-04-01&a_end=2025-09-01') + '&b_pitcher_id=592332';
 
+test('a phone can jump straight to collapsed comparison tables with keyboard focus', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.goto(compare);
+  const summary = page.locator('.compare-context tbody');
+  await expect(summary.locator('td').filter({ hasText: /pts/ }).first()).toHaveCSS('white-space', 'nowrap');
+  const index = page.getByRole('group', { name: 'Jump to comparison section' });
+  await index.getByRole('button', { name: 'Period tables' }).click();
+  const periodHeader = page.getByRole('group', { name: 'Period tables', exact: true });
+  await expect(periodHeader).toBeFocused();
+  await expect(periodHeader.getByRole('button', { name: 'Collapse period tables' })).toHaveAttribute('aria-expanded', 'true');
+  await index.getByRole('button', { name: 'Heatmaps' }).click();
+  const maps = page.getByRole('group', { name: 'Period Heatmaps', exact: true });
+  await expect(maps).toBeFocused();
+  await expect(maps.getByRole('button', { name: 'Collapse period heatmaps' })).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.getByRole('img', { name: 'Pitch location heatmap', exact: true }).first()).toBeVisible();
+});
+
+test('movement comparison has one plot stop and keeps the detail inset off the main plot', async ({ page }) => {
+  await page.goto(compare);
+  const chart = page.getByRole('img', { name: 'Pitch movement comparison chart' });
+  const readout = page.locator('.movement-keyboard-readout');
+  await chart.focus();
+  await expect(readout).not.toBeEmpty();
+  const first = await readout.textContent();
+  await chart.press('ArrowRight');
+  await expect(readout).not.toHaveText(first!);
+  await expect(chart.locator('[tabindex]')).toHaveCount(0);
+  await chart.press('Enter');
+  await expect(readout).toContainText('Selected.');
+  await expect(chart.locator('.compare-movement-inset')).toHaveCount(0);
+  await expect(page.locator('.movement-selected-inset')).toBeVisible();
+  await chart.press('Escape');
+  await expect(page.locator('.movement-selected-inset')).toHaveCount(0);
+});
+
 test('location delta bins support keyboard inspection without covering the plot', async ({ page }) => {
   await page.goto(compare);
   const plot = page.getByRole('img', { name: 'Comparison pitch location delta heatmap' });

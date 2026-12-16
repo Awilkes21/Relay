@@ -42,6 +42,7 @@ const CompareDeltaHeatmap = lazy(() => import("./components/CompareDeltaHeatmap"
 import Icon from "./components/Icon";
 import PitcherCombobox from "./components/PitcherCombobox";
 import PitcherIndex, { usePitcherPins } from "./components/PitcherIndex";
+import ResearchLink from "./components/ResearchLink";
 import Methodology from "./components/Methodology";
 import NoResultsSuggestions, { type NoResultsSuggestion } from "./components/NoResultsSuggestions";
 import { formatPitchType, formatPitchTypeWithCode } from "./pitchTypes";
@@ -836,9 +837,9 @@ function App() {
     setSavedQueries(readStoredQueries(SAVED_QUERIES_STORAGE_KEY));
   }, []);
 
-  useEffect(() => {
-    const nextUrl = routeUrl(
-      activeView,
+  function researchUrl(view: ActiveView) {
+    return routeUrl(
+      view,
       appliedPitchFilters ?? initialFilters,
       compareFilters,
       profilePitcherId,
@@ -852,6 +853,10 @@ function App() {
       explorerTab,
       teamScope,
     );
+  }
+
+  useEffect(() => {
+    const nextUrl = researchUrl(activeView);
     const currentUrl = `${window.location.pathname}${window.location.search}${window.location.hash}`;
     if (nextUrl !== currentUrl) {
       const previousTeam = new URLSearchParams(window.location.search).get("team") ?? "";
@@ -1950,7 +1955,7 @@ function App() {
   }
 
   async function copyCurrentUrl() {
-    const url = new URL(routeUrl(activeView, appliedPitchFilters ?? initialFilters, compareFilters, profilePitcherId, profilePitcherName, profileSeason, profilePitchType, heatmapMode, compareHeatmapMode, profileAnalysis, profileBucket, explorerTab, teamScope), window.location.origin).href;
+    const url = new URL(researchUrl(activeView).split("#")[0], window.location.origin).href;
     try {
       await navigator.clipboard.writeText(url);
       setShareNotice("Link copied");
@@ -1971,7 +1976,7 @@ function App() {
   }
 
   function researchBookmarkAction(title: string, detail: string) {
-    const path = routeUrl(activeView, appliedPitchFilters ?? initialFilters, compareFilters, profilePitcherId, profilePitcherName, profileSeason, profilePitchType, heatmapMode, compareHeatmapMode, profileAnalysis, profileBucket, explorerTab, teamScope).split("#")[0];
+    const path = researchUrl(activeView).split("#")[0];
     const saved = researchBookmarks.some(item => item.path === path);
     return { saved, notice: bookmarkNotice, toggle: () => {
       const rest = researchBookmarks.filter(item => item.path !== path);
@@ -3676,62 +3681,26 @@ function App() {
           <div><h1>Relay<span className="brand-rule" aria-hidden="true">/</span></h1><p>Baseball research</p></div>
         </div>
         <nav className="view-tabs" aria-label="Relay views">
-          <button
-            className={activeView === "home" ? "view-tab is-active" : "view-tab"}
-            aria-current={activeView === "home" ? "page" : undefined}
-            onClick={() => navigateToView("home")}
-            type="button"
-          >
-            Home
-          </button>
-          <button
-            className={activeView === "profile" ? "view-tab is-active" : "view-tab"}
-            aria-current={activeView === "profile" ? "page" : undefined}
-            onClick={() => {
-              navigateToView("profile");
-            }}
-            type="button"
-          >
-            Pitcher Profile
-          </button>
-          <button
-            className={activeView === "explorer" ? "view-tab is-active" : "view-tab"}
-            aria-current={activeView === "explorer" ? "page" : undefined}
-            onClick={() => {
-              navigateToView("explorer");
-            }}
-            type="button"
-          >
-            Pitch Explorer
-          </button>
-          <button
-            className={activeView === "compare" ? "view-tab is-active" : "view-tab"}
-            aria-current={activeView === "compare" ? "page" : undefined}
-            onClick={() => {
-              navigateToView("compare");
-            }}
-            type="button"
-          >
-            Compare
-          </button>
-          <button type="button" className={activeView === "teams" ? "view-tab is-active" : "view-tab"}
-            aria-current={activeView === "teams" ? "page" : undefined} onClick={() => navigateToView("teams")}>
-            Teams
-          </button>
+          {([["home", "Home"], ["profile", "Pitcher Profile"], ["explorer", "Pitch Explorer"], ["compare", "Compare"], ["teams", "Teams"]] as const).map(([view, label]) => (
+            <ResearchLink key={view} className={activeView === view ? "view-tab is-active" : "view-tab"}
+              href={researchUrl(view).split("#")[0]} aria-current={activeView === view ? "page" : undefined}
+              onOpen={() => navigateToView(view)}>{label}</ResearchLink>
+          ))}
         </nav>
         <div className="header-actions">
-          <button
+          <ResearchLink
             className={activeView === "data" ? "demo-data-button is-active" : "demo-data-button"}
-            onClick={() => navigateToView("data")}
+            href={researchUrl("data").split("#")[0]}
+            aria-current={activeView === "data" ? "page" : undefined}
+            onOpen={() => navigateToView("data")}
             title={freshness ? `Open demo data coverage: ${freshness}` : "Open demo data coverage"}
-            type="button"
           >
             <Icon name="database" />
             <span>
               <strong>Data coverage</strong>
               <small>{dataSummary ?? "Coverage"}</small>
             </span>
-          </button>
+          </ResearchLink>
           <button
             aria-label={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
             className="icon-action-button theme-toggle"

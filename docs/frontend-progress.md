@@ -29,12 +29,16 @@ Latest local preview: `http://127.0.0.1:8037/` (production build against the bun
 - Explorer scatter plots: one keyboard stop per populated chart, directional keys to inspect and Enter to select. Visible HTML readouts sit below the plots, with no SVG tooltip obscuring the data. Screen reader instructions and readouts are independent for each chart, and zoomed location inspection only cycles through visible points. Reviewed the keyboard focus ring and readouts on desktop and mobile.
 - Heatmap region measurements: aggregate all pitch types and weight velocity averages by their own measurement counts, not the bin's full pitch count. The readout discloses bin-center selection, reports the exit velocity sample size, and keeps the keyboard brush radius stable when moving. Browser and backend fixtures cover incomplete tracking and mixed pitch types; older API payloads show unavailable aggregates instead of estimates. A real 362-bin Gausman 2025 map grew from 8.7 KB to 10.5 KB gzipped with the measurement counts and pitch mix; located pitch totals stayed unchanged.
 - Location share delta: do not draw a delta if either period has no located pitches. Occupied bins can be inspected by keyboard or pointer; counts, shares and deltas are legible below the chart and the bin is outlined on the map. Verified desktop light and 360 px dark, normal comparison and a fixture with no located pitches in period 2.
+- Location lens: compact pitcher-side controls retain active color, pitch, count, batter side and zoom. Pitch-type scope stays visible even when coloring by outcome. Counts and empty states reflect the visible zoom window, and Reset also restores zoom. Reviewed at 360 px dark and 1280 px light.
+- Movement comparison: pitch legend buttons and single-stop keyboard inspection, scoped SVG IDs, and a compact period table with the detail inset outside the plot. Verified the selected changeup against real movement values; reviewed light desktop and dark mobile.
+- Global navigation uses real links while normal activation preserves the existing workspace. A modified click opens the exact applied search in a new tab without sharing draft filters; Back restores data.
+- Compare results have a section index that jumps directly to the summary, movement, location delta, heatmaps and tables. Jumping to a collapsed section expands it and transfers focus to its heading group. Numeric changes keep their units together. Visually verified the index alongside global navigation at 360 px dark and 1280 px light.
 
 ## Next audits
 
-- Audit the location lens controls on phones and evaluate a more compact treatment for filters and zoom without hiding active state.
-- Explore navigation links for the remaining research views so opening them in a new tab works consistently.
-- Audit keyboard access and stable chart IDs in comparison movement and repeated chart instances.
+- Review the full period and pitch-change tables on narrow screens; prioritize a compact scan without dropping measurements or export fields.
+- Audit shared state for same-view links, including comparison links that currently serialize draft dates.
+- Audit residual duplicate IDs in repeated chart instances.
 - Consolidate the styles touched by each pass; avoid unrelated CSS or backend changes.
 
 ## Verification checklist for each checkpoint

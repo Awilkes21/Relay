@@ -164,7 +164,7 @@ test('combobox supports keyboard search and selection', async ({ page }) => {
 test('only active analytics view mounts and theme persists', async ({ page }) => {
   await page.goto(profile);
   await expect(page.locator('.profile-arsenal-row').first()).toBeVisible();
-  await page.getByRole('button', { name: 'Home', exact: true }).click();
+  await page.getByRole('link', { name: 'Home', exact: true }).click();
   await expect(page.locator('.profile-arsenal-row')).toHaveCount(0);
   await page.getByRole('button', { name: 'Switch to dark mode' }).click();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
@@ -218,7 +218,7 @@ test('data coverage reports measured samples and shares pitcher pins with Home',
   await expect(completeness.getByRole('row', { name: /batted.ball/i })).toContainText('balls in play');
   await expect(completeness.getByRole('columnheader', { name: 'Missing' })).toBeVisible();
   await page.getByRole('checkbox', { name: 'Pin Kevin Gausman', exact: true }).check();
-  await page.getByRole('button', { name: 'Home', exact: true }).click();
+  await page.getByRole('link', { name: 'Home', exact: true }).click();
   await page.getByRole('button', { name: 'Pinned (1)', exact: true }).click();
   const index = page.getByRole('region', { name: 'Pitcher index', exact: true });
   await expect(index.getByRole('checkbox', { name: 'Pin Kevin Gausman', exact: true })).toBeChecked();
@@ -285,12 +285,12 @@ test('comparison HB matches chart perspective and avoids tiny-sample highlights'
   await page.getByRole('button', { name: 'Expand period tables', exact: true }).click();
   const periodRow = page.locator('.comparison-panels .mini-table').first().locator('tbody tr').filter({ has: page.locator('td', { hasText: /^Changeup$/ }) });
   await expect(periodRow.locator('td').nth(6)).toHaveText((-comparison.period_a.metrics.average_horizontal_break.CH).toFixed(1));
-  const changeup = page.locator('.compare-movement-pair[aria-label^="Changeup movement"]');
+  const changeup = page.getByRole('group', { name: 'Inspect pitch type' }).getByRole('button', { name: 'Changeup', exact: true });
   await changeup.focus();
   await expect(page.locator('.movement-readout')).toContainText('Changeup');
   await changeup.press('Enter');
   await expect(changeup).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.locator('.selection-panel').filter({ hasText: 'Arm Angle Delta' })).toContainText(`${comparison.deltas.average_arm_angle.CH.toFixed(1)} deg`);
+  await expect(page.getByRole('region', { name: 'Changeup', exact: true })).toContainText(`${comparison.deltas.average_arm_angle.CH.toFixed(1)} deg`);
 });
 
 test('trend keyboard navigation changes readout and heatmap canvas is painted', async ({ page }) => {

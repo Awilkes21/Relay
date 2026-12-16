@@ -16,11 +16,11 @@
 .workspace-brand h1 { font-size: 30px; }
 .workspace-brand p { margin: 2px 0 0; color: var(--relay-muted); font-size: 11px; }
 .app-header .view-tabs { align-self: stretch; align-items: stretch; width: auto; gap: 4px; border: 0; }
-.app-header .view-tab { padding-inline: 11px; font-size: 14px; }
+.app-header .view-tab { display: inline-flex; align-items: center; padding-inline: 11px; font-size: 14px; text-decoration: none; }
 .app-header .view-tab:hover, .profile-analysis-tabs button:hover { background: var(--relay-hover); }
 .app-header .view-tab:focus-visible, .profile-analysis-tabs button:focus-visible,
 .query-examples button:focus-visible { outline-offset: -3px; }
-.header-actions .demo-data-button { color: var(--relay-link); text-transform: none; }
+.header-actions .demo-data-button { color: var(--relay-link); text-transform: none; text-decoration: none; }
 .header-actions .demo-data-button strong { font-size: 12px; text-transform: none; }
 .home-copy h2, .section-heading h2 { font-size: 28px; }
 .page-section, .home-section { padding-top: 22px; }
@@ -185,6 +185,9 @@ table thead th, .table-wrap table thead th.numeric {
 .team-controls .team-search { flex: 0 1 280px; min-width: min(180px, 100%); }
 .team-controls select { min-width: 90px; }
 .scope-team-link { color: var(--relay-primary); text-decoration: underline; text-underline-offset: 3px; }
+.compare-section-index { display: flex; flex-wrap: wrap; gap: 4px 12px; border-block: 1px solid var(--relay-border); margin: 14px 0; padding: 4px 0; }
+.compare-section-index .secondary-button { border-color: transparent; background: transparent; color: var(--relay-link); text-align: start; padding-inline: 7px; }
+.compare-section-index .secondary-button:hover { background: var(--relay-hover); text-decoration: underline; }
 .team-controls > .scope-team-link { display: inline-flex; align-items: center; min-height: 40px; font-size: 13px; }
 .team-summary {
   display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));

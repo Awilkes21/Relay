@@ -41,6 +41,26 @@ test('a scatter plot with no measurable points does not add a Tab stop', async (
   await expect(page.getByRole('img', { name: 'Strike zone pitch location scatter plot' })).not.toHaveAttribute('tabindex');
 });
 
+test('the phone location lens keeps active selections visible and reset restores zoom', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 850 });
+  await page.goto('/?view=explorer&pitcher_name=Kevin+Gausman&season=2025&tab=locations');
+  const lens = page.getByRole('group', { name: 'Strike zone lens' });
+  const pitch = lens.getByLabel('Pitch type');
+  const count = lens.getByLabel('Count');
+  const zoom = page.getByRole('group', { name: 'Strike zone chart actions' }).getByLabel('Zoom');
+  await pitch.selectOption('FS');
+  await count.selectOption('two_strikes');
+  await lens.getByLabel('Color by').selectOption('result');
+  await zoom.selectOption('2');
+  await expect(pitch).toHaveValue('FS');
+  await expect(count).toHaveValue('two_strikes');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
+  await page.getByRole('button', { name: 'Reset strike zone lens' }).click();
+  await expect(zoom).toHaveValue('1');
+  await expect(pitch).toHaveValue('');
+  await expect(count).toHaveValue('all');
+});
+
 test('heatmap regional measurements use every pitch type and only measured exit velocities', async ({ page }) => {
   await page.route('**/pitches/heatmap?*', async route => {
     const cell = { z_bin: 12, z_start: 2.4, z_end: 2.6, density: 1, average_velocity: 90, top_pitch_count: 8, top_pitch_share: .8 };

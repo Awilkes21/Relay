@@ -7,9 +7,9 @@ test('filter options are requested only for a pitcher in an active research form
     if (url.pathname === '/pitch-options') options.push(url.searchParams.get('pitcher_id') ?? 'unscoped');
   });
   await page.goto('/');
-  await page.getByRole('button', { name: 'Pitch Explorer', exact: true }).click();
-  await page.getByRole('button', { name: 'Pitcher Profile', exact: true }).click();
-  await page.getByRole('button', { name: 'Home', exact: true }).click();
+  await page.getByRole('link', { name: 'Pitch Explorer', exact: true }).click();
+  await page.getByRole('link', { name: 'Pitcher Profile', exact: true }).click();
+  await page.getByRole('link', { name: 'Home', exact: true }).click();
   await page.getByRole('button', { name: 'Explore Zack Wheeler' }).click();
   await expect.poll(() => options).toEqual(['554430']);
   await page.getByRole('button', { name: 'Edit Search' }).click();
@@ -116,14 +116,14 @@ test('a delayed Ask Relay result respects navigation and stays available on Home
   await input.press('Enter');
   try {
     await expect(page.getByRole('button', { name: 'Working...' })).toBeVisible();
-    await page.getByRole('button', { name: 'Pitch Explorer', exact: true }).click();
+    await page.getByRole('link', { name: 'Pitch Explorer', exact: true }).click();
     await expect(page).toHaveURL(/view=explorer/);
   } finally {
     release();
   }
   await page.unrouteAll({ behavior: 'wait' });
   await expect(page).toHaveURL(/view=explorer/);
-  await page.getByRole('button', { name: 'Home', exact: true }).click();
+  await page.getByRole('link', { name: 'Home', exact: true }).click();
   await expect(page.getByText('Your question is ready.', { exact: false })).toBeVisible();
   await page.getByRole('button', { name: 'Open Pitcher Profile', exact: true }).click();
   await expect(page.locator('.profile-arsenal-row.is-active')).toContainText('Splitter');

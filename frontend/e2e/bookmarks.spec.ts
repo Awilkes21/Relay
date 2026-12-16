@@ -1,5 +1,24 @@
 import { test, expect } from '@playwright/test';
 
+test('workspace navigation can open a new tab on the applied research scope', async ({ page, context }) => {
+  await page.goto('/?view=explorer&pitcher_name=Kevin+Gausman&season=2025&pitch_type=FS&mode=whiffs&tab=locations');
+  await expect(page.getByRole('tab', { name: 'Locations' })).toHaveAttribute('aria-selected', 'true');
+  await page.getByRole('button', { name: 'Edit Search' }).click();
+  await page.locator('select[name=season]').selectOption('2024');
+  const nav = page.getByRole('navigation', { name: 'Relay views' });
+  const explorer = nav.getByRole('link', { name: 'Pitch Explorer' });
+  await expect(explorer).toHaveAttribute('href', /season=2025.*pitch_type=FS.*mode=whiffs.*tab=locations/);
+  const [copy] = await Promise.all([context.waitForEvent('page'), explorer.click({ modifiers: ['ControlOrMeta'] })]);
+  await expect(copy.getByRole('tab', { name: 'Locations' })).toHaveAttribute('aria-selected', 'true');
+  await expect(copy.locator('.explorer-search-bar')).toContainText('2025');
+  await expect(page.locator('select[name=season]')).toHaveValue('2024');
+  await copy.close();
+  await nav.getByRole('link', { name: 'Home' }).click();
+  await expect(nav.getByRole('link', { name: 'Home' })).toHaveAttribute('aria-current', 'page');
+  await page.goBack();
+  await expect(page.getByRole('tab', { name: 'Locations' })).toHaveAttribute('aria-selected', 'true');
+});
+
 test('a bookmark restores the applied Explorer scope without replaying Ask Relay', async ({ page }) => {
   await page.goto('/?view=explorer&pitcher_name=Kevin+Gausman&season=2025&pitch_type=FS&mode=whiffs&tab=locations');
   const bookmark = page.getByRole('button', { name: 'Bookmark research view' });
@@ -19,7 +38,7 @@ test('a bookmark restores the applied Explorer scope without replaying Ask Relay
   await expect(page.getByRole('tab', { name: 'Locations' })).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByRole('button', { name: 'Whiffs', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await expect(bookmark).toHaveAttribute('aria-pressed', 'true');
-  await page.getByRole('button', { name: 'Home', exact: true }).click();
+  await page.getByRole('link', { name: 'Home', exact: true }).click();
   await list.getByRole('button', { name: /Remove bookmark/ }).click();
   await expect(list).toHaveCount(0);
   expect(parses).toBe(0);

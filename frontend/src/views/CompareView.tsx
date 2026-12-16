@@ -34,6 +34,15 @@ type CompareViewProps = {
 const strikeEventsDefinition = "Called and swinging strikes, fouls, foul bunts, foul tips and balls in play / all pitches. Excludes missed bunts.";
 const whiffsDefinition = "Swinging strikes, including blocked strikes, and missed bunts / all pitches, not swings.";
 
+const comparisonSections = [
+  ["Summary", "relay-compare-summary"],
+  ["Movement", "relay-compare-movement"],
+  ["Location delta", "relay-delta-heatmap"],
+  ["Heatmaps", "relay-period-heatmaps", "periodHeatmaps"],
+  ["Pitch changes", "relay-comparison-table", "diffTable"],
+  ["Period tables", "relay-period-tables", "periodTables"],
+] as const;
+
 function pitcherViewHB(value: number | null | undefined) {
   return value == null ? null : -value;
 }
@@ -219,6 +228,15 @@ function CompareView({ hidden, context }: CompareViewProps) {
       ...current,
       [section]: !current[section],
     }));
+  }
+
+  function jumpToSection(id: string, section?: keyof typeof collapsedSections) {
+    if (section) setCollapsedSections(current => ({ ...current, [section]: false }));
+    window.requestAnimationFrame(() => {
+      const target = document.getElementById(id);
+      target?.focus({ preventScroll: true });
+      target?.scrollIntoView({ block: "start", behavior: "instant" });
+    });
   }
 
   function disclosureIcon(isCollapsed: boolean) {
@@ -793,6 +811,12 @@ function CompareView({ hidden, context }: CompareViewProps) {
 
           {!isComparing && comparison ? (
             <>
+              {!isFocusedResult && hasBothSamples ? <div className="compare-section-index" role="group" aria-label="Jump to comparison section">
+                {comparisonSections.map(([label, id, section]) => (
+                  id === "relay-compare-movement" && !visiblePitchTypes.length ? null :
+                    <button className="secondary-button" type="button" key={id} onClick={() => jumpToSection(id, section)}>{label}</button>
+                ))}
+              </div> : null}
               {!hasBothSamples ? (
                 <div className="compare-empty-note" role="status">
                   <div>
@@ -816,7 +840,7 @@ function CompareView({ hidden, context }: CompareViewProps) {
                 </div>
               ) : null}
               {shouldShowResult(["summary"]) ? (
-              <section className="compare-context focus-scroll-target" id="relay-compare-summary" aria-labelledby="compare-context-title">
+              <section className="compare-context focus-scroll-target" id="relay-compare-summary" tabIndex={-1} aria-labelledby="compare-context-title">
                 <h3 id="compare-context-title">{secondPitcher ? "Pitcher comparison" : "Period comparison"}</h3>
                 <div className="table-wrap">
                   <table className="mini-table" style={{ fontVariantNumeric: "tabular-nums" }}>
@@ -927,7 +951,7 @@ function CompareView({ hidden, context }: CompareViewProps) {
               ) : null}
               <div className={isFocusedResult ? "compare-visuals compare-visuals--focused" : "compare-visuals"}>
               {visiblePitchTypes.length > 0 && shouldShowResult(["movement", "movement_diff"]) ? (
-              <div className="focus-scroll-target" id="relay-compare-movement">
+              <div className="focus-scroll-target" id="relay-compare-movement" tabIndex={-1} aria-label="Movement comparison" role="region">
                 {compareArmAngleQualityNote()}
                 <CompareMovementChart
                   comparison={comparison}
@@ -938,7 +962,7 @@ function CompareView({ hidden, context }: CompareViewProps) {
               </div>
               ) : null}
               {shouldShowResult(["location_delta"]) ? (
-              <div className="focus-scroll-target" id="relay-delta-heatmap">
+              <div className="focus-scroll-target" id="relay-delta-heatmap" tabIndex={-1} aria-label="Location share delta" role="region">
                 <CompareDeltaHeatmap
                   periodA={compareHeatmapA}
                   periodB={compareHeatmapB}
@@ -957,8 +981,8 @@ function CompareView({ hidden, context }: CompareViewProps) {
               </div>
 
               {shouldShowResult(["heatmap", "period_heatmaps"]) ? (
-              <div className="results-header focus-scroll-target" id="relay-period-heatmaps">
-                <h3>Period Heatmaps</h3>
+              <div className="results-header focus-scroll-target" id="relay-period-heatmaps" tabIndex={-1} role="group" aria-labelledby="period-heatmaps-heading">
+                <h3 id="period-heatmaps-heading">Period Heatmaps</h3>
                 <div className="results-header-actions">
                   <button
                     className="secondary-button compact-action-button"
@@ -1010,7 +1034,7 @@ function CompareView({ hidden, context }: CompareViewProps) {
               ) : null}
 
               {visiblePitchTypes.length > 0 && shouldShowResult(["period_tables"]) ? (
-              <div className="results-header focus-scroll-target" id="relay-period-tables">
+              <div className="results-header focus-scroll-target" id="relay-period-tables" tabIndex={-1} role="group" aria-label="Period tables">
                 <h3>Period Tables</h3>
                 <div className="results-header-actions">
                   <button
@@ -1200,7 +1224,7 @@ function CompareView({ hidden, context }: CompareViewProps) {
               ) : null}
 
               {visiblePitchTypes.length > 0 && shouldShowResult(["table", "comparison_table"]) ? (
-              <div className="results-header focus-scroll-target" id="relay-comparison-table">
+              <div className="results-header focus-scroll-target" id="relay-comparison-table" tabIndex={-1} role="group" aria-label="Pitch-type changes">
                 <h3>{secondPitcher ? "Pitch Type Differences" : "Pitch Type Changes"}</h3>
                 <div className="results-header-actions">
                   <button

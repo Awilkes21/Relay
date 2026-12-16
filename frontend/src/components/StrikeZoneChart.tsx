@@ -101,12 +101,12 @@ const colorModes: Array<{ value: ColorMode; label: string }> = [
 ];
 
 const countFilters: Array<{ value: CountFilter; label: string }> = [
-  { value: "all", label: "All" },
+  { value: "all", label: "All counts" },
   { value: "ahead", label: "Ahead" },
   { value: "even", label: "Even" },
   { value: "behind", label: "Behind" },
-  { value: "two_strikes", label: "2K" },
-  { value: "full", label: "Full" },
+  { value: "two_strikes", label: "Two strikes" },
+  { value: "full", label: "Full count" },
 ];
 
 const whiffDescriptions = new Set(["swinging_strike", "swinging_strike_blocked"]);
@@ -496,6 +496,8 @@ function StrikeZoneChart({ pitches, sampleLabel }: StrikeZoneChartProps) {
               : "legend-item legend-button"
           }
           key={pitchType}
+          aria-pressed={selectedPitchType === pitchType}
+          title={`Filter to ${formatPitchType(pitchType)}`}
           onClick={() =>
             setSelectedPitchType((current) => (current === pitchType ? null : pitchType))
           }
@@ -513,20 +515,6 @@ function StrikeZoneChart({ pitches, sampleLabel }: StrikeZoneChartProps) {
     );
   }
 
-  function colorModeLabel() {
-    return colorModes.find((mode) => mode.value === colorMode)?.label ?? "Pitch Type";
-  }
-
-  function countFilterLabel() {
-    return countFilters.find((filter) => filter.value === countFilter)?.label ?? "All Counts";
-  }
-
-  function batterFilterLabel() {
-    if (batterHand === "L") return "vs LHH";
-    if (batterHand === "R") return "vs RHH";
-    return "All Batters";
-  }
-
   return (
     <section
       className={isExpanded ? "chart-panel chart-panel--expanded" : "chart-panel"}
@@ -539,7 +527,7 @@ function StrikeZoneChart({ pitches, sampleLabel }: StrikeZoneChartProps) {
         </div>
         <div className="section-actions">
           <span>
-            {filteredPitches.length} shown of {countLabel(plottedPitches.length, "located pitch")}
+            {visiblePitches.length} shown of {countLabel(plottedPitches.length, "located pitch")}
           </span>
           <button
             aria-label={isCollapsed ? "Show strike zone chart" : "Hide strike zone chart"}
@@ -556,88 +544,36 @@ function StrikeZoneChart({ pitches, sampleLabel }: StrikeZoneChartProps) {
       </div>
 
       <div className="chart-body" id={`${inspection.id}-body`} hidden={isCollapsed}>
-      <div className="strike-zone-toolbar">
-        <div className="strike-zone-toolbar-row strike-zone-toolbar-row--primary">
-          <div className="lens-group">
-            <span className="lens-label">Color</span>
-            <div className="zoom-controls" aria-label="Strike zone color controls">
-              {colorModes.map((mode) => (
-                <button
-                  className={colorMode === mode.value ? "zoom-button is-active" : "zoom-button"}
-                  aria-pressed={colorMode === mode.value}
-                  key={mode.value}
-                  onClick={() => setColorMode(mode.value)}
-                  type="button"
-                >
-                  {mode.label}
-                </button>
-              ))}
-            </div>
-          </div>
-          <div className="lens-group">
-            <span className="lens-label">Count</span>
-            <div className="zoom-controls" aria-label="Count situation filters">
-              {countFilters.map((filter) => (
-                <button
-                  className={countFilter === filter.value ? "zoom-button is-active" : "zoom-button"}
-                  aria-pressed={countFilter === filter.value}
-                  key={filter.value}
-                  onClick={() => setCountFilter(filter.value)}
-                  type="button"
-                >
-                  {filter.label}
-                </button>
-              ))}
-            </div>
-          </div>
-          <div className="lens-group">
-            <span className="lens-label">Batter</span>
-            <div className="zoom-controls" aria-label="Batter handedness filters">
-              {(["all", "L", "R"] as const).map((hand) => (
-                <button
-                  className={batterHand === hand ? "zoom-button is-active" : "zoom-button"}
-                  aria-pressed={batterHand === hand}
-                  key={hand}
-                  onClick={() => setBatterHand(hand)}
-                  type="button"
-                >
-                  {hand === "all" ? "All" : `${hand}HH`}
-                </button>
-              ))}
-            </div>
-          </div>
+      <div className="location-controls">
+        <div className="location-filters" role="group" aria-label="Strike zone lens">
+          <label className="filter-field"><span>Color by</span>
+            <select value={colorMode} onChange={event => setColorMode(event.target.value as ColorMode)}>
+              {colorModes.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
+            </select>
+          </label>
+          <label className="filter-field"><span>Pitch type</span>
+            <select value={selectedPitchType ?? ""} onChange={event => setSelectedPitchType(event.target.value || null)}>
+              <option value="">All types</option>
+              {legendItems.map(type => <option key={type} value={type}>{formatPitchType(type)}</option>)}
+            </select>
+          </label>
+          <label className="filter-field"><span>Count</span>
+            <select value={countFilter} onChange={event => setCountFilter(event.target.value as CountFilter)}>
+              {countFilters.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
+            </select>
+          </label>
+          <label className="filter-field"><span>Batter side</span>
+            <select value={batterHand} onChange={event => setBatterHand(event.target.value as typeof batterHand)}>
+              <option value="all">Both sides</option><option value="L">Left</option><option value="R">Right</option>
+            </select>
+          </label>
         </div>
-
-        <div className="strike-zone-toolbar-row strike-zone-toolbar-row--summary">
-          <span className="chart-view-note strike-zone-orientation">
-            Pitcher Left / Pitcher Right
-          </span>
-          <span className="strike-zone-state-summary">
-            Colored by {colorModeLabel()} | {countFilterLabel()} | {batterFilterLabel()}
-          </span>
-        </div>
-
-        <div className="strike-zone-toolbar-row strike-zone-toolbar-row--secondary">
-          <div className="pitch-legend strike-zone-legend" aria-label="Color legend">
-            {renderLegend()}
-          </div>
-          <div className="strike-zone-actions" aria-label="Strike zone chart actions">
-          <div className="lens-group">
-            <span className="lens-label">Zoom</span>
-            <div className="zoom-controls" aria-label="Strike zone zoom controls">
-              {zoomLevels.map((level) => (
-                <button
-                  className={zoom === level ? "zoom-button is-active" : "zoom-button"}
-                  aria-pressed={zoom === level}
-                  key={level}
-                  onClick={() => setZoom(level)}
-                  type="button"
-                >
-                  {level}x
-                </button>
-              ))}
-            </div>
-          </div>
+        <div className="location-view-actions" role="group" aria-label="Strike zone chart actions">
+          <label className="location-zoom"><span>Zoom</span>
+            <select value={zoom} onChange={event => setZoom(Number(event.target.value) as typeof zoom)}>
+              {zoomLevels.map(level => <option key={level} value={level}>{level}x</option>)}
+            </select>
+          </label>
           <button
             className={densityMode === "on" ? "secondary-button compact-action-button is-active" : "secondary-button compact-action-button"}
             aria-pressed={densityMode === "on"}
@@ -654,6 +590,7 @@ function StrikeZoneChart({ pitches, sampleLabel }: StrikeZoneChartProps) {
               setCountFilter("all");
               setBatterHand("all");
               setColorMode("pitch");
+              setZoom(1);
               setDensityMode(plottedPitches.length > 150 ? "on" : "off");
               setSelectedPitch(null);
               setSelectedBucket(null);
@@ -672,9 +609,9 @@ function StrikeZoneChart({ pitches, sampleLabel }: StrikeZoneChartProps) {
           >
             <Icon name={isExpanded ? "minimize" : "maximize"} />
           </button>
-          </div>
         </div>
       </div>
+      <div className="pitch-legend strike-zone-legend location-legend" aria-label="Color legend">{renderLegend()}</div>
 
       <div className="strike-zone-frame">
         <svg
@@ -787,8 +724,8 @@ function StrikeZoneChart({ pitches, sampleLabel }: StrikeZoneChartProps) {
           {tooltipPitch ? <circle className="scatter-inspection-ring" cx={pitchPoint(tooltipPitch).x} cy={pitchPoint(tooltipPitch).y} r="10" /> : null}
         </svg>
 
-        {filteredPitches.length === 0 ? (
-          <p className="chart-empty">No pitch locations match these chart filters.</p>
+        {visiblePitches.length === 0 ? (
+          <p className="chart-empty">{filteredPitches.length ? "No matching pitches at this zoom." : "No pitch locations match these chart filters."}</p>
         ) : null}
       </div>
 

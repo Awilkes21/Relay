@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { useScatterInspection } from "./useScatterInspection";
 import type { PitcherCompareResponse } from "../api";
 import { formatPitchType, pitchColor } from "../pitchTypes";
 import { countLabel } from "../text";
@@ -237,7 +238,10 @@ function CompareMovementChart({
   const largestMover = movementPairs
     .filter((pair) => pair.distance !== null && !pair.lowSample)
     .sort((a, b) => (b.distance ?? 0) - (a.distance ?? 0))[0];
-  const readoutPair = movementPairs.find((pair) => pair.pitchType === (hoveredPitchType ?? selectedPitchType)) ?? largestMover ?? movementPairs[0];
+  const togglePair = (pair: MovementPair) => setSelectedPitchType(current => current === pair.pitchType ? null : pair.pitchType);
+  const inspection = useScatterInspection(movementPairs, togglePair);
+  const arrowhead = `${inspection.id}-arrowhead`;
+  const readoutPair = inspection.point ?? movementPairs.find((pair) => pair.pitchType === (hoveredPitchType ?? selectedPitchType)) ?? largestMover ?? movementPairs[0];
   const maxMovement = movementPairs.reduce((currentMax, pair) => {
     const points = [pair.a, pair.b].filter((point): point is MovementPoint => Boolean(point));
     return points.reduce(
@@ -359,7 +363,7 @@ function CompareMovementChart({
     );
   }
 
-  function renderInset(pair: MovementPair) {
+  function renderInset(pair: MovementPair, insetArrowhead: string) {
     const domain = insetDomain(pair);
     const x = width - insetSize - 44;
     const y = 92;
@@ -417,7 +421,7 @@ function CompareMovementChart({
         {aX !== null && aY !== null && connectorEnd ? (
           <line
             className="compare-movement-connector"
-            markerEnd="url(#compare-movement-arrowhead)"
+            markerEnd={`url(#${insetArrowhead})`}
             stroke={color}
             x1={aX}
             x2={connectorEnd.x}
@@ -448,13 +452,15 @@ function CompareMovementChart({
   }
 
   return (
-    <section className="chart-panel" aria-labelledby="compare-movement-title">
+    <section className="chart-panel" aria-labelledby={`${inspection.id}-title`}>
       <div className="chart-heading collapsible-heading">
-        <h3 id="compare-movement-title">Movement Diff</h3>
+        <h3 id={`${inspection.id}-title`}>Movement Diff</h3>
         <div className="section-actions">
           <span>{countLabel(movementPairs.length, "pitch type")} | period averages</span>
           <button
             aria-label={isCollapsed ? "Expand movement diff chart" : "Collapse movement diff chart"}
+            aria-expanded={!isCollapsed}
+            aria-controls={`${inspection.id}-body`}
             className="disclosure-button"
             onClick={() => setIsCollapsed((current) => !current)}
             title={isCollapsed ? "Expand" : "Collapse"}
@@ -465,7 +471,7 @@ function CompareMovementChart({
         </div>
       </div>
 
-      <div className="chart-body" hidden={isCollapsed}>
+      <div className="chart-body" id={`${inspection.id}-body`} hidden={isCollapsed}>
       <div className="strike-zone-toolbar movement-toolbar">
         <div className="strike-zone-toolbar-row">
           <span className="chart-view-note strike-zone-orientation">
@@ -503,15 +509,17 @@ function CompareMovementChart({
             <span title={periodALabel}><i className="movement-period-dot movement-period-dot--a" />{periodACompactLabel}</span>
             <span title={periodBLabel}><i className="movement-period-dot movement-period-dot--b" />{periodBCompactLabel}</span>
           </div>
-          <div className="pitch-legend movement-pitch-legend strike-zone-legend" aria-label="Pitch type colors">
+          <div className="pitch-legend movement-pitch-legend strike-zone-legend" role="group" aria-label="Inspect pitch type">
             {movementPairs.map((pair) => (
-              <span className="legend-item" key={pair.pitchType}>
+              <button type="button" className="legend-item legend-button" key={pair.pitchType}
+                aria-pressed={pair.pitchType === selectedPitchType} onClick={() => togglePair(pair)}
+                onFocus={() => setHoveredPitchType(pair.pitchType)} onBlur={() => setHoveredPitchType(null)}>
                 <i
                   className="legend-swatch"
                   style={{ backgroundColor: pitchColor(pair.pitchType) }}
                 />
                 <span className="legend-label">{formatPitchType(pair.pitchType)}</span>
-              </span>
+              </button>
             ))}
           </div>
         </div>
@@ -522,16 +530,21 @@ function CompareMovementChart({
         <span>{periodACompactLabel}: {countLabel(readoutPair.a?.count ?? 0, "pitch")} / HB {formatNumber(readoutPair.a?.horizontalBreak)} in / IVB {formatNumber(readoutPair.a?.inducedVerticalBreak)} in</span>
         <span>{periodBCompactLabel}: {countLabel(readoutPair.b?.count ?? 0, "pitch")} / HB {formatNumber(readoutPair.b?.horizontalBreak)} in / IVB {formatNumber(readoutPair.b?.inducedVerticalBreak)} in</span>
       </div> : null}
+      <span className="sr-only" id={`${inspection.id}-instructions`}>Arrow keys step through measured pitch types. Home and End jump to the first and last type. Enter selects a pitch type; Escape clears it.</span>
+      <span className="sr-only movement-keyboard-readout" role="status" aria-atomic="true">{inspection.point ?
+        `${formatPitchType(inspection.point.pitchType)}. Period 1: HB ${formatNumber(inspection.point.a?.horizontalBreak)} inches, IVB ${formatNumber(inspection.point.a?.inducedVerticalBreak)} inches. Period 2: HB ${formatNumber(inspection.point.b?.horizontalBreak)} inches, IVB ${formatNumber(inspection.point.b?.inducedVerticalBreak)} inches.${selectedPitchType === inspection.point.pitchType ? " Selected." : ""}` : ""}</span>
       <div className="strike-zone-frame">
         <svg
           aria-label="Pitch movement comparison chart"
-          className="strike-zone-chart compare-movement-chart"
-          role="group"
+          id={`${inspection.id}-plot`}
+          className="strike-zone-chart compare-movement-chart scatter-keyboard-plot"
+          role="img"
+          {...inspection.plotProps}
           viewBox={`0 0 ${width} ${height}`}
         >
           <defs>
             <marker
-              id="compare-movement-arrowhead"
+              id={arrowhead}
               markerHeight="6"
               markerWidth="6"
               orient="auto"
@@ -606,34 +619,16 @@ function CompareMovementChart({
 
             return (
               <g
-                className={compareMovementClass(pair, isSelected)}
+                className={`${compareMovementClass(pair, isSelected)}${inspection.point === pair ? " is-inspected" : ""}`}
                 key={pair.pitchType}
-                role="button"
-                aria-label={`${formatPitchType(pair.pitchType)} movement, ${periodACompactLabel} ${countLabel(pair.a?.count ?? 0, "pitch")}, ${periodBCompactLabel} ${countLabel(pair.b?.count ?? 0, "pitch")}`}
-                aria-pressed={isSelected}
-                onClick={() =>
-                  setSelectedPitchType((current) =>
-                    current === pair.pitchType ? null : pair.pitchType,
-                  )
-                }
-                onKeyDown={(event) => {
-                  if (event.key === "Enter" || event.key === " ") {
-                    event.preventDefault();
-                    setSelectedPitchType((current) =>
-                      current === pair.pitchType ? null : pair.pitchType,
-                    );
-                  }
-                }}
+                onClick={() => togglePair(pair)}
                 onMouseEnter={() => setHoveredPitchType(pair.pitchType)}
                 onMouseLeave={() => setHoveredPitchType(null)}
-                onFocus={() => setHoveredPitchType(pair.pitchType)}
-                onBlur={() => setHoveredPitchType(null)}
-                tabIndex={0}
               >
                 {chartMode === "overlay" && aX !== null && aY !== null && connectorEnd ? (
                   <line
                     className="compare-movement-connector"
-                    markerEnd="url(#compare-movement-arrowhead)"
+                    markerEnd={`url(#${arrowhead})`}
                     stroke={color}
                     x1={aX}
                     x2={connectorEnd.x}
@@ -667,7 +662,6 @@ function CompareMovementChart({
               </g>
             );
           })}
-          {selectedPair ? renderInset(selectedPair) : null}
         </svg>
         {movementPairs.length === 0 ? (
           <p className="chart-empty">No movement averages to compare.</p>
@@ -675,68 +669,42 @@ function CompareMovementChart({
       </div>
 
       {selectedPair ? (
-        <div className="pitch-detail-panel selection-panel">
-          <div className="selection-panel-header">
-            <span>Selected Pitch Type</span>
-            <strong>{formatPitchType(selectedPair.pitchType)}</strong>
-          </div>
-          <div>
-            <span>Pitch</span>
-            <strong>{formatPitchType(selectedPair.pitchType)}</strong>
-          </div>
-          <div>
-            <span>Status</span>
-            <strong>
-              {selectedPair.status === "new"
-                ? "Only observed in Period 2"
-                : selectedPair.status === "missing"
-                  ? "Only observed in Period 1"
-                  : "Both periods"}
-            </strong>
-          </div>
-          <div>
-            <span>{periodALabel} Count</span>
-            <strong>{selectedPair.a?.count ?? 0}</strong>
-          </div>
-          <div>
-            <span>{periodBLabel} Count</span>
-            <strong>{selectedPair.b?.count ?? 0}</strong>
-          </div>
-          <div>
-            <span>{periodALabel} Shape</span>
-            <strong>
-              HB {formatNumber(selectedPair.a?.horizontalBreak)} in / IVB {formatNumber(selectedPair.a?.inducedVerticalBreak)} in
-            </strong>
-          </div>
-          <div>
-            <span>{periodBLabel} Shape</span>
-            <strong>
-              HB {formatNumber(selectedPair.b?.horizontalBreak)} in / IVB {formatNumber(selectedPair.b?.inducedVerticalBreak)} in
-            </strong>
-          </div>
-          <div>
-            <span>Shape Change</span>
-            <strong>{formatNumber(selectedPair.distance)} in</strong>
-          </div>
-          <div>
-            <span>Arm Angle Delta</span>
-            <strong>{formatNumber(comparison.deltas.average_arm_angle[selectedPair.pitchType])} deg</strong>
-          </div>
-          {selectedPair.lowSample ? (
-            <div>
-              <span>Sample</span>
-              <strong>Small sample</strong>
+        <section className="movement-selection" aria-labelledby={`${inspection.id}-selection`}>
+          <header>
+            <h4 id={`${inspection.id}-selection`}>{formatPitchType(selectedPair.pitchType)}</h4>
+            <button type="button" className="icon-action-button" title="Clear selection" aria-label="Clear pitch selection"
+              onClick={() => {
+                setSelectedPitchType(null);
+                document.getElementById(`${inspection.id}-plot`)?.focus({ preventScroll: true });
+              }}><Icon name="x" /></button>
+          </header>
+          <div className="movement-selection-layout">
+            <div className="movement-selection-metrics">
+              <table>
+                <caption className="sr-only">Measured movement by period</caption>
+                <thead><tr><th scope="col">Period</th><th scope="col">Pitches</th><th scope="col">HB (in)</th><th scope="col">IVB (in)</th></tr></thead>
+                <tbody>{([[periodACompactLabel, selectedPair.a], [periodBCompactLabel, selectedPair.b]] as const).map(([label, point], index) => (
+                  <tr key={index}><th scope="row">{label}</th><td>{point?.count ?? "-"}</td>
+                    <td>{formatNumber(point?.horizontalBreak)}</td><td>{formatNumber(point?.inducedVerticalBreak)}</td></tr>
+                ))}</tbody>
+              </table>
+              <dl>
+                <div><dt>Shape change (in)</dt><dd>{formatNumber(selectedPair.distance)}</dd></div>
+                <div><dt>Arm angle delta</dt><dd>{formatNumber(comparison.deltas.average_arm_angle[selectedPair.pitchType])} deg</dd></div>
+              </dl>
+              {selectedPair.status !== "both" || selectedPair.lowSample ? <p>
+                {selectedPair.status === "new" ? "Only observed in Period 2. " : selectedPair.status === "missing" ? "Only observed in Period 1. " : ""}
+                {selectedPair.lowSample ? "Small sample." : ""}
+              </p> : null}
             </div>
-          ) : null}
-          <button
-            className="detail-close-button clear-selection-button"
-            onClick={() => setSelectedPitchType(null)}
-            type="button"
-          >
-            <Icon name="x" />
-            <span>Clear Selection</span>
-          </button>
-        </div>
+            <svg className="movement-selected-inset" aria-hidden="true" viewBox={`${width - insetSize - 44} 92 ${insetSize} ${insetSize}`}>
+              <defs><marker id={`${arrowhead}-detail`} markerHeight="6" markerWidth="6" orient="auto" refX="5.6" refY="3" viewBox="0 0 6 6">
+                <path d="M0,0 L6,3 L0,6 Z" fill="context-stroke" />
+              </marker></defs>
+              {renderInset(selectedPair, `${arrowhead}-detail`)}
+            </svg>
+          </div>
+        </section>
       ) : null}
       </div>
     </section>

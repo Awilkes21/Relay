@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { teamHref, type TeamScope } from "../routes";
+import ResearchLink from "./ResearchLink";
 
 export default function TeamLink({ scope, children, className, onOpen }: {
   scope: TeamScope;
@@ -8,10 +9,6 @@ export default function TeamLink({ scope, children, className, onOpen }: {
   onOpen: (scope: TeamScope) => void;
 }) {
   return (
-    <a className={className} href={teamHref(scope)} onClick={(event) => {
-      if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
-      event.preventDefault();
-      onOpen(scope);
-    }}>{children}</a>
+    <ResearchLink className={className} href={teamHref(scope)} onOpen={() => onOpen(scope)}>{children}</ResearchLink>
   );
 }
