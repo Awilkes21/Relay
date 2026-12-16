@@ -43,3 +43,25 @@ test('mobile arsenal fits the viewport and exposes selected pitch metrics and tr
   await detail.getByRole('button', { name: 'Pitch trends' }).click();
   await expect(page.locator('#profile-pitch-trends')).toBeFocused();
 });
+
+test('profile trends use calendar spacing and announce keyboard inspection', async ({ page }) => {
+  await page.goto('/?view=profile&pitcher_name=Kevin+Gausman&season=2025&pitch_type=FS');
+  await page.getByRole('tab', { name: 'Tracking', exact: true }).click();
+  const chart = page.locator('.profile-trend-chart').first();
+  const points = await chart.locator('circle.profile-trend-point').evaluateAll(nodes => nodes.map(node => ({
+    x: Number(node.getAttribute('cx')),
+    date: Date.parse(node.querySelector('title')?.textContent?.split(':')[0] ?? ''),
+  })));
+  expect(points.length).toBeGreaterThan(10);
+  const first = points[0];
+  const last = points.at(-1)!;
+  const actual = points.map(point => (point.x - first.x) / (last.x - first.x));
+  for (const [index, point] of points.entries()) {
+    expect(actual[index]).toBeCloseTo((point.date - first.date) / (last.date - first.date), 5);
+  }
+  await chart.press('Home');
+  const readout = page.locator('.profile-trend-panel').first().locator('[aria-live]');
+  await expect(readout).toContainText('Mar 28, 2025');
+  await chart.press('End');
+  await expect(readout).toContainText('Sep 28, 2025');
+});

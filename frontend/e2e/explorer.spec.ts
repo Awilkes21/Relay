@@ -112,3 +112,23 @@ test('a delayed Ask Relay result respects navigation and stays available on Home
   await page.getByRole('button', { name: 'Open Pitcher Profile', exact: true }).click();
   await expect(page.locator('.profile-arsenal-row.is-active')).toContainText('Splitter');
 });
+
+test('Pitch Log paginates the sorted sample and the compact preset fits a phone', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 850 });
+  await page.goto(log);
+  const table = page.getByRole('table', { name: 'Pitch results' });
+  await expect(table.locator('tbody tr')).toHaveCount(50);
+  await page.getByRole('button', { name: 'Next page' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Rows 51-100 of 500' })).toBeVisible();
+  await page.getByRole('combobox', { name: 'Pitch log page' }).selectOption('9');
+  await expect(page.getByRole('button', { name: 'Next page' })).toBeDisabled();
+  await page.getByRole('combobox', { name: 'Pitch table columns' }).selectOption('compact');
+  await expect(table.getByRole('columnheader')).toHaveCount(4);
+  const scroller = page.getByRole('region', { name: 'Pitch research results' });
+  expect(await scroller.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
+  await table.getByRole('button', { name: 'Sort by Velocity (mph)' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Rows 1-50 of 500' })).toBeVisible();
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export All CSV' }).click();
+  expect((await download).suggestedFilename()).toBe('relay-pitches.csv');
+});

@@ -1,7 +1,8 @@
-import { cloneElement, useEffect, useState } from "react";
+import { cloneElement, useEffect, useRef, useState } from "react";
 import type { CSSProperties, ReactElement, ReactNode, ThHTMLAttributes } from "react";
 import type { PitchResult } from "../api";
 import { formatPitchType, pitchColor } from "../pitchTypes";
+import Icon from "./Icon";
 
 type ColumnKey = keyof PitchResult | "location" | "count";
 type Formatters = {
@@ -59,6 +60,9 @@ const storageKey = "relay.pitchExplorer.columns.v1";
 const groups = ["Identity", "Pitch shape", "Outcomes"] as const;
 const defaultHiddenColumns = ["player_name", "batter_name", "bb_type", "launch_speed", "launch_angle", "hit_distance_sc", "estimated_ba_using_speedangle", "estimated_woba_using_speedangle"];
 const contactHiddenColumns = ["player_name", "batter_name", "release_speed", "release_spin_rate", "pfx_z", "pfx_x", "location"];
+const compactColumns = new Set(["game_date", "pitch_type", "release_speed", "description"]);
+const compactHiddenColumns = columns.filter(column => !compactColumns.has(column.key)).map(column => column.key);
+const PAGE_SIZE = 50;
 
 function readHiddenColumns(): string[] {
   try {
@@ -91,9 +95,27 @@ function stickyStyle(key: ColumnKey, header = false): CSSProperties | undefined 
 
 function ResearchTable({ sortedResults, renderSortableHeader, exportAllMatchingPitches, hidden, ...formatters }: ResearchTableProps) {
   const [hiddenColumns, setHiddenColumns] = useState(readHiddenColumns);
+  const [page, setPage] = useState(0);
+  const tableWrap = useRef<HTMLDivElement>(null);
   const visibleColumns = columns.filter((column: Column) => column.required || !hiddenColumns.includes(column.key));
   const matches = (keys: string[]) => keys.length === hiddenColumns.length && keys.every((key) => hiddenColumns.includes(key));
-  const preset = matches(defaultHiddenColumns) ? "pitch" : matches(contactHiddenColumns) ? "contact" : hiddenColumns.length === 0 ? "all" : "custom";
+  const preset = matches(defaultHiddenColumns) ? "pitch" : matches(contactHiddenColumns) ? "contact" :
+    matches(compactHiddenColumns) ? "compact" : hiddenColumns.length === 0 ? "all" : "custom";
+  const pageCount = Math.max(1, Math.ceil(sortedResults.length / PAGE_SIZE));
+  const current = Math.min(page, pageCount - 1);
+  const start = current * PAGE_SIZE;
+  const end = Math.min(start + PAGE_SIZE, sortedResults.length);
+  const rows = sortedResults.slice(start, end);
+
+  useEffect(() => {
+    setPage(0);
+    if (tableWrap.current) tableWrap.current.scrollTop = 0;
+  }, [sortedResults]);
+
+  function changePage(next: number) {
+    setPage(Math.max(0, Math.min(next, pageCount - 1)));
+    if (tableWrap.current) tableWrap.current.scrollTop = 0;
+  }
 
   useEffect(() => {
     try {
@@ -110,10 +132,12 @@ function ResearchTable({ sortedResults, renderSortableHeader, exportAllMatchingP
           Export All CSV
         </button>
         <label className="table-preset"><span>View</span><select aria-label="Pitch table columns" value={preset} onChange={(event) => {
-          setHiddenColumns(event.currentTarget.value === "pitch" ? defaultHiddenColumns : event.currentTarget.value === "contact" ? contactHiddenColumns : []);
+          const value = event.currentTarget.value;
+          setHiddenColumns(value === "pitch" ? defaultHiddenColumns : value === "contact" ? contactHiddenColumns : value === "compact" ? compactHiddenColumns : []);
         }}>
           <option value="pitch">Pitch data</option>
           <option value="contact">Contact data</option>
+          <option value="compact">Compact</option>
           <option value="all">All columns</option>
           <option value="custom" disabled>Custom</option>
         </select></label>
@@ -147,10 +171,10 @@ function ResearchTable({ sortedResults, renderSortableHeader, exportAllMatchingP
           </div>
         </details>
       </div>
-      <div className="table-wrap" role="region" aria-label="Pitch research results" tabIndex={0}>
-        <table className="research-table" aria-label="Pitch results" style={{ tableLayout: "fixed", minWidth: 180 + (visibleColumns.length - 2) * 112, width: "100%" }}>
+      <div className="table-wrap" ref={tableWrap} role="region" aria-label="Pitch research results" tabIndex={0}>
+        <table className={`research-table${preset === "compact" ? " research-table--compact" : ""}`} aria-label="Pitch results" style={{ tableLayout: "fixed", minWidth: preset === "compact" ? 0 : 180 + (visibleColumns.length - 2) * 112, width: "100%" }}>
           <colgroup>
-            {visibleColumns.map((column) => <col key={column.key} style={{ width: column.key === "game_date" ? 100 : column.key === "pitch_type" ? 80 : undefined }} />)}
+            {visibleColumns.map((column) => <col key={column.key} style={{ width: column.key === "game_date" ? 100 : column.key === "pitch_type" ? (preset === "compact" ? 48 : 80) : undefined }} />)}
           </colgroup>
           <thead>
             <tr>
@@ -161,16 +185,16 @@ function ResearchTable({ sortedResults, renderSortableHeader, exportAllMatchingP
                   scope: "col",
                   title: column.title,
                   className: [header.props.className, column.numeric ? "numeric" : "", column.required ? "research-table-sticky" : ""].filter(Boolean).join(" "),
-                  style: { ...header.props.style, ...stickyStyle(column.key, true) },
+                  style: { ...header.props.style, ...(preset === "compact" ? undefined : stickyStyle(column.key, true)) },
                 });
               })}
             </tr>
           </thead>
           <tbody>
-            {sortedResults.map((pitch, index) => (
+            {rows.map((pitch, index) => (
               <tr key={`${pitch.game_date}-${pitch.pitcher}-${pitch.batter}-${index}`}>
                 {visibleColumns.map((column: Column) => (
-                  <td key={column.key} className={[column.numeric ? "numeric" : "", column.required ? "research-table-sticky" : ""].filter(Boolean).join(" ")} style={{ whiteSpace: "normal", overflowWrap: "anywhere", ...stickyStyle(column.key) }}>
+                  <td key={column.key} className={[column.numeric ? "numeric" : "", column.required ? "research-table-sticky" : ""].filter(Boolean).join(" ")} style={{ whiteSpace: "normal", overflowWrap: "anywhere", ...(preset === "compact" ? undefined : stickyStyle(column.key)) }}>
                     {(() => { const value = column.render(pitch, formatters); return value === "" || value === null || value === undefined ? "-" : value; })()}
                   </td>
                 ))}
@@ -178,6 +202,19 @@ function ResearchTable({ sortedResults, renderSortableHeader, exportAllMatchingP
             ))}
           </tbody>
         </table>
+      </div>
+      <div className="pitch-log-pages" aria-label="Pitch log pagination">
+        <span role="status">Rows {end ? start + 1 : 0}-{end} of {sortedResults.length.toLocaleString("en-US")}</span>
+        {pageCount > 1 ? <div>
+          <button className="icon-action-button" type="button" title="Previous page" aria-label="Previous page"
+            disabled={current === 0} onClick={() => changePage(current - 1)}><Icon name="chevronLeft" /></button>
+          <label><span className="sr-only">Pitch log page</span><select value={current}
+            onChange={event => changePage(Number(event.target.value))}>
+            {Array.from({ length: pageCount }, (_, index) => <option key={index} value={index}>{index + 1} of {pageCount}</option>)}
+          </select></label>
+          <button className="icon-action-button" type="button" title="Next page" aria-label="Next page"
+            disabled={current === pageCount - 1} onClick={() => changePage(current + 1)}><Icon name="chevronRight" /></button>
+        </div> : null}
       </div>
     </div>
   );

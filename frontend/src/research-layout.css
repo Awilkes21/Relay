@@ -140,6 +140,18 @@ table thead th, .table-wrap table thead th.numeric {
 .explorer-tabpanel[hidden] { display: none; }
 .explorer-locations:not([hidden]) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; }
 .explorer-tabpanel #relay-movement .movement-chart { max-width: 580px; margin-inline: auto; }
+.pitch-log-pages {
+  display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center;
+  gap: 8px; padding: 8px 0; color: var(--relay-muted); font-size: 12px;
+}
+.pitch-log-pages > div { display: flex; align-items: center; gap: 6px; }
+.pitch-log-pages select {
+  min-height: 34px; border: 1px solid var(--relay-border); background: var(--relay-surface);
+  color: var(--relay-text); padding: 4px 7px; border-radius: 4px;
+}
+.pitch-log-pages button:disabled { opacity: .45; cursor: default; }
+.research-table--compact th, .research-table--compact td { padding-inline: 5px; }
+.research-table--compact th .table-sort-button { white-space: normal; }
 .team-controls {
   display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: end;
   border-bottom: 1px solid var(--relay-border); padding-bottom: 14px; margin-bottom: 16px;
