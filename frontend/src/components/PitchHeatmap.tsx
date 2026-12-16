@@ -10,6 +10,7 @@ type PitchHeatmapProps = {
   heatmap: PitchHeatmapResponse | null;
   mode: HeatmapMode;
   isLoading: boolean;
+  error?: string | null;
   onModeChange: (mode: HeatmapMode) => void;
   pitcherHand?: string | null;
   subtitle?: string;
@@ -328,15 +329,17 @@ function pointInsideCircle(point: { x: number; y: number }, circle: SelectionCir
 
 function PitchHeatmap({
   collapsible = true,
-  heatmap,
+  heatmap: response,
   mode,
   isLoading,
+  error,
   onModeChange,
   pitcherHand,
   subtitle,
   title = "Pitch Heatmap",
 }: PitchHeatmapProps) {
   const titleId = useId();
+  const heatmap = response?.mode === mode ? response : null;
   const cells = heatmap?.cells ?? [];
   const modeLabel = heatmapModes.find((item) => item.value === mode)?.label ?? "All Pitches";
   const sideLabels = horizontalSideLabels(pitcherHand);
@@ -526,7 +529,9 @@ function PitchHeatmap({
           <span>
             {isLoading
               ? "Loading..."
-              : `${countLabel(heatmap?.total_count ?? 0, "located pitch")} | ${modeLabel.toLowerCase()}`}
+              : error
+                ? "Unavailable"
+                : `${countLabel(heatmap?.total_count ?? 0, "located pitch")} | ${modeLabel.toLowerCase()}`}
           </span>
           {collapsible ? (
             <button
@@ -547,6 +552,7 @@ function PitchHeatmap({
         <div className="heatmap-mode-controls" aria-label="Heatmap mode">
           {heatmapModes.map((item) => (
             <button
+              aria-pressed={mode === item.value}
               className={
                 mode === item.value
                   ? "heatmap-mode-button is-active"
@@ -668,7 +674,12 @@ function PitchHeatmap({
           </div>
         ) : null}
 
-        {!isLoading && cells.length === 0 ? (
+        {error ? (
+          <div className="explorer-panel-status">
+            <p role="status">{error}</p>
+            <button className="secondary-button" type="button" onClick={() => onModeChange(mode)}>Retry pitch heatmap</button>
+          </div>
+        ) : !isLoading && cells.length === 0 ? (
           <p className="chart-empty">No located pitches for this heatmap.</p>
         ) : null}
       </div>

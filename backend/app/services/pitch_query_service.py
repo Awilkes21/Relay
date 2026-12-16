@@ -864,7 +864,8 @@ def _list_cached_pitchers_cached(
     with statcast_connection(cache_key[0]) as connection:
         cursor = connection.execute(
             "SELECT pitcher, player_name, count(*) AS pitch_count, "
-            "min(game_date) AS first_game_date, max(game_date) AS last_game_date "
+            "min(game_date) AS first_game_date, max(game_date) AS last_game_date, "
+            "list(DISTINCT year(CAST(game_date AS DATE)) ORDER BY year(CAST(game_date AS DATE)) DESC) AS seasons "
             "FROM statcast_pitches "
             "GROUP BY pitcher, player_name "
             "ORDER BY player_name"

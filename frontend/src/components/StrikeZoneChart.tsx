@@ -6,6 +6,7 @@ import Icon from "./Icon";
 
 type StrikeZoneChartProps = {
   pitches: PitchResult[];
+  sampleLabel?: string;
 };
 
 type PlottedPitch = PitchResult & {
@@ -397,7 +398,7 @@ function summaryRate(pitches: PlottedPitch[], predicate: (pitch: PlottedPitch) =
   return pitches.length ? pitches.filter(predicate).length / pitches.length : null;
 }
 
-function StrikeZoneChart({ pitches }: StrikeZoneChartProps) {
+function StrikeZoneChart({ pitches, sampleLabel }: StrikeZoneChartProps) {
   const plottedPitches = pitches.filter(hasLocation);
   const [isCollapsed, setIsCollapsed] = useState(false);
   const [selectedPitch, setSelectedPitch] = useState<PlottedPitch | null>(null);
@@ -587,10 +588,13 @@ function StrikeZoneChart({ pitches }: StrikeZoneChartProps) {
       aria-labelledby="strike-zone-title"
     >
       <div className="chart-heading collapsible-heading">
-        <h3 id="strike-zone-title">Strike Zone</h3>
+        <div>
+          <h3 id="strike-zone-title">Strike Zone</h3>
+          {sampleLabel && <p>{sampleLabel}</p>}
+        </div>
         <div className="section-actions">
           <span>
-            {filteredPitches.length} shown in chart from {countLabel(plottedPitches.length, "filtered pitch")}
+            {filteredPitches.length} shown of {countLabel(plottedPitches.length, "located pitch")}
           </span>
           <button
             aria-label={isCollapsed ? "Expand strike zone chart" : "Collapse strike zone chart"}

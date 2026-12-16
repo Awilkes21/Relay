@@ -1,6 +1,6 @@
 # Natural Language Queries
 
-Ask Relay is the query-first entry point. The current implementation is intentionally rule-based and deterministic.
+Ask Relay uses built-in rules by default. An optional local language model recognizes more conversational descriptions of the same actions; it does not answer questions with invented statistics.
 
 Relay translates plain language into structured skill calls. It does not generate raw SQL.
 
@@ -22,6 +22,7 @@ Supported skills:
 - `search_pitches`
 - `get_pitch_heatmap`
 - `compare_pitcher_periods`
+- `open_pitcher_profile`
 - `summarize_arsenal`
 - `summarize_movement`
 
@@ -78,7 +79,14 @@ Arsenal:
 Skubal pitch mix this year
 ```
 
-Comparison:
+Two pitchers need one shared year. Relay resolves both names against the cache; an optional pitch type or batter side applies to both. Each pitcher uses their own first and last games that season.
+
+```txt
+Skubal vs Gausman 2025
+Compare Kevin Gausman and Dylan Cease in 2025
+```
+
+One pitcher across periods:
 
 ```txt
 compare Nola curveballs previous season vs current season same span
@@ -220,14 +228,51 @@ Warnings are shown inline in the Ask Relay panel. Examples:
 - unsupported comparison preset
 - unsupported arguments dropped during validation
 
-## Future Model Parser
+## Optional Local Model (Windows)
 
-The model-backed path should preserve the same contract:
+This is for a backend running natively on your own computer. Leave Render on the default parser: its localhost is the Render container, not a visitor's PC. Do not expose Ollama through a tunnel, firewall rule or public bind address.
 
-1. Model receives user text and optional context.
-2. Model returns JSON shaped like `SkillCall`.
-3. Relay validates the JSON against the skill registry.
-4. Unsupported args are dropped.
-5. App services execute only known skills.
+1. Install [Ollama for Windows](https://ollama.com/download/windows). Quit any running Ollama tray instance so the following server gets the settings and port. In PowerShell, start it and leave this terminal open:
 
-This keeps an eventual SLM/LLM useful without allowing it to invent SQL, endpoints, or executable behavior.
+   ```powershell
+   $env:OLLAMA_HOST = '127.0.0.1:11434'
+   $env:OLLAMA_NO_CLOUD = '1'
+   ollama serve
+   ```
+
+2. In another PowerShell terminal, download [Qwen2.5 1.5B](https://ollama.com/library/qwen2.5:1.5b) once (about 1 GB). Installation and downloading need internet; interpreting questions after the download does not need an account, API key, or internet.
+
+   ```powershell
+   ollama pull qwen2.5:1.5b
+   ```
+
+3. From the Relay repo root, start or restart the backend using the project virtual environment and your normal cache settings:
+
+   ```powershell
+   $env:RELAY_NL_PARSER = 'ollama'
+   .\.venv\Scripts\python.exe -m uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8000
+   ```
+
+4. Try **Give me the rundown on Kevin Gausman** in Ask Relay (substitute a cached pitcher). To check the parser directly:
+
+   ```powershell
+   Invoke-RestMethod http://127.0.0.1:8000/query -Method Post -ContentType application/json -Body '{"query":"Give me the rundown on Kevin Gausman"}' | ConvertTo-Json -Depth 4
+   ```
+
+   Look for `parser: ollama` and a profile action. Explicit requests such as `Gausman pitch mix 2025` use rules even in model mode. The model only chooses a view for unresolved searches; Relay extracts names, seasons and filters. If the model is unavailable, busy, slow, or returns invalid output, the response uses `rule_based` and includes a warning. An ambiguous name does not invoke the model. Check the applied filters when using conversational phrasing.
+
+**Check routing.** Run `python backend/scripts/check_local_prompts.py --suite --port 8000` against a model-enabled backend with the demo cache. It checks 67 built-in cases plus three conversational questions that require live model routing. Use `--rules` for the built-in cases alone. Omit `--suite` for a short smoke test with an optional `--pitcher "Full Name"`. These are regression checks, not a measure of standalone model accuracy.
+
+**Portable Windows setup.** If you already have the portable executable and model in the ignored `.cache/relay-ollama` folder, skip installation and model download. In a separate terminal at the repo root, run the following instead of steps 1 and 2, then continue at step 3:
+
+```powershell
+$env:USERPROFILE = (Resolve-Path .cache\relay-ollama).Path
+$env:OLLAMA_MODELS = Join-Path $env:USERPROFILE 'models'
+$env:OLLAMA_HOST = '127.0.0.1:11434'
+$env:OLLAMA_NO_CLOUD = '1'
+& .\.cache\relay-ollama\ollama.exe serve
+```
+
+**Privacy and limits.** Relay sends only the current question and its fixed classification instructions/schema to the local service, not search history or pitch data. The model has no tools, file access through Relay, or ability to choose an endpoint or execute SQL. Relay accepts one model request at a time per backend process and validates the response before building a skill call. Recent/saved questions still live in your browser's local storage. Loopback limits network exposure; it is not authentication against other software on the same computer. See [Ollama's local-only and network settings](https://docs.ollama.com/faq).
+
+To turn it off, set `$env:RELAY_NL_PARSER = 'rule_based'` and restart Relay. Stop the Ollama server with Ctrl+C. These PowerShell settings apply only to the processes launched from those terminals.

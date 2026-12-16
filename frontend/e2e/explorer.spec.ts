@@ -1,0 +1,114 @@
+import { test, expect } from '@playwright/test';
+
+const explorer = '/?view=explorer&pitcher_name=Kevin+Gausman&season=2025';
+const log = explorer + '&tab=log';
+
+test('draft edits do not change the result, link, or export until applied', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.goto(log);
+  const table = page.locator('.table-disclosure-bar strong').first();
+  await expect(table).toHaveText('Showing 500 of 3,030 pitches');
+  await page.getByRole('button', { name: 'Edit Search' }).click();
+  const season = page.locator('select[name=season]');
+  await season.selectOption('2024');
+  await expect(page.getByText('Unapplied changes')).toBeVisible();
+  await expect(page.locator('.collapsed-search-bar')).toContainText('2025');
+  await expect(page).toHaveURL(/season=2025/);
+  await page.getByRole('button', { name: 'Copy Link' }).click();
+  await expect(page.getByText('Link copied')).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toContain('season=2025');
+  const exportRequest = page.waitForRequest(r => new URL(r.url()).pathname === '/pitches/export');
+  await page.getByRole('button', { name: 'Export All CSV' }).first().click();
+  expect(new URL((await exportRequest).url()).searchParams.get('season')).toBe('2025');
+
+  await page.getByRole('button', { name: 'Discard edits' }).click();
+  await expect(season).toHaveValue('2025');
+  await season.selectOption('2024');
+  await page.getByRole('button', { name: 'Search', exact: true }).click();
+  await expect(page.getByText('Unapplied changes')).toHaveCount(0);
+  await expect(page).toHaveURL(/season=2024/);
+  await expect(table).toHaveText('Showing 500 of 2,868 pitches');
+  await page.reload();
+  await expect(table).toHaveText('Showing 500 of 2,868 pitches');
+});
+
+test('latest heatmap mode wins even when the previous response is delayed', async ({ page, request }) => {
+  let releaseWhiffs!: () => void;
+  const delayed = new Promise<void>(resolve => { releaseWhiffs = resolve; });
+  let whiffsIntercepted!: () => void;
+  const intercepted = new Promise<void>(resolve => { whiffsIntercepted = resolve; });
+  await page.route('**/pitches/heatmap?*', async route => {
+    if (new URL(route.request().url()).searchParams.get('mode') !== 'whiffs') return route.continue();
+    whiffsIntercepted();
+    await delayed;
+    await route.continue().catch(() => {}); // The request may have already been cancelled.
+  });
+  const result = await request.get('/pitches/heatmap?pitcher_id=592332&season=2025&mode=in_zone');
+  const count = (await result.json()).total_count.toLocaleString('en-US');
+  await page.goto(explorer + '&tab=locations');
+  const chart = page.locator('#relay-pitch-heatmap');
+  try {
+    await chart.getByRole('button', { name: 'Whiffs', exact: true }).click();
+    await intercepted;
+    await chart.getByRole('button', { name: 'In Zone', exact: true }).click();
+    await expect(chart).toContainText(count + ' located pitches | in zone');
+  } finally {
+    releaseWhiffs();
+    await page.unrouteAll({ behavior: 'wait' });
+  }
+  await expect(chart.getByRole('button', { name: 'In Zone', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(chart).toContainText(count + ' located pitches | in zone');
+});
+
+test('the table and sample charts render before a slow heatmap, which can fail and be retried', async ({ page }) => {
+  let releaseError!: () => void;
+  const pending = new Promise<void>(resolve => { releaseError = resolve; });
+  let attempts = 0;
+  await page.route('**/pitches/heatmap?*', async route => {
+    if (++attempts > 1) return route.continue();
+    await pending;
+    await route.fulfill({ status: 503, json: { detail: 'Temporary heatmap failure' } });
+  });
+  await page.goto(log);
+  try {
+    await expect(page.locator('.table-disclosure-bar')).toContainText('Showing 500 of 3,030 pitches');
+    await page.getByRole('tab', { name: 'Movement' }).click();
+    await expect(page.locator('#relay-movement')).toContainText('Latest: 500 of 3,030 matching pitches');
+    await page.getByRole('tab', { name: 'Locations' }).click();
+    await expect(page.locator('#relay-strike-zone')).toContainText('Latest: 500 of 3,030 matching pitches');
+    await expect(page.locator('#relay-pitch-heatmap')).toContainText('Loading...');
+  } finally {
+    releaseError();
+  }
+  await page.getByRole('button', { name: 'Retry pitch heatmap' }).click();
+  await expect(page.locator('#relay-pitch-heatmap')).toContainText('All matching pitches with location data');
+  await expect(page.getByRole('button', { name: 'Retry pitch heatmap' })).toHaveCount(0);
+  await page.getByRole('tab', { name: 'Pitch Log' }).click();
+  await expect(page.locator('.table-disclosure-bar')).toBeVisible();
+});
+
+test('a delayed Ask Relay result respects navigation and stays available on Home', async ({ page }) => {
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  await page.route('**/query', async route => {
+    await pending;
+    await route.continue();
+  });
+  await page.goto('/');
+  const input = page.getByRole('textbox', { name: 'What do you want to see?' });
+  await input.fill('Kevin Gausman splitter profile');
+  await input.press('Enter');
+  try {
+    await expect(page.getByRole('button', { name: 'Working...' })).toBeVisible();
+    await page.getByRole('button', { name: 'Pitch Explorer', exact: true }).click();
+    await expect(page).toHaveURL(/view=explorer/);
+  } finally {
+    release();
+  }
+  await page.unrouteAll({ behavior: 'wait' });
+  await expect(page).toHaveURL(/view=explorer/);
+  await page.getByRole('button', { name: 'Home', exact: true }).click();
+  await expect(page.getByText('Your question is ready.', { exact: false })).toBeVisible();
+  await page.getByRole('button', { name: 'Open Pitcher Profile', exact: true }).click();
+  await expect(page.locator('.profile-arsenal-row.is-active')).toContainText('Splitter');
+});

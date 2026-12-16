@@ -33,6 +33,7 @@ export default function PitcherIndex({ pitchers, loading, error, pins, onToggleP
   const headingId = useId();
   const [query, setQuery] = useState("");
   const [onlyPinned, setOnlyPinned] = useState(false);
+  const [showCoverage, setShowCoverage] = useState(false);
   const [sort, setSort] = useState<{ key: SortKey; direction: 1 | -1 }>({ key: "name", direction: 1 });
   const rows = useMemo(() => pitchers.filter((pitcher) => {
     return displayName(pitcher.player_name).toLowerCase().includes(query.trim().toLowerCase()) && (!onlyPinned || pins.includes(pitcher.pitcher));
@@ -56,12 +57,15 @@ export default function PitcherIndex({ pitchers, loading, error, pins, onToggleP
           <button aria-pressed={!onlyPinned} onClick={() => setOnlyPinned(false)} type="button">All pitchers</button>
           <button aria-pressed={onlyPinned} onClick={() => setOnlyPinned(true)} type="button">Pinned ({pins.filter((id) => pitchers.some((pitcher) => pitcher.pitcher === id)).length})</button>
         </div>
-        <label className="index-search"><span className="sr-only">Find a pitcher</span><input type="search" placeholder="Find a pitcher" value={query} onChange={(event) => setQuery(event.target.value)} /></label>
+        <label className="index-search"><span className="sr-only">Find a pitcher</span><input type="search" placeholder="Find a pitcher" value={query} onChange={(event) => setQuery(event.target.value)} onKeyDown={(event) => {
+          if (event.key === "Enter" && !event.nativeEvent.isComposing && query.trim() && rows.length === 1) onOpen(rows[0], "profile");
+        }} /></label>
+        <label className="index-coverage-toggle"><input type="checkbox" checked={showCoverage} onChange={(event) => setShowCoverage(event.target.checked)} />Coverage columns</label>
       </div>
     </div>
     {error ? <p className="error-banner" role="alert">{error}</p> : null}
     <div className="table-wrap index-table-wrap">
-      <table className="research-table index-table">
+      <table className={showCoverage ? "research-table index-table" : "research-table index-table index-table--compact"}>
         <caption className="sr-only">Cached pitcher coverage. Pitch counts represent available data, not performance rankings.</caption>
         <thead><tr><th className="pin-column"><span className="sr-only">Pinned</span></th>{heading("name", "Pitcher")}{heading("pitch_count", "Pitches")}{heading("first_game_date", "First game")}{heading("last_game_date", "Latest game")}<th className="index-actions-heading">Research</th></tr></thead>
         <tbody>{rows.map((pitcher) => <tr key={pitcher.pitcher}>

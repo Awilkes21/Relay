@@ -15,3 +15,9 @@ export function pluralize(count: number, singular: string, plural = defaultPlura
 export function countLabel(count: number, singular: string, plural = defaultPlural(singular)) {
   return `${count.toLocaleString("en-US")} ${pluralize(count, singular, plural)}`;
 }
+
+export function pitchSampleLabel(shown: number, matching: number, order?: string) {
+  if (shown >= matching) return countLabel(matching, "matching pitch");
+  const label = order === "random" ? "Random sample" : order === "oldest" ? "Oldest" : "Latest";
+  return `${label}: ${shown.toLocaleString("en-US")} of ${countLabel(matching, "matching pitch")}`;
+}

@@ -13,7 +13,7 @@ Statcast provider
   -> React frontend
 ```
 
-Natural-language queries follow a separate deterministic path:
+Natural-language queries follow a separate, validated intent path:
 
 ```txt
 User text
@@ -40,7 +40,8 @@ Service modules live in `backend/app/services`.
 
 - `pitch_query_service.py`: DuckDB pitch search, filter options, heatmaps, metadata
 - `pitch_compare_service.py`: period comparison metrics and deltas
-- `nl_query_service.py`: rule-based natural-language parser and skill registry
+- `nl_query_service.py`: cached identity matching, deterministic filters, skill registry, and optional model-assisted routing
+- `local_intent.py`: loopback-only Ollama client and closed intent vocabulary
 
 ### Database Helpers
 
@@ -153,8 +154,7 @@ Likely future improvements:
 ### Natural Language
 
 - keep rule-based parser as fallback
-- add a model-backed parser that emits the same skill contract
-- use cache metadata as model context
+- evaluate conversational routing on a corpus of real, representative questions before changing the default
 - never allow model-generated raw SQL
 
 ### Product

@@ -18,9 +18,9 @@ const pitchTypeLabels: Record<string, string> = {
 
 // Pitch identity stays stable across arsenal tables, movement plots and trends.
 const pitchColors: Record<string, string> = {
-  FF: "#b53142", SI: "#a66b18", FC: "#527c37", FA: "#a44d65",
-  SL: "#2876ad", ST: "#8063b3", CU: "#bc6838", KC: "#8466b5",
-  CH: "#24837f", FS: "#687583", FO: "#687583", KN: "#9b6278",
+  FF: "var(--pitch-ff)", SI: "var(--pitch-si)", FC: "var(--pitch-fc)", FA: "var(--pitch-ff)",
+  SL: "var(--pitch-sl)", ST: "var(--pitch-st)", CU: "var(--pitch-cu)", KC: "var(--pitch-kc)",
+  CH: "var(--pitch-ch)", FS: "var(--pitch-fs)", FO: "var(--pitch-fo)", KN: "#9b6278",
   SV: "#735c93", SC: "#438681", EP: "#7f7773", PO: "#8d939c",
 };
 

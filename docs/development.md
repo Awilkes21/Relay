@@ -63,7 +63,7 @@ $env:RELAY_CORS_ORIGINS="http://localhost:5173,http://127.0.0.1:5173"
 Controls the natural-language parser provider.
 
 - `rule_based`: current default
-- `model`, `llm`, or `slm`: reserved placeholder; not configured yet
+- `ollama` (aliases: `model`, `llm`, `slm`): local model on the backend machine. See [setup and verification](natural-language.md#optional-local-model-windows).
 
 ### Frontend
 

@@ -6,6 +6,7 @@ import Icon from "./Icon";
 
 type MovementChartProps = {
   pitches: PitchResult[];
+  sampleLabel?: string;
 };
 
 type PlottedMovementPitch = PitchResult & {
@@ -93,7 +94,7 @@ function armAngleLine(
   };
 }
 
-function MovementChart({ pitches }: MovementChartProps) {
+function MovementChart({ pitches, sampleLabel }: MovementChartProps) {
   const [isCollapsed, setIsCollapsed] = useState(false);
   const [isExpanded, setIsExpanded] = useState(false);
   const [selectedPitch, setSelectedPitch] = useState<PlottedMovementPitch | null>(null);
@@ -202,7 +203,10 @@ function MovementChart({ pitches }: MovementChartProps) {
       aria-labelledby="movement-title"
     >
       <div className="chart-heading collapsible-heading">
-        <h3 id="movement-title">Movement</h3>
+        <div>
+          <h3 id="movement-title">Movement</h3>
+          {sampleLabel && <p>{sampleLabel}</p>}
+        </div>
         <div className="section-actions">
           <span>{countLabel(plottedPitches.length, "plotted pitch")} | pitcher view</span>
           <button

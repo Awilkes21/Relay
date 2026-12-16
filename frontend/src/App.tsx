@@ -1,3 +1,6 @@
+import { useComparisonOptions } from "./useComparisonOptions";
+import { useExplorerPanels } from "./useExplorerPanels";
+import { samePitchFilters, skillArgsToCompareFilters, skillArgsToPitchFilters } from "./queryFilters";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import {
   API_URL,
@@ -16,12 +19,10 @@ import {
   comparePitcher,
   downloadPitchCsv,
   getCacheMetadata,
-  getPitchDataQuality,
   getPitchHeatmap,
   getHealth,
   getPitchFilterOptions,
   getPitchers,
-  getPitchSummary,
   getProfileSummary,
   parseNaturalLanguageQuery,
   searchPitches,
@@ -42,26 +43,16 @@ import PitcherCombobox from "./components/PitcherCombobox";
 import PitcherIndex, { usePitcherPins } from "./components/PitcherIndex";
 import Methodology from "./components/Methodology";
 import { formatPitchType, formatPitchTypeWithCode } from "./pitchTypes";
-import { countLabel } from "./text";
+import { countLabel, pitchSampleLabel } from "./text";
 import "./App.css";
 import "./workspace.css";
 
+import { initialFilters, initialCompareFilters, routeUrl, readRouteState, explorerTabForTarget, type ActiveView, type ExplorerTab, type ProfileAnalysis, type RouteState } from "./routes";
+import { availableSeasons, compareFiltersWithPreset, compareFiltersWithSeasonYears, swapComparePeriods, type ComparePreset } from "./comparisonPeriods";
+import { COMPARISON_NAME_LIMIT, readSavedComparisons, writeSavedComparisons } from "./savedComparisons";
+
 type BackendStatus = "checking" | "connected" | "error";
-type ActiveView = "home" | "data" | "profile" | "explorer" | "compare";
 type ThemeMode = "light" | "dark";
-type ProfileAnalysis = "Shape" | "Outcomes" | "Tracking";
-type ComparePreset =
-  | "last30_previous30"
-  | "month_month"
-  | "latest_month_previous_month"
-  | "previous_current_ytd"
-  | "previous_current_season"
-  | "previous_current_same_span"
-  | "season_first_second";
-type DateRange = {
-  start: Date;
-  end: Date;
-};
 type QueryFocusTarget = {
   target: string;
   nonce: number;
@@ -155,31 +146,6 @@ type PitchSortKey =
   | "description"
   | "events";
 
-const DAY_MS = 24 * 60 * 60 * 1000;
-
-const initialFilters: PitchFilters = {
-  pitcher_id: "",
-  pitcher_name: "",
-  season: "",
-  single_game: "",
-  start_date: "",
-  end_date: "",
-  pitch_type: "",
-  pitch_type_group: "",
-  count: "",
-  balls: "",
-  strikes: "",
-  min_velocity: "",
-  max_velocity: "",
-  batter_hand: "",
-  description: "",
-  events: "",
-  base_state: "",
-  count_group: "",
-  location_filter: "",
-  result_order: "latest",
-  limit: "500",
-};
 
 const filterFields = [
   { name: "pitcher_name", label: "Pitcher", type: "text" },
@@ -256,163 +222,11 @@ const emptyPitchOptions: PitchFilterOptions = {
   },
 };
 
-const initialCompareFilters: CompareFilters = {
-  pitcher_id: "",
-  pitcher_name: "",
-  pitch_type: "",
-  batter_hand: "",
-  a_game: "",
-  a_start: "",
-  a_end: "",
-  b_game: "",
-  b_start: "",
-  b_end: "",
-};
-
-type RouteState = {
-  activeView: ActiveView;
-  pitchFilters: PitchFilters;
-  compareFilters: CompareFilters;
-  profilePitcherId: string;
-  profilePitcherName: string;
-  profileSeason: string;
-  profilePitchType: string;
-  profileAnalysis: ProfileAnalysis;
-  profileBucket: "game" | "month";
-  heatmapMode: HeatmapMode;
-  compareHeatmapMode: HeatmapMode;
-  hasPitchFilters: boolean;
-  hasCompareFilters: boolean;
-  hasProfilePitcher: boolean;
-};
 
 const RECENT_QUERIES_STORAGE_KEY = "relay.recentQueries";
 const SAVED_QUERIES_STORAGE_KEY = "relay.savedQueries";
 const MAX_STORED_QUERIES = 8;
 
-const pitchUrlFields = Object.keys(initialFilters) as Array<keyof PitchFilters>;
-const compareUrlFields = Object.keys(initialCompareFilters) as Array<keyof CompareFilters>;
-
-function validActiveView(value: string | null): ActiveView {
-  return value === "data" || value === "profile" || value === "explorer" || value === "compare" || value === "home" ? value : "home";
-}
-
-function validHeatmapMode(value: string | null): HeatmapMode {
-  return value === "whiffs" || value === "hard_contact" || value === "in_zone" ? value : "all";
-}
-
-function pitchFiltersFromParams(params: URLSearchParams) {
-  const nextFilters: PitchFilters = { ...initialFilters };
-  let hasFilters = false;
-
-  pitchUrlFields.forEach((field) => {
-    const value = params.get(field);
-    if (value !== null) {
-      nextFilters[field] = value;
-      hasFilters = true;
-    }
-  });
-
-  if (nextFilters.count && (!nextFilters.balls || !nextFilters.strikes)) {
-    const [balls, strikes] = nextFilters.count.split("-");
-    nextFilters.balls = balls ?? "";
-    nextFilters.strikes = strikes ?? "";
-  }
-
-  return { filters: nextFilters, hasFilters };
-}
-
-function compareFiltersFromParams(params: URLSearchParams) {
-  const nextFilters: CompareFilters = { ...initialCompareFilters };
-  let hasFilters = false;
-
-  compareUrlFields.forEach((field) => {
-    const value = params.get(field);
-    if (value !== null) {
-      nextFilters[field] = value;
-      hasFilters = true;
-    }
-  });
-
-  return { filters: nextFilters, hasFilters };
-}
-
-function readRouteState(): RouteState {
-  const params = new URLSearchParams(window.location.search);
-  const activeView = validActiveView(params.get("view"));
-  const pitchRoute = pitchFiltersFromParams(params);
-  const compareRoute = compareFiltersFromParams(params);
-
-  return {
-    activeView,
-    pitchFilters: pitchRoute.filters,
-    compareFilters: compareRoute.filters,
-    profilePitcherId: params.get("pitcher_id") ?? "",
-    profilePitcherName: params.get("pitcher_name") ?? "",
-    profileSeason: params.get("season") ?? "",
-    profilePitchType: params.get("pitch_type") ?? "",
-    profileAnalysis: params.get("analysis") === "Outcomes" ? "Outcomes" : params.get("analysis") === "Tracking" ? "Tracking" : "Shape",
-    profileBucket: params.get("bucket") === "month" ? "month" : "game",
-    heatmapMode: validHeatmapMode(params.get("mode")),
-    compareHeatmapMode: validHeatmapMode(params.get("mode")),
-    hasPitchFilters: pitchRoute.hasFilters,
-    hasCompareFilters: compareRoute.hasFilters,
-    hasProfilePitcher: Boolean(params.get("pitcher_id") || params.get("pitcher_name")),
-  };
-}
-
-function appendFilterParams<T extends Record<string, string | string[] | undefined>>(
-  params: URLSearchParams,
-  filters: T,
-  initialValues: T,
-) {
-  Object.entries(filters).forEach(([key, value]) => {
-    const serializedValue = Array.isArray(value) ? value.filter(Boolean).join(",") : value?.trim();
-    const initialValue = initialValues[key]?.toString() ?? "";
-    if (serializedValue && serializedValue !== initialValue) {
-      params.set(key, serializedValue);
-    }
-  });
-}
-
-function routeUrl(
-  activeView: ActiveView,
-  pitchFilters: PitchFilters,
-  compareFilters: CompareFilters,
-  profilePitcherId: string,
-  profilePitcherName: string,
-  profileSeason: string,
-  profilePitchType: string,
-  heatmapMode: HeatmapMode,
-  compareHeatmapMode: HeatmapMode,
-  profileAnalysis: ProfileAnalysis,
-  profileBucket: "game" | "month",
-) {
-  const params = new URLSearchParams();
-  if (activeView !== "home") params.set("view", activeView);
-
-  if (activeView === "explorer") {
-    appendFilterParams(params, pitchFilters, initialFilters);
-    if (heatmapMode !== "all") params.set("mode", heatmapMode);
-  }
-
-  if (activeView === "compare") {
-    appendFilterParams(params, compareFilters, initialCompareFilters);
-    if (compareHeatmapMode !== "all") params.set("mode", compareHeatmapMode);
-  }
-
-  if (activeView === "profile") {
-    if (profilePitcherId.trim()) params.set("pitcher_id", profilePitcherId.trim());
-    if (profilePitcherName.trim()) params.set("pitcher_name", profilePitcherName.trim());
-    if (profileSeason.trim()) params.set("season", profileSeason.trim());
-    if (profilePitchType.trim()) params.set("pitch_type", profilePitchType.trim());
-    if (profileAnalysis !== "Shape") params.set("analysis", profileAnalysis);
-    if (profileBucket !== "game") params.set("bucket", profileBucket);
-  }
-
-  const query = params.toString();
-  return `${window.location.pathname}${query ? `?${query}` : ""}${window.location.hash}`;
-}
 
 function readStoredQueries(key: string): StoredQuery[] {
   try {
@@ -808,36 +622,6 @@ function dateFromIso(value: string) {
   return new Date(`${value}T00:00:00`);
 }
 
-function isoDate(date: Date) {
-  return date.toISOString().slice(0, 10);
-}
-
-function addDays(date: Date, days: number) {
-  const next = new Date(date);
-  next.setDate(next.getDate() + days);
-  return next;
-}
-
-function inclusiveDayCount(start: Date, end: Date) {
-  return Math.floor((end.getTime() - start.getTime()) / DAY_MS) + 1;
-}
-
-function monthKey(date: Date) {
-  return `${date.getFullYear()}-${date.getMonth()}`;
-}
-
-function endOfMonth(date: Date) {
-  return new Date(date.getFullYear(), date.getMonth() + 1, 0);
-}
-
-function startOfNextMonth(date: Date) {
-  return new Date(date.getFullYear(), date.getMonth() + 1, 1);
-}
-
-function compareDateAsc(a: Date, b: Date) {
-  return a.getTime() - b.getTime();
-}
-
 function collectPitchTypes(comparison: PitcherCompareResponse) {
   return Array.from(
     new Set([
@@ -883,18 +667,18 @@ function App() {
     window.localStorage.getItem("relay.theme") === "dark" ? "dark" : "light",
   );
   const [filters, setFilters] = useState<PitchFilters>(initialRoute.pitchFilters);
+  const [explorerTab, setExplorerTab] = useState<ExplorerTab>(initialRoute.explorerTab);
+  const [appliedPitchFilters, setAppliedPitchFilters] = useState<PitchFilters | null>(
+    initialRoute.hasPitchFilters ? initialRoute.pitchFilters : null,
+  );
   const [results, setResults] = useState<PitchResult[]>([]);
   const [resultCount, setResultCount] = useState(0);
   const [totalResultCount, setTotalResultCount] = useState(0);
-  const [pitchSummary, setPitchSummary] = useState<PitchSummaryResponse | null>(null);
-  const [heatmap, setHeatmap] = useState<PitchHeatmapResponse | null>(null);
+  const explorerPanels = useExplorerPanels();
+  const { arsenal: arsenalPanel, heatmap: heatmapPanel, quality: qualityPanel } = explorerPanels;
   const [heatmapMode, setHeatmapMode] = useState<HeatmapMode>(initialRoute.heatmapMode);
-  const [resultDataQualityMetrics, setResultDataQualityMetrics] = useState<DataQualityMetric[]>([]);
-  const [dataQualityPitchCount, setDataQualityPitchCount] = useState(0);
   const [noResultsDiagnostics, setNoResultsDiagnostics] = useState<NoResultsDiagnostic[]>([]);
   const [noResultsSuggestions, setNoResultsSuggestions] = useState<NoResultsSuggestion[]>([]);
-  const [lastPitchSearchFilters, setLastPitchSearchFilters] = useState<PitchFilters | null>(null);
-  const [isHeatmapLoading, setIsHeatmapLoading] = useState(false);
   const [isSearching, setIsSearching] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
   const [pitchSort, setPitchSort] = useState<{
@@ -920,7 +704,7 @@ function App() {
   const [isProfileLoading, setIsProfileLoading] = useState(false);
   const [profileError, setProfileError] = useState<string | null>(null);
   const [pitchOptions, setPitchOptions] = useState<PitchFilterOptions>(emptyPitchOptions);
-  const [compareOptions, setCompareOptions] = useState<PitchFilterOptions>(emptyPitchOptions);
+  const [presetSeason, setPresetSeason] = useState("");
   const [pitchOptionsError, setPitchOptionsError] = useState<string | null>(null);
   const [compareFilters, setCompareFilters] = useState<CompareFilters>(
     initialRoute.compareFilters,
@@ -940,6 +724,7 @@ function App() {
   const [drilldownB, setDrilldownB] = useState<PitchResult[]>([]);
   const [isDrilldownLoading, setIsDrilldownLoading] = useState(false);
   const [savedComparisons, setSavedComparisons] = useState<SavedComparison[]>([]);
+  const [comparisonSaveNotice, setComparisonSaveNotice] = useState("");
   const [recentQueries, setRecentQueries] = useState<StoredQuery[]>([]);
   const [savedQueries, setSavedQueries] = useState<StoredQuery[]>([]);
   const [comparisonName, setComparisonName] = useState("");
@@ -954,14 +739,23 @@ function App() {
   const [homeAnswers, setHomeAnswers] = useState<HomeAnswer[]>([]);
   const [collapsedHomeAnswers, setCollapsedHomeAnswers] = useState<Record<string, boolean>>({});
   const [homeHeatmapLoading, setHomeHeatmapLoading] = useState<Record<string, boolean>>({});
+  const homeMapRequests = useRef(new Map<string, AbortController>());
   const [didAutoRunRoute, setDidAutoRunRoute] = useState(false);
   const [shareNotice, setShareNotice] = useState("");
   const profileLoadRequestId = useRef(0);
-  const pitchSearchRequestId = useRef(0);
+  const pitchSearchRequest = useRef<AbortController | null>(null);
   const compareSearchRequestId = useRef(0);
+  const compareMapRequest = useRef<AbortController | null>(null);
+  const drilldownRequest = useRef<AbortController | null>(null);
   const previousView = useRef(activeView);
+  const navigationVersion = useRef(0);
   const restoringHistory = useRef(false);
   const [pendingRoute, setPendingRoute] = useState<RouteState | null>(null);
+
+  function navigateToView(view: ActiveView) {
+    ++navigationVersion.current;
+    setActiveView(view);
+  }
 
   function toggleTheme() {
     const nextTheme = theme === "dark" ? "light" : "dark";
@@ -1030,13 +824,7 @@ function App() {
   }, [theme]);
 
   useEffect(() => {
-    try {
-      const stored = window.localStorage.getItem("relay.savedComparisons");
-      const parsed: unknown = stored ? JSON.parse(stored) : [];
-      setSavedComparisons(Array.isArray(parsed) ? parsed.filter((item) => item && typeof item.id === "string" && typeof item.name === "string" && item.filters && typeof item.filters === "object") : []);
-    } catch {
-      setSavedComparisons([]);
-    }
+    setSavedComparisons(readSavedComparisons());
     setRecentQueries(readStoredQueries(RECENT_QUERIES_STORAGE_KEY));
     setSavedQueries(readStoredQueries(SAVED_QUERIES_STORAGE_KEY));
   }, []);
@@ -1044,7 +832,7 @@ function App() {
   useEffect(() => {
     const nextUrl = routeUrl(
       activeView,
-      filters,
+      appliedPitchFilters ?? initialFilters,
       compareFilters,
       profilePitcherId,
       profilePitcherName,
@@ -1054,6 +842,7 @@ function App() {
       compareHeatmapMode,
       profileAnalysis,
       profileBucket,
+      explorerTab,
     );
     const currentUrl = `${window.location.pathname}${window.location.search}${window.location.hash}`;
     if (nextUrl !== currentUrl) {
@@ -1065,42 +854,28 @@ function App() {
     }
     previousView.current = activeView;
     restoringHistory.current = false;
-  }, [activeView, filters, compareFilters, profilePitcherId, profilePitcherName, profileSeason, profilePitchType, heatmapMode, compareHeatmapMode, profileAnalysis, profileBucket]);
+  }, [activeView, appliedPitchFilters, compareFilters, profilePitcherId, profilePitcherName, profileSeason, profilePitchType, heatmapMode, compareHeatmapMode, profileAnalysis, profileBucket, explorerTab]);
 
   useEffect(() => {
     function applyRouteFromHistory() {
       const route = readRouteState();
       restoringHistory.current = true;
       setPendingRoute(route);
-      setActiveView(route.activeView);
-      setHeatmapMode(route.heatmapMode);
-      setCompareHeatmapMode(route.compareHeatmapMode);
+      navigateToView(route.activeView);
 
       if (route.activeView === "explorer") {
+        setExplorerTab(route.explorerTab);
+        setHeatmapMode(route.heatmapMode);
+        resetExplorerResults();
         setFilters(route.pitchFilters);
-        setResults([]);
-        setResultCount(0);
-        setTotalResultCount(0);
-        setPitchSummary(null);
-        setHeatmap(null);
-        setResultDataQualityMetrics([]);
-        setDataQualityPitchCount(0);
-        setNoResultsDiagnostics([]);
-        setNoResultsSuggestions([]);
-        setLastPitchSearchFilters(null);
-        setSearchError(null);
+        setAppliedPitchFilters(route.hasPitchFilters ? route.pitchFilters : null);
       }
 
       if (route.activeView === "compare") {
+        setCompareHeatmapMode(route.compareHeatmapMode);
+        invalidateComparison();
         setCompareFilters(route.compareFilters);
-        setComparison(null);
-        setComparePitchTypes([]);
-        setCompareHeatmapA(null);
-        setCompareHeatmapB(null);
-        setCompareError(null);
-        setDrilldownPitchType(null);
-        setDrilldownA([]);
-        setDrilldownB([]);
+        setPresetSeason(route.compareFilters.b_end.slice(0, 4));
       }
 
       if (route.activeView === "profile") {
@@ -1135,7 +910,8 @@ function App() {
     } else if (pendingRoute.activeView === "explorer" && pendingRoute.hasPitchFilters) {
       void runPitchSearch(pendingRoute.pitchFilters, pendingRoute.heatmapMode);
     } else if (pendingRoute.activeView === "compare" && pendingRoute.hasCompareFilters) {
-      void runCompareSearch(pendingRoute.compareFilters);
+      const { compareFilters: scope, compareHeatmapMode: mode } = pendingRoute;
+      if (scope.a_start && scope.a_end && scope.b_start && scope.b_end) void runCompareSearch(scope, mode);
     }
   }, [pendingRoute, pitchers]);
 
@@ -1271,25 +1047,13 @@ function App() {
     filters.location_filter,
   ]);
 
-  useEffect(() => {
-    const pitcher = resolvableComparePitcher();
-    if (!pitcher) {
-      setCompareOptions(emptyPitchOptions);
-      return;
-    }
-
-    const controller = new AbortController();
-    const timeoutId = window.setTimeout(() => {
-      getPitchFilterOptions({
-        pitcher_id: String(pitcher.pitcher),
-        pitcher_name: "",
-      }, controller.signal)
-        .then((options) => { if (!controller.signal.aborted) setCompareOptions(options); })
-        .catch(() => { if (!controller.signal.aborted) setCompareOptions(emptyPitchOptions); });
-    }, 250);
-
-    return () => { controller.abort(); window.clearTimeout(timeoutId); };
-  }, [compareFilters.pitcher_id, compareFilters.pitcher_name, pitchers]);
+  const secondPitcher = pitchers.find(p => String(p.pitcher) === compareFilters.b_pitcher_id);
+  const compareOptions = useComparisonOptions(resolvableComparePitcher()?.pitcher, emptyPitchOptions);
+  const otherOptions = useComparisonOptions(secondPitcher?.pitcher, emptyPitchOptions);
+  const presetYears = useMemo(() => availableSeasons(compareOptions.game_dates)
+    .filter(year => !secondPitcher || otherOptions.seasons.map(String).includes(year)),
+    [compareOptions, secondPitcher, otherOptions]);
+  const selectedPresetYear = presetYears.includes(presetSeason) ? presetSeason : presetYears[0];
 
   function matchesPitcherInput(
     pitcher: CachedPitcher,
@@ -1357,6 +1121,7 @@ function App() {
 
   function profileSeasonOptions(pitcher = resolvableProfilePitcher()) {
     if (!pitcher) return [];
+    if (pitcher.seasons?.length) return pitcher.seasons.map(String);
     const firstYear = dateFromIso(pitcher.first_game_date).getFullYear();
     const lastYear = dateFromIso(pitcher.last_game_date).getFullYear();
     if (Number.isNaN(firstYear) || Number.isNaN(lastYear)) return [];
@@ -1624,212 +1389,6 @@ function App() {
     return suggestions.slice(0, 5);
   }
 
-  function compareCachedDates() {
-    return Array.from(
-      new Set(compareOptions.game_dates.map((game) => game.game_date).filter(Boolean)),
-    )
-      .map(dateFromIso)
-      .sort(compareDateAsc);
-  }
-
-  function compareSeasonRanges() {
-    const bySeason = new Map<number, Date[]>();
-    compareCachedDates().forEach((date) => {
-      const season = date.getFullYear();
-      bySeason.set(season, [...(bySeason.get(season) ?? []), date]);
-    });
-
-    return Array.from(bySeason.entries())
-      .map(([season, dates]) => {
-        const sortedDates = dates.sort(compareDateAsc);
-        return {
-          season,
-          start: sortedDates[0],
-          end: sortedDates.at(-1)!,
-          gameCount: sortedDates.length,
-        };
-      })
-      .sort((a, b) => a.season - b.season);
-  }
-
-  function latestTwoSeasonRanges() {
-    const ranges = compareSeasonRanges();
-    if (ranges.length < 2) return null;
-    return {
-      previous: ranges.at(-2)!,
-      current: ranges.at(-1)!,
-    };
-  }
-
-  function compareMonthRanges() {
-    const byMonth = new Map<string, Date[]>();
-    compareCachedDates().forEach((date) => {
-      byMonth.set(monthKey(date), [...(byMonth.get(monthKey(date)) ?? []), date]);
-    });
-
-    return Array.from(byMonth.entries())
-      .map(([key, dates]) => {
-        const sortedDates = dates.sort(compareDateAsc);
-        return {
-          key,
-          start: sortedDates[0],
-          end: sortedDates.at(-1)!,
-          gameCount: sortedDates.length,
-        };
-      })
-      .sort((a, b) => a.start.getTime() - b.start.getTime());
-  }
-
-  function dateRangesFromGameDates(gameDates: Array<{ game_date: string }>) {
-    const dates = Array.from(new Set(gameDates.map((game) => game.game_date).filter(Boolean)))
-      .map(dateFromIso)
-      .sort(compareDateAsc);
-
-    const bySeason = new Map<number, Date[]>();
-    const byMonth = new Map<string, Date[]>();
-    dates.forEach((date) => {
-      bySeason.set(date.getFullYear(), [...(bySeason.get(date.getFullYear()) ?? []), date]);
-      byMonth.set(monthKey(date), [...(byMonth.get(monthKey(date)) ?? []), date]);
-    });
-
-    const seasons = Array.from(bySeason.entries())
-      .map(([season, seasonDates]) => {
-        const sortedDates = seasonDates.sort(compareDateAsc);
-        return {
-          season,
-          start: sortedDates[0],
-          end: sortedDates.at(-1)!,
-          gameCount: sortedDates.length,
-        };
-      })
-      .sort((a, b) => a.season - b.season);
-
-    const months = Array.from(byMonth.entries())
-      .map(([key, monthDates]) => {
-        const sortedDates = monthDates.sort(compareDateAsc);
-        return {
-          key,
-          start: sortedDates[0],
-          end: sortedDates.at(-1)!,
-          gameCount: sortedDates.length,
-        };
-      })
-      .sort((a, b) => a.start.getTime() - b.start.getTime());
-
-    return { dates, seasons, months };
-  }
-
-  function compareFiltersWithPreset(
-    baseFilters: CompareFilters,
-    preset: ComparePreset,
-    gameDates: Array<{ game_date: string }>,
-  ) {
-    const { dates, seasons, months } = dateRangesFromGameDates(gameDates);
-    if (dates.length < 2) return null;
-
-    const first = dates[0];
-    const last = dates.at(-1)!;
-    const days = inclusiveDayCount(first, last);
-    let periodA: DateRange;
-    let periodB: DateRange;
-
-    if (preset === "season_first_second") {
-      const periodADays = Math.floor(days / 2);
-      const aEnd = addDays(first, periodADays - 1);
-      periodA = { start: first, end: aEnd };
-      periodB = { start: addDays(aEnd, 1), end: last };
-    } else if (preset === "last30_previous30") {
-      if (days < 60) return null;
-      const bStart = addDays(last, -29);
-      const aEnd = addDays(bStart, -1);
-      periodA = { start: addDays(aEnd, -29), end: aEnd };
-      periodB = { start: bStart, end: last };
-    } else if (preset === "month_month") {
-      if (months.length < 2) return null;
-      periodA = months[0];
-      periodB = months[1];
-    } else if (preset === "latest_month_previous_month") {
-      if (months.length < 2) return null;
-      periodA = months.at(-2)!;
-      periodB = months.at(-1)!;
-    } else {
-      if (seasons.length < 2) return null;
-      const previous = seasons.at(-2)!;
-      const current = seasons.at(-1)!;
-      if (preset === "previous_current_same_span" || preset === "previous_current_ytd") {
-        const currentDays = inclusiveDayCount(current.start, current.end);
-        const previousEnd = addDays(previous.start, currentDays - 1);
-        periodA = {
-          start: previous.start,
-          end: previousEnd > previous.end ? previous.end : previousEnd,
-        };
-        periodB = current;
-      } else {
-        periodA = previous;
-        periodB = current;
-      }
-    }
-
-    return {
-      ...baseFilters,
-      a_game: "",
-      b_game: "",
-      a_start: isoDate(periodA.start),
-      a_end: isoDate(periodA.end),
-      b_start: isoDate(periodB.start),
-      b_end: isoDate(periodB.end),
-    };
-  }
-
-  function compareFiltersWithSeasonYears(
-    baseFilters: CompareFilters,
-    periodASeason: number,
-    periodBSeason: number,
-    gameDates: Array<{ game_date: string }>,
-  ) {
-    const { seasons } = dateRangesFromGameDates(gameDates);
-    const periodA = seasons.find((season) => season.season === periodASeason);
-    const periodB = seasons.find((season) => season.season === periodBSeason);
-    if (!periodA || !periodB) return null;
-
-    return {
-      ...baseFilters,
-      a_game: "",
-      b_game: "",
-      a_start: isoDate(periodA.start),
-      a_end: isoDate(periodA.end),
-      b_start: isoDate(periodB.start),
-      b_end: isoDate(periodB.end),
-    };
-  }
-
-  function comparePresetError(preset: ComparePreset) {
-    if (preset === "season_first_second") {
-      return "This pitcher needs at least two cached dates for a first-half vs second-half comparison.";
-    }
-    if (preset === "month_month" || preset === "latest_month_previous_month") {
-      return "This pitcher needs cached data in at least two calendar months for this preset.";
-    }
-    if (
-      preset === "previous_current_season" ||
-      preset === "previous_current_same_span" ||
-      preset === "previous_current_ytd"
-    ) {
-      return "This pitcher needs cached data in at least two seasons for this preset.";
-    }
-    return "This pitcher needs at least 60 cached dates for this 30-day preset.";
-  }
-
-  function applyComparePresetRange(periodA: DateRange, periodB: DateRange) {
-    setCompareFilters((current) => ({
-      ...current,
-      a_start: isoDate(periodA.start),
-      a_end: isoDate(periodA.end),
-      b_start: isoDate(periodB.start),
-      b_end: isoDate(periodB.end),
-    }));
-  }
-
   function bestPitcherNameMatch(pitcherName: string) {
     const query = pitcherName.trim().toLowerCase();
     if (!query) return null;
@@ -1917,74 +1476,24 @@ function App() {
       : countLabel(pitcherCount, "pitcher");
   }
 
-  function hasComparePresetRange(preset: ComparePreset, pitcher = compareDateRangePitcher()) {
-    if (!pitcher) return false;
-    const first = dateFromIso(pitcher.first_game_date);
-    const last = dateFromIso(pitcher.last_game_date);
-    const days = inclusiveDayCount(
-      first,
-      last,
-    );
-    if (preset === "season_first_second") return days >= 2;
-    if (preset === "month_month") return monthKey(first) !== monthKey(last);
-    if (preset === "latest_month_previous_month") return compareMonthRanges().length >= 2;
-    if (preset === "previous_current_season") return latestTwoSeasonRanges() !== null;
-    if (preset === "previous_current_same_span" || preset === "previous_current_ytd") {
-      const ranges = latestTwoSeasonRanges();
-      if (!ranges) return false;
-      return ranges.previous.gameCount > 0 && ranges.current.gameCount > 0;
+  function presetFilters(preset: ComparePreset) {
+    if (!selectedPresetYear) return null;
+    if (secondPitcher) {
+      return compareFiltersWithSeasonYears(compareFilters, Number(selectedPresetYear), Number(selectedPresetYear),
+        compareOptions.game_dates, otherOptions.game_dates);
     }
-    return days >= 60;
+    return compareFiltersWithPreset(compareFilters, preset, compareOptions.game_dates, selectedPresetYear);
+  }
+
+  function hasComparePresetRange(preset: ComparePreset) {
+    return Boolean(presetFilters(preset));
   }
 
   function setComparePreset(preset: ComparePreset) {
-    const pitcher = compareDateRangePitcher();
-    if (!pitcher) {
-      setCompareError("Enter a cached pitcher before using a preset.");
-      return;
-    }
-    if (!hasComparePresetRange(preset, pitcher)) {
-      setCompareError(comparePresetError(preset));
-      return;
-    }
-
-    setCompareError(null);
-    const first = dateFromIso(pitcher.first_game_date);
-    const last = dateFromIso(pitcher.last_game_date);
-    const days = inclusiveDayCount(first, last);
-
-    if (preset === "season_first_second") {
-      const periodADays = Math.floor(days / 2);
-      const aEnd = addDays(first, periodADays - 1);
-      const bStart = addDays(aEnd, 1);
-      applyComparePresetRange({ start: first, end: aEnd }, { start: bStart, end: last });
-    } else if (preset === "last30_previous30") {
-      const bStart = addDays(last, -29);
-      const aEnd = addDays(bStart, -1);
-      const aStart = addDays(aEnd, -29);
-      applyComparePresetRange({ start: aStart, end: aEnd }, { start: bStart, end: last });
-    } else if (preset === "month_month") {
-      const aEnd = endOfMonth(first);
-      const bStart = startOfNextMonth(first);
-      const bEnd = endOfMonth(bStart) > last ? last : endOfMonth(bStart);
-      applyComparePresetRange({ start: first, end: aEnd }, { start: bStart, end: bEnd });
-    } else if (preset === "latest_month_previous_month") {
-      const months = compareMonthRanges();
-      const previous = months.at(-2)!;
-      const current = months.at(-1)!;
-      applyComparePresetRange(previous, current);
-    } else if (preset === "previous_current_season") {
-      const ranges = latestTwoSeasonRanges()!;
-      applyComparePresetRange(ranges.previous, ranges.current);
-    } else {
-      const ranges = latestTwoSeasonRanges()!;
-      const currentDays = inclusiveDayCount(ranges.current.start, ranges.current.end);
-      const previousEnd = addDays(ranges.previous.start, currentDays - 1);
-      applyComparePresetRange(
-        { start: ranges.previous.start, end: previousEnd > ranges.previous.end ? ranges.previous.end : previousEnd },
-        ranges.current,
-      );
-    }
+    const next = presetFilters(preset);
+    if (!next) return;
+    invalidateComparison();
+    setCompareFilters(next);
   }
 
   function skillNameLabel(skill: RelaySkillCall["skill"]) {
@@ -2038,6 +1547,7 @@ function App() {
 
   function skillArgLabel(name: string) {
     const labels: Record<string, string> = {
+      b_pitcher_id: "Compare against",
       pitcher_name: "Pitcher",
       pitch_type: "Pitch Type",
       pitch_type_group: "Pitch Family",
@@ -2065,6 +1575,10 @@ function App() {
   function skillArgDisplayValue(name: string, value: string | number | boolean | null | undefined) {
     if (value === null || value === undefined || value === "") return "-";
     const stringValue = String(value);
+    if (name === "b_pitcher_id") {
+      const match = pitchers.find(p => String(p.pitcher) === stringValue);
+      return match ? formatPersonName(match.player_name) : stringValue;
+    }
     if (name === "pitch_type") return formatPitchTypeWithCode(stringValue);
     if (name === "pitch_type_group") {
       const labels: Record<string, string> = {
@@ -2110,61 +1624,25 @@ function App() {
     return stringValue;
   }
 
-  function skillArgsToPitchFilters(args: RelaySkillCall["args"]): PitchFilters {
-    const nextFilters: PitchFilters = {};
-    [
-      "pitcher_name",
-      "pitch_type",
-      "pitch_type_group",
-      "season",
-      "min_velocity",
-      "max_velocity",
-      "batter_hand",
-      "description",
-      "events",
-      "base_state",
-      "count_group",
-      "location_filter",
-    ].forEach((key) => {
-      const value = args[key];
-      if (value !== null && value !== undefined && value !== "") {
-        nextFilters[key as keyof PitchFilters] = String(value);
-      }
-    });
-
-    if (args.balls !== null && args.balls !== undefined) nextFilters.balls = String(args.balls);
-    if (args.strikes !== null && args.strikes !== undefined) nextFilters.strikes = String(args.strikes);
-    if (nextFilters.balls && nextFilters.strikes) {
-      nextFilters.count = `${nextFilters.balls}-${nextFilters.strikes}`;
-    }
-
-    return nextFilters;
-  }
-
-  function skillArgsToCompareFilters(args: RelaySkillCall["args"]): Partial<CompareFilters> {
-    const nextFilters: Partial<CompareFilters> = {};
-    ["pitcher_name", "pitch_type", "batter_hand"].forEach((key) => {
-      const value = args[key];
-      if (value !== null && value !== undefined && value !== "") {
-        nextFilters[key as keyof CompareFilters] = String(value);
-      }
-    });
-    return nextFilters;
-  }
-
   async function handleAskRelay(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const query = askQuery.trim();
-    if (!query) return;
+    if (!query || isParsingQuery) return;
+    const navigationAtSubmit = navigationVersion.current;
 
     setIsParsingQuery(true);
     setAskError(null);
     setAskNotice(null);
     try {
       const parsedSkillCall = await parseNaturalLanguageQuery(query);
+      if (needsQueryClarification(parsedSkillCall)) return;
       setSkillCall(parsedSkillCall);
       rememberRecentQuery(query, parsedSkillCall);
-      await applyParsedSkillCall(query, parsedSkillCall);
+      if (navigationAtSubmit === navigationVersion.current) {
+        await applyParsedSkillCall(query, parsedSkillCall);
+      } else {
+        setAskNotice("Your question is ready. Open its result when you're ready.");
+      }
     } catch (error) {
       setSkillCall(null);
       setAskError(error instanceof Error ? error.message : "Query parsing failed");
@@ -2217,6 +1695,13 @@ function App() {
     });
   }
 
+  function needsQueryClarification(call: RelaySkillCall) {
+    if (call.args.pitcher_name) return false;
+    setSkillCall(null);
+    setAskNotice(call.warnings.join(" ") || "Include one cached pitcher's full name.");
+    return true;
+  }
+
   function rememberRecentQuery(query: string, call: RelaySkillCall) {
     storeQueries(
       RECENT_QUERIES_STORAGE_KEY,
@@ -2245,41 +1730,39 @@ function App() {
 
   async function openStoredQuery(query: StoredQuery) {
     const queryText = query.query.trim();
-    if (!queryText) return;
+    if (!queryText || isParsingQuery) return;
+    const navigationAtSubmit = navigationVersion.current;
 
     setAskQuery(queryText);
     setAskError(null);
     setAskNotice(null);
 
-    let nextSkillCall: RelaySkillCall | null = null;
-    if (query.args) {
-      nextSkillCall = {
+    setIsParsingQuery(true);
+    try {
+      const nextSkillCall = query.args ? {
         skill: query.skill,
         args: query.args,
         warnings: query.warnings ?? [],
         parser: query.parser ?? "stored",
-      };
-    } else {
-      setIsParsingQuery(true);
-      try {
-        nextSkillCall = await parseNaturalLanguageQuery(queryText);
-        rememberRecentQuery(queryText, nextSkillCall);
-      } catch (error) {
-        setSkillCall(null);
-        setActiveView("home");
-        setAskError(error instanceof Error ? error.message : "Query parsing failed");
-      } finally {
-        setIsParsingQuery(false);
+      } : await parseNaturalLanguageQuery(queryText);
+      if (needsQueryClarification(nextSkillCall)) return;
+      if (!query.args) rememberRecentQuery(queryText, nextSkillCall);
+      setSkillCall(nextSkillCall);
+      if (navigationAtSubmit === navigationVersion.current) {
+        await applyParsedSkillCall(queryText, nextSkillCall, { openFullPage: true });
+      } else {
+        setAskNotice("Your question is ready. Open its result when you're ready.");
       }
+    } catch (error) {
+      setSkillCall(null);
+      setAskError(error instanceof Error ? error.message : "Query parsing failed");
+    } finally {
+      setIsParsingQuery(false);
     }
-
-    if (!nextSkillCall) return;
-
-    setSkillCall(nextSkillCall);
-    await applyParsedSkillCall(queryText, nextSkillCall, { openFullPage: true });
   }
 
   function triggerExplorerFocus(target: string) {
+    setExplorerTab(explorerTabForTarget(target));
     if (target) {
       setExplorerFocus({ target, nonce: Date.now() });
     }
@@ -2293,16 +1776,18 @@ function App() {
 
   function appendHomeAnswer(answer: Omit<HomeAnswer, "id" | "createdAt">) {
     setHomeAnswers((current) => [
-      ...current,
       {
         ...answer,
         id: crypto.randomUUID(),
         createdAt: Date.now(),
       },
+      ...current,
     ]);
   }
 
   function removeHomeAnswer(answerId: string) {
+    homeMapRequests.current.get(answerId)?.abort();
+    homeMapRequests.current.delete(answerId);
     setHomeAnswers((current) => current.filter((answer) => answer.id !== answerId));
     setCollapsedHomeAnswers((current) => {
       const next = { ...current };
@@ -2327,9 +1812,14 @@ function App() {
   async function updateHomeExplorerHeatmap(answer: HomeAnswer, mode: HeatmapMode) {
     if (!answer.explorer) return;
 
+    homeMapRequests.current.get(answer.id)?.abort();
+    const controller = new AbortController();
+    homeMapRequests.current.set(answer.id, controller);
+    const { signal } = controller;
     setHomeHeatmapLoading((current) => ({ ...current, [answer.id]: true }));
     try {
-      const heatmapResponse = await getPitchHeatmap(answer.explorer.filters, mode);
+      const heatmapResponse = await getPitchHeatmap(pitcherIdQueryFilters(answer.explorer.filters), mode, signal);
+      if (signal.aborted) return;
       updateHomeAnswer(answer.id, (currentAnswer) =>
         currentAnswer.explorer
           ? {
@@ -2343,9 +1833,12 @@ function App() {
           : currentAnswer,
       );
     } catch (error) {
-      setAskNotice(error instanceof Error ? error.message : "Heatmap failed");
+      if (!signal.aborted) setAskNotice(error instanceof Error ? error.message : "Heatmap failed");
     } finally {
-      setHomeHeatmapLoading((current) => ({ ...current, [answer.id]: false }));
+      if (!signal.aborted) {
+        homeMapRequests.current.delete(answer.id);
+        setHomeHeatmapLoading((current) => ({ ...current, [answer.id]: false }));
+      }
     }
   }
 
@@ -2353,12 +1846,17 @@ function App() {
     const snapshot = answer.compare;
     if (!snapshot) return;
 
+    homeMapRequests.current.get(answer.id)?.abort();
+    const controller = new AbortController();
+    homeMapRequests.current.set(answer.id, controller);
+    const { signal } = controller;
     setHomeHeatmapLoading((current) => ({ ...current, [answer.id]: true }));
     try {
       const [periodA, periodB] = await Promise.all([
-        getPitchHeatmap(comparePeriodPitchFilters(snapshot.filters, "a"), mode),
-        getPitchHeatmap(comparePeriodPitchFilters(snapshot.filters, "b"), mode),
+        getPitchHeatmap(comparePeriodPitchFilters(snapshot.filters, "a"), mode, signal),
+        getPitchHeatmap(comparePeriodPitchFilters(snapshot.filters, "b"), mode, signal),
       ]);
+      if (signal.aborted) return;
       updateHomeAnswer(answer.id, (currentAnswer) =>
         currentAnswer.compare
           ? {
@@ -2373,109 +1871,104 @@ function App() {
           : currentAnswer,
       );
     } catch (error) {
-      setAskNotice(error instanceof Error ? error.message : "Compare heatmaps failed");
+      if (!signal.aborted) setAskNotice(error instanceof Error ? error.message : "Compare heatmaps failed");
     } finally {
-      setHomeHeatmapLoading((current) => ({ ...current, [answer.id]: false }));
+      if (!signal.aborted) {
+        homeMapRequests.current.delete(answer.id);
+        setHomeHeatmapLoading((current) => ({ ...current, [answer.id]: false }));
+      }
     }
   }
 
-  async function runPitchSearch(searchFilters: PitchFilters, mode: HeatmapMode): Promise<ExplorerAnswerSnapshot | null> {
-    const requestId = ++pitchSearchRequestId.current;
-    const completedFilters = completePitcherName(searchFilters);
-    const pitcher = selectedPitcherForFilters(completedFilters);
-    if (!pitcher) {
-      setFilters(completedFilters);
-      setSearchError("Choose a cached pitcher before searching.");
-      setIsSearching(false);
-      setIsHeatmapLoading(false);
-      setNoResultsDiagnostics([]);
-      setNoResultsSuggestions([]);
-      return null;
-    }
-
-    setFilters(completedFilters);
-    setIsSearching(true);
-    setIsHeatmapLoading(true);
+  function resetExplorerResults() {
+    pitchSearchRequest.current?.abort();
+    arsenalPanel.reset();
+    heatmapPanel.reset();
+    qualityPanel.reset();
+    setResults([]);
+    setResultCount(0);
+    setTotalResultCount(0);
+    setIsSearching(false);
     setSearchError(null);
     setNoResultsDiagnostics([]);
     setNoResultsSuggestions([]);
+  }
+
+  async function runPitchSearch(searchFilters: PitchFilters, mode: HeatmapMode): Promise<ExplorerAnswerSnapshot | null> {
+    const completedFilters = completePitcherName(searchFilters);
+    const pitcher = selectedPitcherForFilters(completedFilters);
+    if (!pitcher) {
+      setSearchError("Choose a cached pitcher before searching.");
+      return null;
+    }
+
+    resetExplorerResults();
+    const controller = new AbortController();
+    pitchSearchRequest.current = controller;
+    const { signal } = controller;
+    const queryFilters = pitcherIdQueryFilters(completedFilters);
+    setFilters(completedFilters);
+    setAppliedPitchFilters(completedFilters);
+    setHeatmapMode(mode);
+    setIsSearching(true);
+
+    // Start all panels together, but commit each one as it arrives.
+    const panels = Promise.all([
+      heatmapPanel.load(queryFilters, mode),
+      qualityPanel.load(queryFilters),
+      arsenalPanel.load(queryFilters),
+    ]);
 
     try {
-      const queryFilters = pitcherIdQueryFilters(completedFilters);
-      const [response, heatmapResponse, dataQualityResponse, summaryResponse] = await Promise.all([
-        searchPitches(queryFilters),
-        getPitchHeatmap(queryFilters, mode),
-        getPitchDataQuality(queryFilters),
-        getPitchSummary(queryFilters),
-      ]);
-      if (requestId !== pitchSearchRequestId.current) return null;
+      const response = await searchPitches(queryFilters, signal);
+      if (signal.aborted) return null;
       setResults(response.results);
       setResultCount(response.count);
       setTotalResultCount(response.total_count);
-      setPitchSummary(summaryResponse);
-      setHeatmap(heatmapResponse);
-      setResultDataQualityMetrics(dataQualityResponse.metrics);
-      setDataQualityPitchCount(dataQualityResponse.pitch_count);
-      setLastPitchSearchFilters(queryFilters);
-      const [diagnostics, suggestions]: [NoResultsDiagnostic[], NoResultsSuggestion[]] =
-        response.total_count === 0
-          ? await Promise.all([
-              getPitchFilterOptions(queryFilters),
-              getPitchFilterOptions({
-                pitcher_id: String(pitcher.pitcher),
-                pitcher_name: "",
-              }),
-            ]).then(([diagnosticOptions, scopedOptions]) => [
-              buildNoResultsDiagnostics(queryFilters, diagnosticOptions, pitcher),
-              buildNoResultsSuggestions(queryFilters, scopedOptions, pitcher),
-            ])
-          : [[], []];
-      if (requestId !== pitchSearchRequestId.current) return null;
-      setNoResultsDiagnostics(diagnostics);
-      setNoResultsSuggestions(suggestions);
-      setAskNotice(null);
+      let diagnostics: NoResultsDiagnostic[] = [];
+      let suggestions: NoResultsSuggestion[] = [];
+      if (response.total_count === 0) {
+        const [filtered, scoped] = await Promise.allSettled([
+          getPitchFilterOptions(queryFilters, signal),
+          getPitchFilterOptions({ pitcher_id: String(pitcher.pitcher), pitcher_name: "" }, signal),
+        ]);
+        if (signal.aborted) return null;
+        if (filtered.status === "fulfilled") diagnostics = buildNoResultsDiagnostics(queryFilters, filtered.value, pitcher);
+        if (scoped.status === "fulfilled") suggestions = buildNoResultsSuggestions(queryFilters, scoped.value, pitcher);
+        setNoResultsDiagnostics(diagnostics);
+        setNoResultsSuggestions(suggestions);
+      }
+      setIsSearching(false);
+      const [heatmapResponse, dataQualityResponse, summaryResponse] = await panels;
+      if (signal.aborted) return null;
       return {
-        filters: queryFilters,
+        filters: completedFilters,
         results: response.results,
         resultCount: response.count,
         totalResultCount: response.total_count,
         pitchSummary: summaryResponse,
         heatmap: heatmapResponse,
         heatmapMode: mode,
-        dataQualityMetrics: dataQualityResponse.metrics,
-        dataQualityPitchCount: dataQualityResponse.pitch_count,
+        dataQualityMetrics: dataQualityResponse?.metrics ?? [],
+        dataQualityPitchCount: dataQualityResponse?.pitch_count ?? 0,
         noResultsDiagnostics: diagnostics,
         noResultsSuggestions: suggestions,
       };
     } catch (error) {
-      if (requestId !== pitchSearchRequestId.current) return null;
-      setResults([]);
-      setResultCount(0);
-      setTotalResultCount(0);
-      setPitchSummary(null);
-      setHeatmap(null);
-      setResultDataQualityMetrics([]);
-      setDataQualityPitchCount(0);
-      setNoResultsDiagnostics([]);
-      setNoResultsSuggestions([]);
-      setLastPitchSearchFilters(null);
-      if (requestId !== pitchSearchRequestId.current) return null;
-      setSearchError(error instanceof Error ? error.message : "Search failed");
+      if (!signal.aborted) setSearchError(error instanceof Error ? error.message : "Search failed");
       return null;
     } finally {
-      if (requestId === pitchSearchRequestId.current) {
-        setIsSearching(false);
-        setIsHeatmapLoading(false);
-      }
+      if (!signal.aborted) setIsSearching(false);
     }
   }
 
   function applyNoResultsSuggestion(suggestion: NoResultsSuggestion) {
+    setLastAppliedQuery("");
     void runPitchSearch(suggestion.filters, heatmapMode);
   }
 
   async function copyCurrentUrl() {
-    const url = new URL(routeUrl(activeView, filters, compareFilters, profilePitcherId, profilePitcherName, profileSeason, profilePitchType, heatmapMode, compareHeatmapMode, profileAnalysis, profileBucket), window.location.origin).href;
+    const url = new URL(routeUrl(activeView, appliedPitchFilters ?? initialFilters, compareFilters, profilePitcherId, profilePitcherName, profileSeason, profilePitchType, heatmapMode, compareHeatmapMode, profileAnalysis, profileBucket, explorerTab), window.location.origin).href;
     try {
       await navigator.clipboard.writeText(url);
       setShareNotice("Link copied");
@@ -2485,9 +1978,18 @@ function App() {
     window.setTimeout(() => setShareNotice(""), 1800);
   }
 
-  async function runCompareSearch(searchFilters: CompareFilters): Promise<CompareAnswerSnapshot | null> {
-    const requestId = ++compareSearchRequestId.current;
-      setCompareFilters(searchFilters);
+  async function runCompareSearch(searchFilters: CompareFilters, mode = compareHeatmapMode): Promise<CompareAnswerSnapshot | null> {
+    invalidateComparison();
+    const requestId = compareSearchRequestId.current;
+    searchFilters = completePitcherName(searchFilters);
+    setCompareFilters(searchFilters);
+    setCompareHeatmapMode(mode);
+    setPresetSeason(searchFilters.b_end.slice(0, 4));
+    if (searchFilters.b_pitcher_id && !pitchers.some(p => String(p.pitcher) === searchFilters.b_pitcher_id)) {
+      setIsComparing(false);
+      setCompareError("Choose a cached second pitcher.");
+      return null;
+    }
 
     if (!selectedPitcherForFilters(searchFilters)) {
       setIsComparing(false);
@@ -2506,7 +2008,7 @@ function App() {
 
     try {
       const queryFilters = pitcherIdQueryFilters(searchFilters);
-      const response = await comparePitcher(queryFilters, compareHeatmapMode, true);
+      const response = await comparePitcher(queryFilters, mode, true);
       if (requestId !== compareSearchRequestId.current) return null;
       const nextPitchTypes = collectPitchTypes(response);
       setComparison(response);
@@ -2522,7 +2024,7 @@ function App() {
         comparison: response,
         heatmapA: response.chart_data?.heatmaps.period_a ?? null,
         heatmapB: response.chart_data?.heatmaps.period_b ?? null,
-        heatmapMode: compareHeatmapMode,
+        heatmapMode: mode,
         visiblePitchTypes: nextPitchTypes,
       };
     } catch (error) {
@@ -2530,7 +2032,6 @@ function App() {
       setComparison(null);
       setCompareHeatmapA(null);
       setCompareHeatmapB(null);
-      if (requestId !== compareSearchRequestId.current) return null;
       setCompareError(error instanceof Error ? error.message : "Comparison failed");
       return null;
     } finally {
@@ -2569,36 +2070,39 @@ function App() {
 
     if (call.skill === "compare_pitcher_periods") {
       const shouldFocusAnswer = Boolean(focus) && !options.openFullPage;
-      setActiveView(shouldFocusAnswer ? "home" : "compare");
+      navigateToView(shouldFocusAnswer ? "home" : "compare");
       const scopedFilters = completePitcherName({
         ...initialCompareFilters,
         ...skillArgsToCompareFilters(call.args),
       });
+      invalidateComparison();
+      const scopeId = compareSearchRequestId.current;
       setCompareFilters(scopedFilters);
-      setComparison(null);
-      setComparePitchTypes([]);
-      setCompareHeatmapA(null);
-      setCompareHeatmapB(null);
-      setDrilldownPitchType(null);
-      setDrilldownA([]);
-      setDrilldownB([]);
-      setCompareError(null);
+      const reportError = (message: string) => {
+        if (scopeId !== compareSearchRequestId.current) return;
+        if (shouldFocusAnswer) setAskNotice(message);
+        else setCompareError(message);
+      };
 
       const preset = call.args.preset ? String(call.args.preset) : "";
       const periodASeason = Number(call.args.period_a_season);
       const periodBSeason = Number(call.args.period_b_season);
       const pitcher = selectedPitcherForFilters(scopedFilters);
-      if (periodASeason && periodBSeason && pitcher && preset !== "previous_current_same_span") {
+      if (periodASeason && periodBSeason && pitcher) {
         try {
-          const options = await getPitchFilterOptions({
-            pitcher_id: String(pitcher.pitcher),
-            pitcher_name: "",
-          });
+          const datesFor = (pitcher_id: string) => getPitchFilterOptions({ pitcher_id, pitcher_name: "" });
+          const first = datesFor(String(pitcher.pitcher));
+          const [options, other] = await Promise.all([
+            first, scopedFilters.b_pitcher_id ? datesFor(scopedFilters.b_pitcher_id) : first,
+          ]);
+          if (scopeId !== compareSearchRequestId.current) return;
           const seasonFilters = compareFiltersWithSeasonYears(
             scopedFilters,
             periodASeason,
             periodBSeason,
             options.game_dates,
+            other.game_dates,
+            preset === "previous_current_same_span" || Boolean(call.args.period_b_to_date),
           );
           if (seasonFilters) {
             const snapshot = await runCompareSearch(seasonFilters);
@@ -2609,11 +2113,11 @@ function App() {
             }
             return;
           }
-          setAskNotice(
-            `Applied the compare scope, but cached data was not available for ${periodASeason} and ${periodBSeason}.`,
-          );
+          reportError(periodASeason === periodBSeason
+            ? `Both pitchers need cached games in ${periodASeason}. Choose another season.`
+            : `Cached games are needed in both ${periodASeason} and ${periodBSeason}.`);
         } catch (error) {
-          setAskNotice(
+          reportError(
             error instanceof Error
               ? `Applied the compare scope, but could not load season dates: ${error.message}`
               : "Applied the compare scope, but could not load season dates.",
@@ -2627,10 +2131,12 @@ function App() {
             pitcher_id: String(pitcher.pitcher),
             pitcher_name: "",
           });
+          if (scopeId !== compareSearchRequestId.current) return;
           const presetFilters = compareFiltersWithPreset(
             scopedFilters,
             preset as ComparePreset,
             options.game_dates,
+            call.args.season ? String(call.args.season) : undefined,
           );
           if (presetFilters) {
             const snapshot = await runCompareSearch(presetFilters);
@@ -2641,11 +2147,11 @@ function App() {
             }
             return;
           }
-          setAskNotice(
+          reportError(
             `Applied the compare scope, but ${skillArgDisplayValue("preset", preset)} is not available for this cached pitcher.`,
           );
         } catch (error) {
-          setAskNotice(
+          reportError(
             error instanceof Error
               ? `Applied the compare scope, but could not load preset dates: ${error.message}`
               : "Applied the compare scope, but could not load preset dates.",
@@ -2675,19 +2181,8 @@ function App() {
       pitcher_id: "",
     };
 
-    setActiveView(shouldFocusAnswer ? "home" : "explorer");
-    setFilters(nextFilters);
-    setResults([]);
-    setResultCount(0);
-    setTotalResultCount(0);
-    setPitchSummary(null);
-    setHeatmap(null);
-    setLastPitchSearchFilters(null);
-    setNoResultsDiagnostics([]);
-    setNoResultsSuggestions([]);
-    setHeatmapMode(nextHeatmapMode);
-
-    setSearchError(null);
+    navigateToView(shouldFocusAnswer ? "home" : "explorer");
+    if (!shouldFocusAnswer) setExplorerTab(explorerTabForTarget(explorerTarget));
     const snapshot = await runPitchSearch(nextFilters, nextHeatmapMode);
     if (shouldFocusAnswer && snapshot) {
       appendHomeAnswer({ view: "explorer", target: explorerTarget, query: queryText, explorer: snapshot });
@@ -2765,13 +2260,36 @@ function App() {
     }));
   }
 
+  function invalidateComparison() {
+    ++compareSearchRequestId.current;
+    compareMapRequest.current?.abort();
+    drilldownRequest.current?.abort();
+    setIsCompareHeatmapLoading(false);
+    setIsDrilldownLoading(false);
+    setDrilldownA([]);
+    setDrilldownB([]);
+    setComparePitchTypes([]);
+    setIsComparing(false);
+    setComparison(null);
+    setCompareError(null);
+    setCompareHeatmapA(null);
+    setCompareHeatmapB(null);
+    setDrilldownPitchType(null);
+    setComparisonName("");
+    setComparisonSaveNotice("");
+  }
+
   function updateCompareFilter(name: keyof CompareFilters, value: string) {
+    invalidateComparison();
+    if (name === "pitcher_name" || name === "b_pitcher_id") setPresetSeason("");
     setCompareFilters((currentFilters) => ({
       ...currentFilters,
       [name]: value,
+      ...(name === "b_pitcher_id" ? { b_game: "", b_start: "", b_end: "" } : {}),
       ...(name === "pitcher_name"
         ? {
             pitcher_id: "",
+            b_pitcher_id: "",
             pitch_type: "",
             batter_hand: "",
             a_game: "",
@@ -2790,9 +2308,12 @@ function App() {
   }
 
   function selectComparePitcher(pitcher: CachedPitcher) {
+    invalidateComparison();
+    setPresetSeason("");
     setCompareFilters((currentFilters) => ({
       ...currentFilters,
       pitcher_id: String(pitcher.pitcher),
+      b_pitcher_id: "",
       pitcher_name: formatPersonName(pitcher.player_name),
       pitch_type: "",
       batter_hand: "",
@@ -2965,24 +2486,16 @@ function App() {
   }
 
   function clearPitchFilters() {
-    ++pitchSearchRequestId.current;
-    setIsSearching(false);
-    setIsHeatmapLoading(false);
+    resetExplorerResults();
     setFilters(initialFilters);
-    setResults([]);
-    setResultCount(0);
-    setTotalResultCount(0);
-    setPitchSummary(null);
-    setHeatmap(null);
-    setResultDataQualityMetrics([]);
-    setDataQualityPitchCount(0);
-    setNoResultsDiagnostics([]);
-    setNoResultsSuggestions([]);
-    setLastPitchSearchFilters(null);
-    setSearchError(null);
+    setAppliedPitchFilters(null);
+    setExplorerTab("overview");
+    setHeatmapMode("all");
+    setLastAppliedQuery("");
   }
 
   function compareFieldLabel(name: keyof CompareFilters) {
+    if (name === "b_pitcher_id") return "Second pitcher";
     if (name === "pitcher_name") return "Pitcher";
     if (name === "pitcher_id") return "Pitcher ID";
     if (name === "pitch_type") return "Pitch Types";
@@ -3002,7 +2515,8 @@ function App() {
         name,
         label: compareFieldLabel(name),
         value:
-          name === "batter_hand"
+          name === "b_pitcher_id" && secondPitcher ? formatPersonName(secondPitcher.player_name)
+          : name === "batter_hand"
             ? value === "L"
               ? "Left"
               : value === "R"
@@ -3022,26 +2536,13 @@ function App() {
   }
 
   function removeCompareFilter(name: keyof CompareFilters) {
-    setCompareFilters((currentFilters) => ({
-      ...currentFilters,
-      [name]: "",
-      ...(name === "a_game" ? { a_start: "", a_end: "" } : {}),
-      ...(name === "b_game" ? { b_start: "", b_end: "" } : {}),
-    }));
+    updateCompareFilter(name, "");
   }
 
   function clearCompareFilters() {
-    ++compareSearchRequestId.current;
-    setIsComparing(false);
+    setPresetSeason("");
+    invalidateComparison();
     setCompareFilters(initialCompareFilters);
-    setComparison(null);
-    setCompareError(null);
-    setComparePitchTypes([]);
-    setCompareHeatmapA(null);
-    setCompareHeatmapB(null);
-    setDrilldownPitchType(null);
-    setDrilldownA([]);
-    setDrilldownB([]);
   }
 
   function updateProfilePitcher(value: string) {
@@ -3152,12 +2653,13 @@ function App() {
     preferredSeason = profileSeason,
   ) {
     const seasonOptions = profileSeasonOptions(pitcher);
-    const activeSeason = seasonOptions.includes(preferredSeason)
-      ? preferredSeason
-      : seasonOptions[0] ?? "";
-
-    if (!activeSeason) {
-      setProfileError("Choose a season before loading a profile.");
+    const activeSeason = preferredSeason || seasonOptions[0] || "";
+    if (!seasonOptions.includes(activeSeason)) {
+      ++profileLoadRequestId.current;
+      setIsProfileLoading(false);
+      setProfileError(activeSeason
+        ? `No cached games for ${formatPersonName(pitcher.player_name)} in ${activeSeason}. Choose another season.`
+        : "Choose a season before loading a profile.");
       setProfileTotalPitchCount(0);
       setProfileSummary(null);
       setProfileSeasonSummaries({});
@@ -3232,13 +2734,22 @@ function App() {
       return;
     }
 
+    openPitchScopeInExplorer(pitcher, profileSeason, profilePitchType);
+  }
+
+  function openPitchScopeInExplorer(pitcher: CachedPitcher, season: string, pitchType = "") {
     clearPitchFilters();
-    setFilters({
+    setLastAppliedQuery("");
+    setExplorerFocus(null);
+    setHeatmapMode("all");
+    navigateToView("explorer");
+    void runPitchSearch({
       ...initialFilters,
       pitcher_id: String(pitcher.pitcher),
       pitcher_name: formatPersonName(pitcher.player_name),
-    });
-    setActiveView("explorer");
+      season,
+      pitch_type: pitchType,
+    }, "all");
   }
 
   function openProfileInCompare() {
@@ -3249,12 +2760,27 @@ function App() {
     }
 
     clearCompareFilters();
-    setCompareFilters({
+    setLastAppliedQuery("");
+    setCompareFocus(null);
+    const dates = [...new Set((profileSummary?.bucketed.game ?? [])
+      .filter((row) => !profilePitchType || row.pitch_type === profilePitchType)
+      .map((row) => row.bucket))].sort();
+    const latest = dates.at(-1) ?? "";
+    const previous = dates.at(-2) ?? "";
+    const scope = {
       ...initialCompareFilters,
       pitcher_id: String(pitcher.pitcher),
       pitcher_name: formatPersonName(pitcher.player_name),
-    });
-    setActiveView("compare");
+      pitch_type: profilePitchType,
+      a_start: previous, a_end: previous,
+      b_start: latest, b_end: latest,
+    };
+    navigateToView("compare");
+    if (previous && latest) void runCompareSearch(scope);
+    else {
+      invalidateComparison();
+      setCompareFilters(scope);
+    }
   }
 
   function openExplorerPitcherProfile() {
@@ -3273,8 +2799,8 @@ function App() {
     });
   }
 
-  function openComparePitcherProfile() {
-    const pitcher = resolvableComparePitcher();
+  function openComparePitcherProfile(period?: "a" | "b") {
+    const pitcher = period === "b" && secondPitcher ? secondPitcher : resolvableComparePitcher();
     if (!pitcher) {
       setCompareError("Choose a cached pitcher before opening a profile.");
       return;
@@ -3282,14 +2808,12 @@ function App() {
     const pitchType = compareFilters.pitch_type && !compareFilters.pitch_type.includes(",")
       ? compareFilters.pitch_type
       : "";
-    const season = compareFilters.b_end
-      ? compareFilters.b_end.slice(0, 4)
-      : compareFilters.a_end
-        ? compareFilters.a_end.slice(0, 4)
-        : "";
+    const date = period === "b" || (!period && !secondPitcher)
+      ? compareFilters.b_end || compareFilters.a_end
+      : compareFilters.a_end;
     openPitcherProfileFromContext({
       pitcher,
-      season,
+      season: date.slice(0, 4),
       pitchType,
     });
   }
@@ -3310,12 +2834,11 @@ function App() {
     const match = pitcher ?? (pitcherName ? bestPitcherNameMatch(pitcherName) : null);
     if (!match) {
       setAskNotice("Choose a cached pitcher before opening a profile.");
-      setActiveView("profile");
+      navigateToView("profile");
       return null;
     }
 
-    const seasonOptions = profileSeasonOptions(match);
-    const activeSeason = seasonOptions.includes(season) ? season : latestProfileSeason(match);
+    const activeSeason = season || latestProfileSeason(match);
     setProfilePitcherId(String(match.pitcher));
     setProfilePitcherName(formatPersonName(match.player_name));
     setProfileSeason(activeSeason);
@@ -3327,7 +2850,7 @@ function App() {
     setProfileLoadingSeasonCount(0);
     setProfileError(null);
     setLastAppliedQuery(appliedQuery);
-    setActiveView("profile");
+    navigateToView("profile");
     void loadPitcherProfileForPitcher(match, activeSeason);
 
     return {
@@ -3451,9 +2974,7 @@ function App() {
   function openIndexedPitcher(pitcher: CachedPitcher, view: "profile" | "explorer" | "compare") {
     if (view === "profile") { openPitcherProfileFromContext({ pitcher }); return; }
     if (view === "explorer") {
-      setActiveView("explorer");
-      setLastAppliedQuery("");
-      void runPitchSearch({ ...initialFilters, pitcher_id: String(pitcher.pitcher), pitcher_name: formatPersonName(pitcher.player_name), season: latestProfileSeason(pitcher) }, "all");
+      openPitchScopeInExplorer(pitcher, latestProfileSeason(pitcher));
     } else {
       void applyParsedSkillCall(`Compare ${formatPersonName(pitcher.player_name)} seasons`, { skill: "compare_pitcher_periods", args: { pitcher_name: formatPersonName(pitcher.player_name), preset: "previous_current_season" }, warnings: [] }, { openFullPage: true });
     }
@@ -3461,11 +2982,13 @@ function App() {
 
   async function handleSearch(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    setLastAppliedQuery("");
     await runPitchSearch(filters, heatmapMode);
   }
 
   async function exportAllMatchingPitches() {
-    const exportFilters = lastPitchSearchFilters ?? pitcherIdQueryFilters(completePitcherName(filters));
+    if (!appliedPitchFilters) return;
+    const exportFilters = pitcherIdQueryFilters(appliedPitchFilters);
     try {
       downloadBlob("relay-pitches.csv", await downloadPitchCsv(exportFilters));
     } catch (error) {
@@ -3474,19 +2997,9 @@ function App() {
   }
 
   async function updateHeatmapMode(mode: HeatmapMode) {
+    if (!appliedPitchFilters) return;
     setHeatmapMode(mode);
-    if (!lastPitchSearchFilters) return;
-
-    setIsHeatmapLoading(true);
-    setSearchError(null);
-    try {
-      setHeatmap(await getPitchHeatmap(lastPitchSearchFilters, mode));
-    } catch (error) {
-      setHeatmap(null);
-      setSearchError(error instanceof Error ? error.message : "Heatmap failed");
-    } finally {
-      setIsHeatmapLoading(false);
-    }
+    await heatmapPanel.load(pitcherIdQueryFilters(appliedPitchFilters), mode);
   }
 
   function comparePeriodPitchFilters(
@@ -3496,7 +3009,8 @@ function App() {
   ): PitchFilters {
     const pitcher = selectedPitcherForFilters(filters);
     return {
-      pitcher_id: pitcher ? String(pitcher.pitcher) : filters.pitcher_id,
+      pitcher_id: period === "b" && filters.b_pitcher_id
+        ? filters.b_pitcher_id : pitcher ? String(pitcher.pitcher) : filters.pitcher_id,
       pitcher_name: "",
       start_date: period === "a" ? filters.a_start : filters.b_start,
       end_date: period === "a" ? filters.a_end : filters.b_end,
@@ -3508,16 +3022,26 @@ function App() {
   }
 
   async function loadCompareHeatmaps(filters: CompareFilters, mode = compareHeatmapMode) {
+    compareMapRequest.current?.abort();
+    compareMapRequest.current = new AbortController();
+    const { signal } = compareMapRequest.current;
     setIsCompareHeatmapLoading(true);
+    setCompareError(null);
     try {
       const [periodA, periodB] = await Promise.all([
-        getPitchHeatmap(comparePeriodPitchFilters(filters, "a"), mode),
-        getPitchHeatmap(comparePeriodPitchFilters(filters, "b"), mode),
+        getPitchHeatmap(comparePeriodPitchFilters(filters, "a"), mode, signal),
+        getPitchHeatmap(comparePeriodPitchFilters(filters, "b"), mode, signal),
       ]);
+      if (signal.aborted) return;
       setCompareHeatmapA(periodA);
       setCompareHeatmapB(periodB);
+    } catch (error) {
+      if (signal.aborted) return;
+      setCompareHeatmapA(null);
+      setCompareHeatmapB(null);
+      setCompareError(error instanceof Error ? error.message : "Compare heatmaps failed");
     } finally {
-      setIsCompareHeatmapLoading(false);
+      if (!signal.aborted) setIsCompareHeatmapLoading(false);
     }
   }
 
@@ -3525,21 +3049,21 @@ function App() {
     setCompareHeatmapMode(mode);
     if (!comparison) return;
 
-    try {
-      await loadCompareHeatmaps(compareFilters, mode);
-    } catch (error) {
-      setCompareError(error instanceof Error ? error.message : "Compare heatmaps failed");
-    }
+    await loadCompareHeatmaps(compareFilters, mode);
   }
 
   async function loadPitchTypeDrilldown(pitchType: string) {
+    drilldownRequest.current?.abort();
     if (drilldownPitchType === pitchType) {
+      setIsDrilldownLoading(false);
       setDrilldownPitchType(null);
       setDrilldownA([]);
       setDrilldownB([]);
       return;
     }
 
+    drilldownRequest.current = new AbortController();
+    const { signal } = drilldownRequest.current;
     setDrilldownPitchType(pitchType);
     setIsDrilldownLoading(true);
     setCompareError(null);
@@ -3548,20 +3072,22 @@ function App() {
         searchPitches({
           ...comparePeriodPitchFilters(compareFilters, "a", pitchType),
           limit: "5000",
-        }),
+        }, signal),
         searchPitches({
           ...comparePeriodPitchFilters(compareFilters, "b", pitchType),
           limit: "5000",
-        }),
+        }, signal),
       ]);
+      if (signal.aborted) return;
       setDrilldownA(periodA.results);
       setDrilldownB(periodB.results);
     } catch (error) {
+      if (signal.aborted) return;
       setDrilldownA([]);
       setDrilldownB([]);
       setCompareError(error instanceof Error ? error.message : "Pitch drilldown failed");
     } finally {
-      setIsDrilldownLoading(false);
+      if (!signal.aborted) setIsDrilldownLoading(false);
     }
   }
 
@@ -3571,15 +3097,30 @@ function App() {
     await runCompareSearch(searchFilters);
   }
 
+  function runComparisonFromControls(scope: CompareFilters, mode = compareHeatmapMode) {
+    setLastAppliedQuery("");
+    setCompareFocus(null);
+    void runCompareSearch(scope, mode);
+  }
+
+  function swapComparison() {
+    const first = resolvableComparePitcher();
+    if (!comparison || !first) return;
+    const swapped = swapComparePeriods(compareFilters);
+    runComparisonFromControls(secondPitcher ? {
+      ...swapped,
+      pitcher_id: String(secondPitcher.pitcher),
+      pitcher_name: formatPersonName(secondPitcher.player_name),
+      b_pitcher_id: String(first.pitcher),
+    } : swapped);
+  }
+
   const pitchTypes = useMemo(
     () => (comparison ? collectPitchTypes(comparison) : []),
     [comparison],
   );
   const visiblePitchTypes = useMemo(
-    () =>
-      comparePitchTypes.length > 0
-        ? pitchTypes.filter((pitchType) => comparePitchTypes.includes(pitchType))
-        : pitchTypes,
+    () => pitchTypes.filter((pitchType) => comparePitchTypes.includes(pitchType)),
     [comparePitchTypes, pitchTypes],
   );
   const topUsageDelta = useMemo(
@@ -3643,64 +3184,55 @@ function App() {
       }),
     [results, pitchSort],
   );
-  const arsenalSummary = pitchSummary?.arsenal ?? [];
+  const arsenalSummary = arsenalPanel.data?.arsenal ?? [];
   const activePitchFilterList = useMemo(
     () => activePitchFilters(),
     [filters, pitchOptions],
   );
   const activeCompareFilterList = useMemo(
     () => activeCompareFilters(),
-    [compareFilters],
+    [compareFilters, secondPitcher],
   );
   const sampleQueries = useMemo<DemoQuery[]>(() => {
-    if (pitchers.length === 0) {
-      return [
-        {
-          label: "Start with a cached pitcher",
-          query: "Kevin Gausman profile",
-          detail: "Load a pitcher profile once demo data is available.",
-        },
-      ];
-    }
-
+    if (!pitchers.length) return [];
     const sortedPitchers = [...pitchers].sort((a, b) => b.pitch_count - a.pitch_count);
     const findPitcher = (name: string) =>
       sortedPitchers.find((pitcher) => formatPersonName(pitcher.player_name).toLowerCase() === name.toLowerCase());
-    const gausman = findPitcher("Kevin Gausman") ?? sortedPitchers[0];
-    const cease = findPitcher("Dylan Cease") ?? sortedPitchers[1] ?? sortedPitchers[0];
-    const skubal = findPitcher("Tarik Skubal") ?? sortedPitchers[2] ?? sortedPitchers[0];
+    const gausman = findPitcher("Kevin Gausman");
+    const featured = gausman ?? sortedPitchers[0];
     const webb = findPitcher("Logan Webb") ?? sortedPitchers[3] ?? sortedPitchers[0];
-    const multiSeasonPitcher =
-      (skubal.first_game_date.slice(0, 4) !== skubal.last_game_date.slice(0, 4) ? skubal : null) ??
-      sortedPitchers.find(
-        (pitcher) =>
-          dateFromIso(pitcher.first_game_date).getFullYear() !==
-          dateFromIso(pitcher.last_game_date).getFullYear(),
-      ) ?? sortedPitchers[0];
+    const multiSeasonPitcher = [findPitcher("Tarik Skubal"), ...sortedPitchers].find(p => p && profileSeasonOptions(p).length >= 2);
+    const featuredName = formatPersonName(featured.player_name);
+    const webbName = formatPersonName(webb.player_name);
 
-    return [
+    const examples = [
       {
-        label: "Pitcher Profile",
-        query: `show ${formatPersonName(gausman.player_name)} ${latestProfileSeason(gausman)} splitter profile`,
-        detail: "Kevin Gausman / Splitter",
+        label: gausman ? "How does Gausman's splitter look?" : `${featuredName}'s arsenal`,
+        query: `show ${featuredName} ${latestProfileSeason(featured)} ${gausman ? "splitter " : ""}profile`,
+        detail: "Pitcher Profile",
       },
       {
-        label: "Pitch Search",
-        query: `${formatPersonName(cease.player_name)} curveballs`,
-        detail: "Dylan Cease / Curveballs",
+        label: gausman ? "Where does Gausman locate his splitter?" : `Where does ${featuredName} pitch?`,
+        query: `${featuredName} ${latestProfileSeason(featured)} ${gausman ? "splitter " : ""}heatmap`,
+        detail: "Locations",
       },
       {
-        label: "Pitch Mix",
-        query: `${formatPersonName(webb.player_name)} pitch mix ${latestProfileSeason(webb)}`,
-        detail: "Logan Webb / Arsenal usage",
-      },
-      {
-        label: "Season Compare",
-        query: `compare ${formatPersonName(multiSeasonPitcher.player_name)} previous season vs current season same span`,
-        detail: "Tarik Skubal / Season changes",
+        label: `What does ${webbName.split(" ").at(-1)} throw most?`,
+        query: `${webbName} pitch mix ${latestProfileSeason(webb)}`,
+        detail: "Pitch Mix",
       },
     ];
-  }, [cacheMetadata?.pitch_types, pitchers]);
+    if (multiSeasonPitcher) {
+      const [latest, previous] = profileSeasonOptions(multiSeasonPitcher);
+      const name = formatPersonName(multiSeasonPitcher.player_name);
+      examples.push({
+        label: `How did ${name.split(" ").at(-1)} change?`,
+        query: `compare ${name} ${previous} vs ${latest} same span`,
+        detail: `${previous} vs ${latest}`,
+      });
+    }
+    return examples;
+  }, [pitchers]);
 
   function openHomeAnswer(answer: HomeAnswer) {
     if (answer.view === "profile" && answer.profile) {
@@ -3716,25 +3248,29 @@ function App() {
     }
 
     if (answer.view === "explorer" && answer.explorer) {
+      resetExplorerResults();
       setFilters(answer.explorer.filters);
+      setAppliedPitchFilters(answer.explorer.filters);
       setResults(answer.explorer.results);
       setResultCount(answer.explorer.resultCount);
       setTotalResultCount(answer.explorer.totalResultCount);
-      setPitchSummary(answer.explorer.pitchSummary);
-      setHeatmap(answer.explorer.heatmap);
+      arsenalPanel.reset(answer.explorer.pitchSummary);
+      heatmapPanel.reset(answer.explorer.heatmap);
       setHeatmapMode(answer.explorer.heatmapMode);
-      setResultDataQualityMetrics(answer.explorer.dataQualityMetrics);
-      setDataQualityPitchCount(answer.explorer.dataQualityPitchCount);
+      qualityPanel.reset({
+        metrics: answer.explorer.dataQualityMetrics,
+        pitch_count: answer.explorer.dataQualityPitchCount,
+      });
       setNoResultsDiagnostics(answer.explorer.noResultsDiagnostics);
       setNoResultsSuggestions(answer.explorer.noResultsSuggestions ?? []);
-      setLastPitchSearchFilters(answer.explorer.filters);
       setLastAppliedQuery(answer.query);
-      setExplorerFocus({ target: answer.target, nonce: Date.now() });
-      setActiveView("explorer");
+      triggerExplorerFocus(answer.target);
+      navigateToView("explorer");
       return;
     }
 
     if (answer.view === "compare" && answer.compare) {
+      invalidateComparison();
       setCompareFilters(answer.compare.filters);
       setComparison(answer.compare.comparison);
       setCompareHeatmapA(answer.compare.heatmapA);
@@ -3743,13 +3279,14 @@ function App() {
       setComparePitchTypes(answer.compare.visiblePitchTypes);
       setLastAppliedQuery(answer.query);
       setCompareFocus({ target: answer.target, nonce: Date.now() });
-      setActiveView("compare");
+      navigateToView("compare");
     }
   }
 
   function renderHomeExplorerAnswer(answer: HomeAnswer) {
     const snapshot = answer.explorer;
     if (!snapshot) return null;
+    const sampleLabel = pitchSampleLabel(snapshot.resultCount, snapshot.totalResultCount, snapshot.filters.result_order);
 
     const emptyFocusedNotice = (
       <div className="focused-empty-notice">
@@ -3843,14 +3380,14 @@ function App() {
     }
 
     if (answer.target === "strike_zone") {
-      return <StrikeZoneChart pitches={snapshot.results} />;
+      return <StrikeZoneChart pitches={snapshot.results} sampleLabel={sampleLabel} />;
     }
 
     if (answer.target === "movement") {
       return (
         <>
           {contextualQualityNote(armAngleQualityMessage(snapshot.dataQualityMetrics))}
-          <MovementChart pitches={snapshot.results} />
+          <MovementChart pitches={snapshot.results} sampleLabel={sampleLabel} />
         </>
       );
     }
@@ -4081,19 +3618,31 @@ function App() {
   }
 
   function saveCurrentComparison() {
-    if (!comparisonName.trim()) return;
+    const name = comparisonName.trim().slice(0, COMPARISON_NAME_LIMIT);
+    if (!name || !comparison) return;
     const next = [
       {
         id: crypto.randomUUID(),
-        name: comparisonName.trim(),
+        name,
         filters: compareFilters,
+        heatmap_mode: compareHeatmapMode,
         created_at: new Date().toISOString(),
       },
       ...savedComparisons,
     ];
-    setSavedComparisons(next);
-    window.localStorage.setItem("relay.savedComparisons", JSON.stringify(next));
-    setComparisonName("");
+    if (persistComparisons(next, "Comparison saved.")) setComparisonName("");
+  }
+
+  function persistComparisons(items: SavedComparison[], notice: string) {
+    try {
+      writeSavedComparisons(items);
+      setSavedComparisons(items);
+      setComparisonSaveNotice(notice);
+      return true;
+    } catch {
+      setComparisonSaveNotice("Changes couldn't be saved in this browser.");
+      return false;
+    }
   }
 
   function storedQueryMeta(query: StoredQuery) {
@@ -4114,6 +3663,7 @@ function App() {
             <div className="query-library-item" key={query.id}>
               <button
                 className="query-library-button"
+                disabled={isParsingQuery}
                 onClick={() => void openStoredQuery(query)}
                 type="button"
               >
@@ -4149,7 +3699,7 @@ function App() {
           <button
             className={activeView === "home" ? "view-tab is-active" : "view-tab"}
             aria-current={activeView === "home" ? "page" : undefined}
-            onClick={() => setActiveView("home")}
+            onClick={() => navigateToView("home")}
             type="button"
           >
             Home
@@ -4158,7 +3708,7 @@ function App() {
             className={activeView === "profile" ? "view-tab is-active" : "view-tab"}
             aria-current={activeView === "profile" ? "page" : undefined}
             onClick={() => {
-              setActiveView("profile");
+              navigateToView("profile");
             }}
             type="button"
           >
@@ -4168,7 +3718,7 @@ function App() {
             className={activeView === "explorer" ? "view-tab is-active" : "view-tab"}
             aria-current={activeView === "explorer" ? "page" : undefined}
             onClick={() => {
-              setActiveView("explorer");
+              navigateToView("explorer");
             }}
             type="button"
           >
@@ -4178,7 +3728,7 @@ function App() {
             className={activeView === "compare" ? "view-tab is-active" : "view-tab"}
             aria-current={activeView === "compare" ? "page" : undefined}
             onClick={() => {
-              setActiveView("compare");
+              navigateToView("compare");
             }}
             type="button"
           >
@@ -4188,7 +3738,7 @@ function App() {
         <div className="header-actions">
           <button
             className={activeView === "data" ? "demo-data-button is-active" : "demo-data-button"}
-            onClick={() => setActiveView("data")}
+            onClick={() => navigateToView("data")}
             title={freshness ? `Open demo data coverage: ${freshness}` : "Open demo data coverage"}
             type="button"
           >
@@ -4226,7 +3776,14 @@ function App() {
               <span>What do you want to see?</span>
               <input
                 value={askQuery}
-                onChange={(event) => setAskQuery(event.target.value)}
+                maxLength={1000}
+                readOnly={isParsingQuery}
+                onChange={(event) => {
+                  setAskQuery(event.target.value);
+                  setSkillCall(null);
+                  setAskError(null);
+                  setAskNotice(null);
+                }}
                 placeholder="Skenes fastballs over 97 as a heatmap"
                 type="text"
               />
@@ -4235,8 +3792,8 @@ function App() {
               {isParsingQuery ? "Working..." : "Ask Relay"}
             </button>
           </form>
-          <div className="query-examples" aria-label="Guided demo questions">
-            <span>Explore the dataset</span>
+          {sampleQueries.length > 0 ? <div className="query-examples" aria-label="Guided demo questions">
+            <span>Example questions</span>
             {sampleQueries.map((example) => (
               <button
                 key={example.label}
@@ -4249,7 +3806,7 @@ function App() {
                 <span aria-hidden="true" className="demo-link-arrow">&rarr;</span>
               </button>
             ))}
-          </div>
+          </div> : null}
           {savedQueries.length > 0 || recentQueries.length > 0 ? (
             <div className="query-library" aria-label="Saved and recent questions">
               {renderStoredQueryGroup("Saved", savedQueries, true)}
@@ -4257,7 +3814,7 @@ function App() {
             </div>
           ) : null}
           {askError ? <div className="error-banner">{askError}</div> : null}
-          {askNotice ? <div className="inline-note">{askNotice}</div> : null}
+          {askNotice ? <div className="inline-note" role="status">{askNotice}</div> : null}
           {skillCall?.warnings.length ? (
             <div className="query-warning-row" aria-live="polite">
               {skillCall.warnings.map((warning) => (
@@ -4269,14 +3826,14 @@ function App() {
             <div className="skill-preview">
               <div className="skill-preview-heading">
                 <div>
-                  <span>Ready to Show</span>
+                  <span>Last question{skillCall.parser === "ollama" ? " | Local model" : skillCall.parser === "rule_based" ? " | Built-in parser" : ""}</span>
                   <strong>{skillNameLabel(skillCall.skill)}</strong>
                 </div>
                 <div className="skill-preview-actions">
-                  <button className="secondary-button" onClick={saveCurrentQuery} type="button">
+                  <button className="secondary-button" disabled={isParsingQuery} onClick={saveCurrentQuery} type="button">
                     Save Query
                   </button>
-                  <button className="secondary-button" onClick={applySkillCall} type="button">
+                  <button className="secondary-button" disabled={isParsingQuery} onClick={applySkillCall} type="button">
                     {skillActionLabel(skillCall)}
                   </button>
                 </div>
@@ -4295,7 +3852,6 @@ function App() {
             </div>
           ) : null}
         </section>
-        <PitcherIndex pitchers={pitchers} loading={isDataRefreshing} error={pitcherError} pins={pins} onTogglePin={togglePin} onOpen={openIndexedPitcher} />
         {homeAnswers.length > 0 ? (
           <section className="home-answer-stack" aria-label="Relay answers">
             {homeAnswers.map((answer) => {
@@ -4346,6 +3902,7 @@ function App() {
             })}
           </section>
         ) : null}
+        <PitcherIndex pitchers={pitchers} loading={isDataRefreshing} error={pitcherError} pins={pins} onTogglePin={togglePin} onOpen={openIndexedPitcher} />
       </section>
       <datalist id="pitch-descriptions">
         {pitchOptions.descriptions.map((description) => (
@@ -4421,6 +3978,14 @@ function App() {
           pitcherError,
           pitchOptionsError,
           filters,
+          appliedFilters: appliedPitchFilters,
+          explorerTab,
+          selectExplorerTab: setExplorerTab,
+          appliedPitcher: appliedPitchFilters ? selectedPitcherForFilters(appliedPitchFilters) : undefined,
+          hasUnappliedChanges: Boolean(appliedPitchFilters && !samePitchFilters(filters, appliedPitchFilters)),
+          discardPitchEdits: () => {
+            if (appliedPitchFilters) setFilters(appliedPitchFilters);
+          },
           selectedExplorerPitcher,
           formatDate,
           formatPersonName,
@@ -4445,9 +4010,18 @@ function App() {
           formatNumber,
           arsenalSummary,
           formatRate,
-          heatmap,
+          heatmap: heatmapPanel.data,
           heatmapMode,
-          isHeatmapLoading,
+          isHeatmapLoading: heatmapPanel.loading,
+          heatmapError: heatmapPanel.error,
+          arsenalStatus: arsenalPanel,
+          qualityStatus: qualityPanel,
+          retryArsenal: () => {
+            if (appliedPitchFilters) void arsenalPanel.load(pitcherIdQueryFilters(appliedPitchFilters));
+          },
+          retryQuality: () => {
+            if (appliedPitchFilters) void qualityPanel.load(pitcherIdQueryFilters(appliedPitchFilters));
+          },
           updateHeatmapMode,
           renderSortableHeader,
           sortedResults,
@@ -4455,8 +4029,8 @@ function App() {
           formatBreak,
           formatDescription,
           formatEvent,
-          dataQualityMetrics: resultDataQualityMetrics,
-          dataQualityPitchCount,
+          dataQualityMetrics: qualityPanel.data?.metrics ?? [],
+          dataQualityPitchCount: qualityPanel.data?.pitch_count ?? 0,
           noResultsDiagnostics,
           noResultsSuggestions,
           applyNoResultsSuggestion,
@@ -4464,7 +4038,6 @@ function App() {
           shareNotice,
           explorerFocus,
           lastAppliedQuery: activeView === "explorer" ? lastAppliedQuery : "",
-          focusedResultTarget: ""
         }}
       /> : null}
 
@@ -4483,6 +4056,11 @@ function App() {
           updateCompareFilter,
           selectComparePitcher,
           compareOptions,
+          otherOptions,
+          secondPitcher,
+          presetYears,
+          selectedPresetYear,
+          setPresetSeason,
           hasComparePresetRange,
           setComparePreset,
           compareFields,
@@ -4500,11 +4078,17 @@ function App() {
           comparisonName,
           setComparisonName,
           saveCurrentComparison,
+          comparisonSaveNotice,
+          removeSavedComparison: (id: string) => persistComparisons(
+            savedComparisons.filter(item => item.id !== id), "Comparison removed.",
+          ),
+          openSavedComparison: (saved: SavedComparison) => runComparisonFromControls(saved.filters, saved.heatmap_mode),
+          swapComparison,
+          clearComparisonScope: () => runComparisonFromControls({ ...compareFilters, pitch_type: "", batter_hand: "" }),
           downloadCsv,
           visiblePitchTypes,
           savedComparisons,
           setCompareFilters,
-          runCompareSearch,
           setComparePitchTypes,
           pitchTypes,
           comparePitchTypes,

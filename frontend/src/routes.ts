@@ -1,0 +1,194 @@
+import type { CompareFilters, HeatmapMode, PitchFilters } from "./api";
+
+export type ActiveView = "home" | "data" | "profile" | "explorer" | "compare";
+export type ProfileAnalysis = "Shape" | "Outcomes" | "Tracking";
+export type ExplorerTab = "overview" | "locations" | "movement" | "log";
+
+export function explorerTabForTarget(target: string): ExplorerTab {
+  if (target === "heatmap" || target === "strike_zone") return "locations";
+  if (target === "movement") return "movement";
+  if (target === "table") return "log";
+  return "overview";
+}
+export const initialFilters: PitchFilters = {
+  pitcher_id: "",
+  pitcher_name: "",
+  season: "",
+  single_game: "",
+  start_date: "",
+  end_date: "",
+  pitch_type: "",
+  pitch_type_group: "",
+  count: "",
+  balls: "",
+  strikes: "",
+  min_velocity: "",
+  max_velocity: "",
+  batter_hand: "",
+  description: "",
+  events: "",
+  base_state: "",
+  count_group: "",
+  location_filter: "",
+  result_order: "latest",
+  limit: "500",
+};
+export const initialCompareFilters: CompareFilters = {
+  pitcher_id: "",
+  b_pitcher_id: "",
+  pitcher_name: "",
+  pitch_type: "",
+  batter_hand: "",
+  a_game: "",
+  a_start: "",
+  a_end: "",
+  b_game: "",
+  b_start: "",
+  b_end: "",
+};
+
+export type RouteState = {
+  activeView: ActiveView;
+  pitchFilters: PitchFilters;
+  explorerTab: ExplorerTab;
+  compareFilters: CompareFilters;
+  profilePitcherId: string;
+  profilePitcherName: string;
+  profileSeason: string;
+  profilePitchType: string;
+  profileAnalysis: ProfileAnalysis;
+  profileBucket: "game" | "month";
+  heatmapMode: HeatmapMode;
+  compareHeatmapMode: HeatmapMode;
+  hasPitchFilters: boolean;
+  hasCompareFilters: boolean;
+  hasProfilePitcher: boolean;
+};
+
+const pitchUrlFields = Object.keys(initialFilters) as Array<keyof PitchFilters>;
+const compareUrlFields = Object.keys(initialCompareFilters) as Array<keyof CompareFilters>;
+
+function validActiveView(value: string | null): ActiveView {
+  return value === "data" || value === "profile" || value === "explorer" || value === "compare" || value === "home" ? value : "home";
+}
+
+function validHeatmapMode(value: string | null): HeatmapMode {
+  return value === "whiffs" || value === "hard_contact" || value === "in_zone" ? value : "all";
+}
+
+function pitchFiltersFromParams(params: URLSearchParams) {
+  const nextFilters: PitchFilters = { ...initialFilters };
+  let hasFilters = false;
+
+  pitchUrlFields.forEach((field) => {
+    const value = params.get(field);
+    if (value !== null) {
+      nextFilters[field] = value;
+      hasFilters = true;
+    }
+  });
+
+  if (nextFilters.count && (!nextFilters.balls || !nextFilters.strikes)) {
+    const [balls, strikes] = nextFilters.count.split("-");
+    nextFilters.balls = balls ?? "";
+    nextFilters.strikes = strikes ?? "";
+  }
+
+  return { filters: nextFilters, hasFilters };
+}
+
+function compareFiltersFromParams(params: URLSearchParams) {
+  const nextFilters: CompareFilters = { ...initialCompareFilters };
+  let hasFilters = false;
+
+  compareUrlFields.forEach((field) => {
+    const value = params.get(field);
+    if (value !== null) {
+      nextFilters[field] = value;
+      hasFilters = true;
+    }
+  });
+
+  return { filters: nextFilters, hasFilters };
+}
+
+export function readRouteState(): RouteState {
+  const params = new URLSearchParams(window.location.search);
+  const activeView = validActiveView(params.get("view"));
+  const pitchRoute = pitchFiltersFromParams(params);
+  const compareRoute = compareFiltersFromParams(params);
+  const tab = params.get("tab");
+
+  return {
+    activeView,
+    pitchFilters: pitchRoute.filters,
+    explorerTab: tab === "locations" || tab === "movement" || tab === "log" ? tab : "overview",
+    compareFilters: compareRoute.filters,
+    profilePitcherId: params.get("pitcher_id") ?? "",
+    profilePitcherName: params.get("pitcher_name") ?? "",
+    profileSeason: params.get("season") ?? "",
+    profilePitchType: params.get("pitch_type") ?? "",
+    profileAnalysis: params.get("analysis") === "Outcomes" ? "Outcomes" : params.get("analysis") === "Tracking" ? "Tracking" : "Shape",
+    profileBucket: params.get("bucket") === "month" ? "month" : "game",
+    heatmapMode: validHeatmapMode(params.get("mode")),
+    compareHeatmapMode: validHeatmapMode(params.get("mode")),
+    hasPitchFilters: pitchRoute.hasFilters,
+    hasCompareFilters: compareRoute.hasFilters,
+    hasProfilePitcher: Boolean(params.get("pitcher_id") || params.get("pitcher_name")),
+  };
+}
+
+function appendFilterParams<T extends Record<string, string | string[] | undefined>>(
+  params: URLSearchParams,
+  filters: T,
+  initialValues: T,
+) {
+  Object.entries(filters).forEach(([key, value]) => {
+    const serializedValue = Array.isArray(value) ? value.filter(Boolean).join(",") : value?.trim();
+    const initialValue = initialValues[key]?.toString() ?? "";
+    if (serializedValue && serializedValue !== initialValue) {
+      params.set(key, serializedValue);
+    }
+  });
+}
+
+export function routeUrl(
+  activeView: ActiveView,
+  pitchFilters: PitchFilters,
+  compareFilters: CompareFilters,
+  profilePitcherId: string,
+  profilePitcherName: string,
+  profileSeason: string,
+  profilePitchType: string,
+  heatmapMode: HeatmapMode,
+  compareHeatmapMode: HeatmapMode,
+  profileAnalysis: ProfileAnalysis,
+  profileBucket: "game" | "month",
+  explorerTab: ExplorerTab = "overview",
+) {
+  const params = new URLSearchParams();
+  if (activeView !== "home") params.set("view", activeView);
+
+  if (activeView === "explorer") {
+    appendFilterParams(params, pitchFilters, initialFilters);
+    if (heatmapMode !== "all") params.set("mode", heatmapMode);
+    if (explorerTab !== "overview") params.set("tab", explorerTab);
+  }
+
+  if (activeView === "compare") {
+    appendFilterParams(params, compareFilters, initialCompareFilters);
+    if (compareHeatmapMode !== "all") params.set("mode", compareHeatmapMode);
+  }
+
+  if (activeView === "profile") {
+    if (profilePitcherId.trim()) params.set("pitcher_id", profilePitcherId.trim());
+    if (profilePitcherName.trim()) params.set("pitcher_name", profilePitcherName.trim());
+    if (profileSeason.trim()) params.set("season", profileSeason.trim());
+    if (profilePitchType.trim()) params.set("pitch_type", profilePitchType.trim());
+    if (profileAnalysis !== "Shape") params.set("analysis", profileAnalysis);
+    if (profileBucket !== "game") params.set("bucket", profileBucket);
+  }
+
+  const query = params.toString();
+  return `${window.location.pathname}${query ? `?${query}` : ""}${window.location.hash}`;
+}

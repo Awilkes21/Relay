@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import CompareDeltaHeatmap from "../components/CompareDeltaHeatmap";
 import CompareMovementChart from "../components/CompareMovementChart";
 import PitchHeatmap from "../components/PitchHeatmap";
@@ -7,6 +7,8 @@ import LoadingSkeleton from "../components/LoadingSkeleton";
 import PitcherCombobox from "../components/PitcherCombobox";
 import { formatPitchType, formatPitchTypeWithCode } from "../pitchTypes";
 import { countLabel } from "../text";
+import { COMPARISON_NAME_LIMIT } from "../savedComparisons";
+import type { SavedComparison } from "../api";
 
 type CompareViewContext = Record<string, any> & {
   activeCompareFilterList: any[];
@@ -20,7 +22,7 @@ type CompareViewContext = Record<string, any> & {
   drilldownA: any[];
   drilldownB: any[];
   pitchTypes: string[];
-  savedComparisons: any[];
+  savedComparisons: SavedComparison[];
   visiblePitchTypes: string[];
 };
 
@@ -29,8 +31,8 @@ type CompareViewProps = {
   context: CompareViewContext;
 };
 
-const strikeEventsDefinition = "Comparison strike events / all pitches: called_strike, foul, foul_bunt, foul_tip, missed_bunt, swinging_strike, swinging_strike_blocked. Balls in play are excluded from the numerator.";
-const whiffsDefinition = "Comparison whiffs / all pitches: swinging_strike and swinging_strike_blocked only. Missed bunts are excluded from the numerator; the denominator is pitches, not swings.";
+const strikeEventsDefinition = "Called and swinging strikes, fouls, foul bunts, foul tips and balls in play / all pitches. Excludes missed bunts.";
+const whiffsDefinition = "Swinging strikes, including blocked strikes, and missed bunts / all pitches, not swings.";
 
 function pitcherViewHB(value: number | null | undefined) {
   return value == null ? null : -value;
@@ -49,6 +51,11 @@ function CompareView({ hidden, context }: CompareViewProps) {
     updateCompareFilter,
     selectComparePitcher,
     compareOptions,
+    otherOptions,
+    secondPitcher,
+    presetYears,
+    selectedPresetYear,
+    setPresetSeason,
     hasComparePresetRange,
     setComparePreset,
     compareFields,
@@ -66,11 +73,15 @@ function CompareView({ hidden, context }: CompareViewProps) {
     comparisonName,
     setComparisonName,
     saveCurrentComparison,
+    comparisonSaveNotice,
+    removeSavedComparison,
+    openSavedComparison,
+    swapComparison,
+    clearComparisonScope,
     downloadCsv,
     visiblePitchTypes,
     savedComparisons,
     setCompareFilters,
-    runCompareSearch,
     setComparePitchTypes,
     pitchTypes,
     comparePitchTypes,
@@ -105,6 +116,8 @@ function CompareView({ hidden, context }: CompareViewProps) {
   const isFocusedResult = Boolean(focusedResultTarget);
   const activeFocusTarget = compareFocus?.target || focusedResultTarget;
   const [isSearchCollapsed, setIsSearchCollapsed] = useState(false);
+  const firstDateInput = useRef<HTMLInputElement>(null);
+  const secondDateInput = useRef<HTMLInputElement>(null);
   const [collapsedSections, setCollapsedSections] = useState({
     savedComparisons: true,
     periodHeatmaps: true,
@@ -115,6 +128,7 @@ function CompareView({ hidden, context }: CompareViewProps) {
   const [autoHeatmapRequestKey, setAutoHeatmapRequestKey] = useState("");
   const sampleTableRowCount = 25;
   const hasCompareHeatmaps = Boolean(compareHeatmapA && compareHeatmapB);
+  const hasBothSamples = Boolean(comparison?.period_a.metrics.pitch_count && comparison?.period_b.metrics.pitch_count);
 
   useEffect(() => {
     if (comparison) {
@@ -170,7 +184,7 @@ function CompareView({ hidden, context }: CompareViewProps) {
     if (
       !wantsHeatmaps ||
       hidden ||
-      !comparison ||
+      !hasBothSamples ||
       hasCompareHeatmaps ||
       isCompareHeatmapLoading
     ) {
@@ -192,6 +206,7 @@ function CompareView({ hidden, context }: CompareViewProps) {
     compareFilters,
     compareHeatmapMode,
     comparison,
+    hasBothSamples,
     hasCompareHeatmaps,
     hidden,
     isCompareHeatmapLoading,
@@ -210,7 +225,8 @@ function CompareView({ hidden, context }: CompareViewProps) {
   }
 
   function shouldShowResult(targets: string[]) {
-    return !isFocusedResult || targets.includes(focusedResultTarget);
+    return (hasBothSamples || targets.includes("summary")) &&
+      (!isFocusedResult || targets.includes(focusedResultTarget));
   }
 
   function compareArmAngleQualityNote() {
@@ -248,40 +264,9 @@ function CompareView({ hidden, context }: CompareViewProps) {
     return selectedTypes.map((pitchType: string) => formatPitchTypeWithCode(pitchType)).join(", ");
   }
 
-  function compareTimeSummary() {
-    if (!comparison) return "No comparison loaded";
-
-    const periodAStart = comparison.period_a.start;
-    const periodAEnd = comparison.period_a.end;
-    const periodBStart = comparison.period_b.start;
-    const periodBEnd = comparison.period_b.end;
-    const periodASeason =
-      periodAStart && periodAEnd && periodAStart.slice(0, 4) === periodAEnd.slice(0, 4)
-        ? periodAStart.slice(0, 4)
-        : null;
-    const periodBSeason =
-      periodBStart && periodBEnd && periodBStart.slice(0, 4) === periodBEnd.slice(0, 4)
-        ? periodBStart.slice(0, 4)
-        : null;
-
-    if (periodASeason && periodBSeason && periodASeason !== periodBSeason) {
-      const bLooksPartial =
-        compareDateRange?.last_game_date &&
-        periodBEnd === compareDateRange.last_game_date &&
-        periodBEnd.slice(0, 4) === periodBSeason;
-      return `${periodASeason} vs ${periodBSeason}${bLooksPartial ? " so far" : ""}`;
-    }
-
-    return `${formatShortDateRange(periodAStart, periodAEnd)} vs ${formatShortDateRange(periodBStart, periodBEnd)}`;
-  }
-
-  function collapsedCompareSummary() {
-    return [
-      searchFiltersPitcherName(compareFilters),
-      compareTimeSummary(),
-      comparePitchScopeLabel(),
-      batterSideLabel(compareFilters.batter_hand),
-    ].join(" | ");
+  function comparisonNameLabel() {
+    const first = compareDateRange ? formatPersonName(compareDateRange.player_name) : searchFiltersPitcherName(compareFilters);
+    return secondPitcher ? first + " vs " + formatPersonName(secondPitcher.player_name) : first;
   }
 
   function paddedPitchSamples(pitches: any[]) {
@@ -308,8 +293,11 @@ function CompareView({ hidden, context }: CompareViewProps) {
     return comparison?.[`period_${period}`].metrics.pitch_usage[pitchType]?.count ?? 0;
   }
 
+  const labelA = secondPitcher && compareDateRange ? formatPersonName(compareDateRange.player_name) : "Period 1";
+  const labelB = secondPitcher ? formatPersonName(secondPitcher.player_name) : "Period 2";
+
   function pitchSampleLabel(pitchType: string) {
-    return `Period 1 n=${pitchCount("a", pitchType)}, Period 2 n=${pitchCount("b", pitchType)}`;
+    return `${labelA} n=${pitchCount("a", pitchType)}, ${labelB} n=${pitchCount("b", pitchType)}`;
   }
 
   function sampleCountCell(period: "a" | "b", pitchType: string) {
@@ -338,7 +326,7 @@ function CompareView({ hidden, context }: CompareViewProps) {
 
   function topPitchTypeDelta(
     values: Record<string, number | null | undefined>,
-    minimumCount = 0,
+    minimumCount = 10,
   ) {
     return Object.entries(values)
       .filter((entry): entry is [string, number] =>
@@ -357,25 +345,28 @@ function CompareView({ hidden, context }: CompareViewProps) {
     Object.entries(comparison.deltas.pitch_usage as Record<string, { rate: number | null | undefined }>).forEach(([pitchType, metric]) => {
       usageRates[pitchType] = metric.rate;
     });
+    const direction = (delta: number) => secondPitcher
+      ? (delta > 0 ? "was higher by" : "was lower by")
+      : (delta > 0 ? "rose" : "fell");
     const usageDelta = topPitchTypeDelta(usageRates);
 
     if (usageDelta && Math.abs(usageDelta[1]) >= 0.005) {
       insights.push(
-        `${formatPitchType(usageDelta[0])} usage ${usageDelta[1] > 0 ? "rose" : "fell"} ${Math.abs(usageDelta[1] * 100).toFixed(1)} percentage points (${pitchSampleLabel(usageDelta[0])}).`,
+        `${formatPitchType(usageDelta[0])} usage ${direction(usageDelta[1])} ${Math.abs(usageDelta[1] * 100).toFixed(1)} percentage points (${pitchSampleLabel(usageDelta[0])}).`,
       );
     }
 
     const velocityDelta = topPitchTypeDelta(comparison.deltas.average_velocity, 10);
     if (velocityDelta && Math.abs(velocityDelta[1]) >= 0.3) {
       insights.push(
-        `${formatPitchType(velocityDelta[0])} mean velocity ${velocityDelta[1] > 0 ? "rose" : "fell"} ${Math.abs(velocityDelta[1]).toFixed(1)} mph (${pitchSampleLabel(velocityDelta[0])}).`,
+        `${formatPitchType(velocityDelta[0])} mean velocity ${direction(velocityDelta[1])} ${Math.abs(velocityDelta[1]).toFixed(1)} mph (${pitchSampleLabel(velocityDelta[0])}).`,
       );
     }
 
     const spinDelta = topPitchTypeDelta(comparison.deltas.average_spin_rate, 10);
     if (spinDelta && Math.abs(spinDelta[1]) >= 50) {
       insights.push(
-        `${formatPitchType(spinDelta[0])} mean spin ${spinDelta[1] > 0 ? "rose" : "fell"} ${Math.abs(spinDelta[1]).toFixed(0)} rpm (${pitchSampleLabel(spinDelta[0])}).`,
+        `${formatPitchType(spinDelta[0])} mean spin ${direction(spinDelta[1])} ${Math.abs(spinDelta[1]).toFixed(0)} rpm (${pitchSampleLabel(spinDelta[0])}).`,
       );
     }
 
@@ -391,7 +382,7 @@ function CompareView({ hidden, context }: CompareViewProps) {
           <div className="section-heading">
             <div>
               <h2 id="compare-title">Pitcher Compare</h2>
-              <p>Pitch mix, movement, and outcomes across two periods.</p>
+              <p>Pitch mix, movement, and outcomes across pitchers or periods.</p>
             </div>
             <div className="section-heading-actions">
               {shareNotice ? <span>{shareNotice}</span> : null}
@@ -408,24 +399,94 @@ function CompareView({ hidden, context }: CompareViewProps) {
             </div>
           ) : null}
 
-          {comparison && !isFocusedResult ? (
-            <div className="collapsed-search-bar">
-              <div>
-              <span>Comparison Setup</span>
-                <strong>{collapsedCompareSummary()}</strong>
+          {!isFocusedResult && savedComparisons.length > 0 ? (
+            <div className="collapsible-strip saved-comparisons">
+              <div className="collapsible-strip-heading">
+                <div>
+                  <span>Saved Comparisons</span>
+                  <strong>{countLabel(savedComparisons.length, "saved comparison")}</strong>
+                </div>
+                <button
+                  aria-expanded={!collapsedSections.savedComparisons}
+                  aria-controls="saved-comparison-list"
+                  aria-label={collapsedSections.savedComparisons ? "Expand saved comparisons" : "Collapse saved comparisons"}
+                  className="disclosure-button"
+                  onClick={() => toggleSection("savedComparisons")}
+                  title={collapsedSections.savedComparisons ? "Expand" : "Collapse"}
+                  type="button"
+                >
+                  {disclosureIcon(collapsedSections.savedComparisons)}
+                </button>
               </div>
-              <button
-                aria-expanded={!isSearchCollapsed}
-                className="secondary-button"
-                onClick={() => setIsSearchCollapsed((current) => !current)}
-                type="button"
-              >
-                {isSearchCollapsed ? "Edit Comparison" : "Hide Setup"}
-              </button>
+              <ul id="saved-comparison-list" className="saved-comparison-list" hidden={collapsedSections.savedComparisons}>
+                {savedComparisons.map((saved) => (
+                  <li key={saved.id}>
+                    <button className="saved-comparison-open" type="button" disabled={isComparing}
+                      onClick={() => openSavedComparison(saved)}>
+                      {saved.name}
+                    </button>
+                    <button className="icon-action-button" type="button"
+                      aria-label={`Remove ${saved.name}`} title="Remove saved comparison"
+                      onClick={() => removeSavedComparison(saved.id)}>
+                      <Icon name="x" />
+                    </button>
+                  </li>
+                ))}
+              </ul>
             </div>
+          ) : null}
+          <div role="status" className="comparison-save-notice">{comparisonSaveNotice}</div>
+
+          {comparison && !isFocusedResult ? (
+            <header className="compare-result-header">
+              <div className="matchup-identity">
+                {!secondPitcher ? <h3>{comparisonNameLabel()}</h3> : null}
+                <dl className="period-key matchup-periods">
+                  {(["a", "b"] as const).map(side => {
+                    const label = side === "a" ? labelA : labelB;
+                    const { start, end } = comparison[`period_${side}`];
+                    return (
+                      <div className={`matchup-side matchup-side--${side}`} key={side}>
+                        <dt><button className="comparison-profile-link" type="button"
+                          onClick={() => openComparePitcherProfile(side)}
+                          aria-label={`Open ${label} profile`}>{label}</button></dt>
+                        <dd>{formatShortDateRange(start, end)}</dd>
+                      </div>
+                    );
+                  })}
+                </dl>
+                <p className="matchup-scope">{comparePitchScopeLabel()} | {batterSideLabel(compareFilters.batter_hand)}</p>
+              </div>
+              <div className="matchup-actions">
+                <div className="section-heading-actions">
+                  <button className="icon-action-button" type="button" onClick={swapComparison}
+                    aria-label="Swap comparison sides" title="Swap comparison sides">
+                    <Icon name="arrowLeftRight" />
+                  </button>
+                  <button className="secondary-button" type="button"
+                    aria-expanded={!isSearchCollapsed} aria-controls="compare-setup"
+                    onClick={() => setIsSearchCollapsed(current => !current)}>
+                    {isSearchCollapsed ? "Edit Comparison" : "Hide Setup"}
+                  </button>
+                </div>
+                {hasBothSamples ? <details className="matchup-save">
+                  <summary>Save comparison</summary>
+                  <form className="save-row" onSubmit={event => {
+                    event.preventDefault();
+                    saveCurrentComparison();
+                  }}>
+                    <input aria-label="Comparison name" placeholder="Name this comparison"
+                      maxLength={COMPARISON_NAME_LIMIT} value={comparisonName}
+                      onChange={event => setComparisonName(event.target.value)} />
+                    <button className="secondary-button" disabled={!comparisonName.trim()} type="submit">Save</button>
+                  </form>
+                </details> : null}
+              </div>
+            </header>
           ) : null}
 
           <form
+            id="compare-setup"
             className={isSearchCollapsed ? "filter-panel compare-workflow is-collapsed" : "filter-panel compare-workflow"}
             hidden={isSearchCollapsed || isFocusedResult}
             onSubmit={handleCompare}
@@ -445,8 +506,7 @@ function CompareView({ hidden, context }: CompareViewProps) {
               <div className="compare-step-heading">
                 <span>1</span>
                 <div>
-                  <h3>Choose Pitcher</h3>
-                  <p>Start with one cached pitcher so every period, pitch type, and game option stays valid.</p>
+                  <h3>Choose pitchers</h3>
                 </div>
               </div>
               <div className="filter-grid compare-filter-grid">
@@ -467,6 +527,16 @@ function CompareView({ hidden, context }: CompareViewProps) {
                     value={compareFilters.pitcher_name}
                   />
                 </label>
+                <label className="filter-field">
+                  <span>Compare against</span>
+                  <select disabled={!compareDateRange} value={compareFilters.b_pitcher_id ?? ""}
+                    onChange={event => updateCompareFilter("b_pitcher_id", event.target.value)}>
+                    <option value="">Same pitcher</option>
+                    {pitchers.filter((p: { pitcher: number }) => p.pitcher !== compareDateRange?.pitcher)
+                      .map((p: { pitcher: number; player_name: string }) =>
+                        <option key={p.pitcher} value={p.pitcher}>{formatPersonName(p.player_name)}</option>)}
+                  </select>
+                </label>
               </div>
             </section>
             <section className="filter-group compare-step">
@@ -482,7 +552,7 @@ function CompareView({ hidden, context }: CompareViewProps) {
                   <span>Pitch Types</span>
                   <div className="compare-pitch-scope-list" aria-label="Pitch type scope">
                     {compareOptions.pitch_types.length > 0 ? (
-                      compareOptions.pitch_types.map((pitchType) => {
+                      [...new Set([...compareOptions.pitch_types, ...otherOptions.pitch_types])].map((pitchType) => {
                         const isSelected = selectedScopePitchTypes.includes(pitchType);
                         return (
                           <button
@@ -542,20 +612,34 @@ function CompareView({ hidden, context }: CompareViewProps) {
                   <p>Use presets for common splits, or pick one game or date range for each period.</p>
                 </div>
               </div>
-              <div className="preset-row compare-preset-row">
+              <div className="compare-season">
+                <label className="filter-field">
+                  <span>{secondPitcher ? "Shared season" : "Preset season"}</span>
+                  <select disabled={!presetYears.length} value={selectedPresetYear ?? ""}
+                    onChange={event => setPresetSeason(event.target.value)}>
+                    {!presetYears.length && <option value="">No available seasons</option>}
+                    {presetYears.map((year: string) => <option key={year}>{year}</option>)}
+                  </select>
+                </label>
+                {secondPitcher && <button className="secondary-button" type="button"
+                  disabled={!selectedPresetYear} onClick={() => setComparePreset("previous_current_season")}>
+                  Use full season
+                </button>}
+              </div>
+              {!secondPitcher && <div className="preset-row compare-preset-row">
                 <button
                   disabled={!hasComparePresetRange("previous_current_season", compareDateRange)}
                   type="button"
                   onClick={() => setComparePreset("previous_current_season")}
                 >
-                  Previous Season vs Current Season
+                  Previous vs selected season
                 </button>
                 <button
                   disabled={!hasComparePresetRange("previous_current_ytd", compareDateRange)}
                   type="button"
                   onClick={() => setComparePreset("previous_current_ytd")}
                 >
-                  Prior YTD vs Current YTD
+                  Match elapsed days
                 </button>
                 <button
                   disabled={!hasComparePresetRange("last30_previous30", compareDateRange)}
@@ -576,11 +660,14 @@ function CompareView({ hidden, context }: CompareViewProps) {
                   type="button"
                   onClick={() => setComparePreset("season_first_second")}
                 >
-                  First Half vs Second Half
+                  First vs second half of date range
                 </button>
-              </div>
+              </div>}
               <div className="compare-period-layout">
                 {(["a", "b"] as const).map((periodKey) => {
+                  const isSecond = periodKey === "b" && secondPitcher;
+                  const owner = isSecond ? secondPitcher : compareDateRange;
+                  const options = isSecond ? otherOptions : compareOptions;
                   const periodFields = compareFields.filter((field) =>
                     field.name.startsWith(periodKey),
                   );
@@ -591,7 +678,7 @@ function CompareView({ hidden, context }: CompareViewProps) {
                   return (
                     <section className="compare-period-card" key={periodKey}>
                       <div className="compare-period-card-heading">
-                        <h4>Period {periodNumber}</h4>
+                        <h4>Period {periodNumber}{secondPitcher && owner ? ": " + formatPersonName(owner.player_name) : ""}</h4>
                         <span>{start && end ? formatShortDateRange(start, end) : "Choose dates"}</span>
                       </div>
                       <div className="filter-grid compare-period-grid">
@@ -609,7 +696,7 @@ function CompareView({ hidden, context }: CompareViewProps) {
                                 }
                               >
                                 <option value="">Choose Game</option>
-                                {compareOptions.game_dates.map((game) => (
+                                {options.game_dates.map((game: (typeof compareOptions.game_dates)[number]) => (
                                   <option key={`${field.name}-${game.game_date}`} value={game.game_date}>
                                     {[
                                       formatShortDate(game.game_date),
@@ -628,11 +715,12 @@ function CompareView({ hidden, context }: CompareViewProps) {
                             ) : (
                               <input
                                 aria-label={field.label}
+                                ref={field.name === "a_start" ? firstDateInput : field.name === "b_start" ? secondDateInput : undefined}
                                 disabled={!compareDateRange}
                                 name={field.name}
                                 type={field.type}
-                                min={field.type === "date" ? compareDateRange?.first_game_date : undefined}
-                                max={field.type === "date" ? compareDateRange?.last_game_date : undefined}
+                                min={field.type === "date" ? owner?.first_game_date : undefined}
+                                max={field.type === "date" ? owner?.last_game_date : undefined}
                                 value={compareFilters[field.name]}
                                 onChange={(event) =>
                                   updateCompareFilter(field.name, event.target.value)
@@ -682,7 +770,7 @@ function CompareView({ hidden, context }: CompareViewProps) {
               <button
                 className="secondary-button"
                 disabled={!compareDateRange}
-                onClick={openComparePitcherProfile}
+                onClick={() => openComparePitcherProfile()}
                 type="button"
               >
                 Open Pitcher Profile
@@ -695,70 +783,90 @@ function CompareView({ hidden, context }: CompareViewProps) {
 
           {!isComparing && comparison ? (
             <>
-              <div className="compare-result-header">
-                <div>
-                  <h3>
-                    {searchFiltersPitcherName(compareFilters)}
-                  </h3>
-                  <dl className="period-key">
-                    <div><dt>Period 1</dt><dd>{formatShortDateRange(comparison.period_a.start, comparison.period_a.end)}</dd></div>
-                    <div><dt>Period 2</dt><dd>{formatShortDateRange(comparison.period_b.start, comparison.period_b.end)}</dd></div>
-                  </dl>
-                </div>
-                <div className="save-row">
-                  <input
-                    aria-label="Comparison name"
-                    id="compare-save-name"
-                    placeholder="Name this comparison"
-                    value={comparisonName}
-                    onChange={(event) => setComparisonName(event.target.value)}
-                  />
-                  <button className="secondary-button" onClick={saveCurrentComparison} type="button">
-                    Save
-                  </button>
-                </div>
-              </div>
-              {savedComparisons.length > 0 ? (
-                <div className="collapsible-strip">
-                  <div className="collapsible-strip-heading">
-                    <div>
-                      <span>Saved Comparisons</span>
-                      <strong>{countLabel(savedComparisons.length, "saved comparison")}</strong>
-                    </div>
-                    <button
-                      aria-expanded={!collapsedSections.savedComparisons}
-                      aria-label={
-                        collapsedSections.savedComparisons
-                          ? "Expand saved comparisons"
-                          : "Collapse saved comparisons"
-                      }
-                      className="disclosure-button"
-                      onClick={() => toggleSection("savedComparisons")}
-                      title={collapsedSections.savedComparisons ? "Expand" : "Collapse"}
-                      type="button"
-                    >
-                      {disclosureIcon(collapsedSections.savedComparisons)}
-                    </button>
+              {!hasBothSamples ? (
+                <div className="compare-empty-note" role="status">
+                  <div>
+                    <strong>No matching pitches in {
+                      comparison.period_a.metrics.pitch_count ? labelB :
+                      comparison.period_b.metrics.pitch_count ? labelA : "either sample"
+                    }</strong>
+                    <p>{countLabel(comparison.period_a.metrics.pitch_count, "pitch")} in {labelA} / {countLabel(comparison.period_b.metrics.pitch_count, "pitch")} in {labelB}</p>
                   </div>
-                  <div className="saved-row" hidden={collapsedSections.savedComparisons}>
-                    {savedComparisons.map((saved) => (
-                      <button
-                        key={saved.id}
-                        onClick={() => {
-                          void runCompareSearch(saved.filters);
-                        }}
-                        type="button"
-                      >
-                        {saved.name}
-                      </button>
-                    ))}
+                  <div className="section-heading-actions">
+                    <button className="secondary-button" type="button" onClick={() => {
+                      setIsSearchCollapsed(false);
+                      const input = comparison.period_a.metrics.pitch_count ? secondDateInput : firstDateInput;
+                      window.requestAnimationFrame(() => input.current?.focus());
+                    }}>Adjust dates</button>
+                    {compareFilters.pitch_type || compareFilters.batter_hand ? (
+                      <button className="secondary-button" type="button" onClick={clearComparisonScope}>Compare all pitches</button>
+                    ) : null}
                   </div>
                 </div>
               ) : null}
-              {!isFocusedResult ? (
+              {shouldShowResult(["summary"]) ? (
+              <section className="compare-context focus-scroll-target" id="relay-compare-summary" aria-labelledby="compare-context-title">
+                <h3 id="compare-context-title">{secondPitcher ? "Pitcher comparison" : "Period comparison"}</h3>
+                <div className="table-wrap">
+                  <table className="mini-table" style={{ fontVariantNumeric: "tabular-nums" }}>
+                    <caption>All matching pitches. {secondPitcher ? "Difference" : "Change"} = {labelB} minus {labelA}; rates in percentage points.</caption>
+                    <thead>
+                      <tr>
+                        <th scope="col">Metric</th>
+                        <th scope="col"><span className="matchup-marker matchup-marker--a" aria-hidden="true" />{labelA}</th>
+                        <th scope="col"><span className="matchup-marker matchup-marker--b" aria-hidden="true" />{labelB}</th>
+                        <th scope="col">{secondPitcher ? "Difference" : "Change"}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr>
+                        <th scope="row">Pitches</th>
+                        <td>{comparison.period_a.metrics.pitch_count}</td>
+                        <td>{comparison.period_b.metrics.pitch_count}</td>
+                        <td>{hasBothSamples ? formatDeltaWithUnit(comparison.deltas.pitch_count, "number", "", 0) : "-"}</td>
+                      </tr>
+                      {[
+                        { key: "strike_rate", label: "Strike events / pitch", definition: strikeEventsDefinition },
+                        { key: "whiff_rate", label: "Whiffs / pitch", definition: whiffsDefinition },
+                        { key: "zone_rate", label: "Zone rate", definition: "Pitches inside a fixed zone (plate_x -0.83 to 0.83 ft, plate_z 1.5 to 3.5 ft) / pitches with both location coordinates." },
+                      ].map((metric) => (
+                        <tr key={metric.key}>
+                          <th scope="row"><abbr title={metric.definition}>{metric.label}</abbr></th>
+                          <td>{formatRate(comparison.period_a.metrics[metric.key])}</td>
+                          <td>{formatRate(comparison.period_b.metrics[metric.key])}</td>
+                          <td>{formatDelta(comparison.deltas[metric.key], "rate")}</td>
+                        </tr>
+                      ))}
+                      <tr>
+                        <th scope="row">Mean arm angle (deg)</th>
+                        <td>{formatNumber(comparison.period_a.metrics.arm_angle, 1)}</td>
+                        <td>{formatNumber(comparison.period_b.metrics.arm_angle, 1)}</td>
+                        <td>{formatDeltaWithUnit(comparison.deltas.arm_angle, "number", "", 1)}</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+                {hasBothSamples && (
+                  <>
+                    <ul className="compare-insights">{comparisonInsightItems().map(insight => <li key={insight}>{insight}</li>)}</ul>
+                    <details className="profile-methodology">
+                      <summary>Sample &amp; rate notes</summary>
+                      <p>Highlights require at least 10 pitches of that type in both samples. Pitch totals include pitches with missing measurements.</p>
+                    </details>
+                  </>
+                )}
+                {hasBothSamples && lowSamplePitchTypes.length > 0 ? (
+                  <p className="contextual-quality-note">
+                    Low sample (1-9 pitches): {lowSamplePitchTypes.map((pitchType) => `${formatPitchType(pitchType)} (${pitchSampleLabel(pitchType)})`).join("; ")}. Usage and other estimates may be unstable.
+                  </p>
+                ) : null}
+              </section>
+              ) : null}
+
+              {!isFocusedResult && hasBothSamples ? (
               <div className="display-pitch-filter-row">
                 <div className="display-pitch-filter-heading">
-                  <span>Display</span>
+                  <span>Pitch-type views</span>
                   <strong>{visiblePitchTypes.length} / {pitchTypes.length} pitch types</strong>
                 </div>
                 <div className="display-pitch-filter-actions">
@@ -772,6 +880,7 @@ function CompareView({ hidden, context }: CompareViewProps) {
                   <button
                     className="secondary-button compact-action-button"
                     onClick={() => setComparePitchTypes([])}
+                    disabled={!visiblePitchTypes.length}
                     type="button"
                   >
                     Clear
@@ -802,69 +911,18 @@ function CompareView({ hidden, context }: CompareViewProps) {
                 </div>
               </div>
               ) : null}
-              {shouldShowResult(["summary"]) ? (
-              <section className="compare-context focus-scroll-target" id="relay-compare-summary" aria-labelledby="compare-context-title">
-                <h3 id="compare-context-title">Period comparison</h3>
-                <div className="table-wrap">
-                  <table className="mini-table" style={{ fontVariantNumeric: "tabular-nums" }}>
-                    <caption>All matching pitches. Change = Period 2 minus Period 1; rate changes in percentage points.</caption>
-                    <thead>
-                      <tr>
-                        <th scope="col">Metric</th>
-                        <th scope="col">Period 1</th>
-                        <th scope="col">Period 2</th>
-                        <th scope="col">Change</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      <tr>
-                        <th scope="row">Pitches</th>
-                        <td>{comparison.period_a.metrics.pitch_count}</td>
-                        <td>{comparison.period_b.metrics.pitch_count}</td>
-                        <td>{formatDeltaWithUnit(comparison.deltas.pitch_count, "number", "", 0)}</td>
-                      </tr>
-                      {[
-                        { key: "strike_rate", label: "Strike events / pitch", definition: strikeEventsDefinition },
-                        { key: "whiff_rate", label: "Whiffs / pitch", definition: whiffsDefinition },
-                        { key: "zone_rate", label: "Zone rate", definition: "Pitches inside a fixed zone (plate_x -0.83 to 0.83 ft, plate_z 1.5 to 3.5 ft) / pitches with both location coordinates." },
-                      ].map((metric) => (
-                        <tr key={metric.key}>
-                          <th scope="row"><abbr title={metric.definition}>{metric.label}</abbr></th>
-                          <td>{formatRate(comparison.period_a.metrics[metric.key])}</td>
-                          <td>{formatRate(comparison.period_b.metrics[metric.key])}</td>
-                          <td>{formatDelta(comparison.deltas[metric.key], "rate")}</td>
-                        </tr>
-                      ))}
-                      <tr>
-                        <th scope="row">Mean arm angle (deg)</th>
-                        <td>{formatNumber(comparison.period_a.metrics.arm_angle, 1)}</td>
-                        <td>{formatNumber(comparison.period_b.metrics.arm_angle, 1)}</td>
-                        <td>{formatDeltaWithUnit(comparison.deltas.arm_angle, "number", "", 1)}</td>
-                      </tr>
-                    </tbody>
-                  </table>
-                </div>
-                <p>{comparisonInsightItems().join(" ")}</p>
-                <p className="field-help">
-                  Descriptive changes, not evidence of improvement. Velocity/spin highlights require at least 10 pitches of the type in each period; pitch totals are not counts of non-missing measurements.
-                </p>
-                {lowSamplePitchTypes.length > 0 ? (
-                  <p className="contextual-quality-note">
-                    Low sample (1-9 pitches): {lowSamplePitchTypes.map((pitchType) => `${formatPitchType(pitchType)} (${pitchSampleLabel(pitchType)})`).join("; ")}. Usage and other estimates may be unstable.
-                  </p>
-                ) : null}
-              </section>
+              {hasBothSamples && !visiblePitchTypes.length && !isFocusedResult ? (
+                <p className="inline-note" role="status">No pitch types selected.</p>
               ) : null}
-
               <div className={isFocusedResult ? "compare-visuals compare-visuals--focused" : "compare-visuals"}>
-              {shouldShowResult(["movement", "movement_diff"]) ? (
+              {visiblePitchTypes.length > 0 && shouldShowResult(["movement", "movement_diff"]) ? (
               <div className="focus-scroll-target" id="relay-compare-movement">
                 {compareArmAngleQualityNote()}
                 <CompareMovementChart
                   comparison={comparison}
                   visiblePitchTypes={visiblePitchTypes}
-                  periodALabel="Period 1"
-                  periodBLabel="Period 2"
+                  periodALabel={labelA}
+                  periodBLabel={labelB}
                 />
               </div>
               ) : null}
@@ -879,7 +937,7 @@ function CompareView({ hidden, context }: CompareViewProps) {
                   periodAEnd={comparison.period_a.end}
                   periodBStart={comparison.period_b.start}
                   periodBEnd={comparison.period_b.end}
-                  pitcherHand={comparison.pitcher_hand}
+                  pitcherHand={comparison.period_a.metrics.pitcher_hand === comparison.period_b.metrics.pitcher_hand ? comparison.pitcher_hand : null}
                   pitchType={compareFilters.pitch_type}
                   batterHand={compareFilters.batter_hand}
                 />
@@ -925,8 +983,8 @@ function CompareView({ hidden, context }: CompareViewProps) {
                   mode={compareHeatmapMode}
                   isLoading={isCompareHeatmapLoading}
                   onModeChange={updateCompareHeatmapMode}
-                  pitcherHand={comparison.pitcher_hand}
-                  title="Period 1 Heatmap"
+                  pitcherHand={comparison.period_a.metrics.pitcher_hand}
+                  title={labelA + " Heatmap"}
                 />
                 <PitchHeatmap
                   collapsible={false}
@@ -934,13 +992,13 @@ function CompareView({ hidden, context }: CompareViewProps) {
                   mode={compareHeatmapMode}
                   isLoading={isCompareHeatmapLoading}
                   onModeChange={updateCompareHeatmapMode}
-                  pitcherHand={comparison.pitcher_hand}
-                  title="Period 2 Heatmap"
+                  pitcherHand={comparison.period_b.metrics.pitcher_hand}
+                  title={labelB + " Heatmap"}
                 />
               </div>
               ) : null}
 
-              {shouldShowResult(["period_tables"]) ? (
+              {visiblePitchTypes.length > 0 && shouldShowResult(["period_tables"]) ? (
               <div className="results-header focus-scroll-target" id="relay-period-tables">
                 <h3>Period Tables</h3>
                 <div className="results-header-actions">
@@ -958,10 +1016,10 @@ function CompareView({ hidden, context }: CompareViewProps) {
               </div>
               ) : null}
 
-              {shouldShowResult(["period_tables"]) ? (
+              {visiblePitchTypes.length > 0 && shouldShowResult(["period_tables"]) ? (
               <div className="comparison-panels" hidden={collapsedSections.periodTables && !isFocusedResult}>
                 <section className="comparison-panel">
-                  <h3>Period 1</h3>
+                  <h3>{labelA}</h3>
                   <div className="summary-row">
                     <span>Pitches</span>
                     <strong>{comparison.period_a.metrics.pitch_count}</strong>
@@ -1045,7 +1103,7 @@ function CompareView({ hidden, context }: CompareViewProps) {
                 </section>
 
                 <section className="comparison-panel">
-                  <h3>Period 2</h3>
+                  <h3>{labelB}</h3>
                   <div className="summary-row">
                     <span>Pitches</span>
                     <strong>{comparison.period_b.metrics.pitch_count}</strong>
@@ -1130,9 +1188,9 @@ function CompareView({ hidden, context }: CompareViewProps) {
               </div>
               ) : null}
 
-              {shouldShowResult(["table", "comparison_table"]) ? (
+              {visiblePitchTypes.length > 0 && shouldShowResult(["table", "comparison_table"]) ? (
               <div className="results-header focus-scroll-target" id="relay-comparison-table">
-                <h3>Pitch Type Changes</h3>
+                <h3>{secondPitcher ? "Pitch Type Differences" : "Pitch Type Changes"}</h3>
                 <div className="results-header-actions">
                   <button
                     className="secondary-button compact-action-button"
@@ -1173,7 +1231,7 @@ function CompareView({ hidden, context }: CompareViewProps) {
                 </div>
               </div>
               ) : null}
-              {shouldShowResult(["table", "comparison_table"]) ? (
+              {visiblePitchTypes.length > 0 && shouldShowResult(["table", "comparison_table"]) ? (
               <div className="table-wrap" hidden={collapsedSections.diffTable && !isFocusedResult}>
                 <table className="comparison-table" style={{ fontVariantNumeric: "tabular-nums" }}>
                   <caption>
@@ -1328,7 +1386,7 @@ function CompareView({ hidden, context }: CompareViewProps) {
                 </table>
               </div>
               ) : null}
-              {drilldownPitchType && shouldShowResult(["drilldown"]) ? (
+              {drilldownPitchType && visiblePitchTypes.includes(drilldownPitchType) && shouldShowResult(["drilldown"]) ? (
                 <section className="chart-panel focus-scroll-target" id="relay-drilldown">
                   <div className="chart-heading">
                     <div>
@@ -1598,17 +1656,15 @@ function CompareView({ hidden, context }: CompareViewProps) {
                 </section>
               ) : null}
             </>
-          ) : (
+          ) : !isComparing && !compareError ? (
             <div className="empty-state bordered-empty">
               <p>
-                {isComparing
-                  ? "Loading comparison..."
-                  : isFocusedResult
+                {isFocusedResult
                     ? "No comparison matched this query. Try removing or modifying some filters."
                   : "Choose two date ranges to compare a pitcher's profile."}
               </p>
             </div>
-          )}
+          ) : null}
       </section>
   );
 }

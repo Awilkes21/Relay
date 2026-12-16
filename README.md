@@ -10,10 +10,10 @@ The core idea is query-first baseball analysis: ask for a pitcher, pitch type, c
 - Queries cached data through a FastAPI backend using DuckDB.
 - Provides a React + TypeScript frontend with:
   - Ask Relay natural-language query entry
-  - Pitcher Profile cached range, arsenal, and game-trend view
+  - Pitcher Profile with available seasons, arsenal, MLB velocity percentiles and game trends
   - Pitch Explorer filters, tables, heatmaps, strike-zone views, and movement charts
-  - Pitcher comparison workflow with period presets, movement diff, heatmaps, and pitch-type deltas
-- Keeps natural language deterministic for now by translating text into safe structured skill calls. Relay does not generate raw SQL.
+  - Compare two pitchers in one season or one pitcher across periods, with movement, heatmaps and pitch-type differences
+- Translates questions into validated research actions using built-in rules or an optional local language model. Neither path generates SQL.
 
 ## Repository Layout
 
@@ -171,4 +171,4 @@ See [docs/deployment.md](docs/deployment.md) for deployment notes.
 
 - `data/statcast.parquet` and `data/statcast_manifest.json` are local cache artifacts, not source-controlled app code.
 - MLBAM pitcher ID is the canonical identity; names are display/search labels.
-- The current natural-language layer is rule-based by design. A model-backed parser can be added later as long as it emits the same validated skill-call shape.
+- Ask Relay works without a model or API key. For more conversational phrasing on your own computer, see [setting up local Ollama](docs/natural-language.md#optional-local-model-windows).

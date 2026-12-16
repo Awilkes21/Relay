@@ -21,6 +21,15 @@ from app.services.pitch_compare_service import (
 
 
 class PitchCompareServiceTests(unittest.TestCase):
+    def test_usage_delta_distinguishes_an_empty_sample_from_no_pitches_of_a_type(self):
+        fastballs = _summarize_period([{"pitch_type": "FF"}])
+        sliders = _summarize_period([{"pitch_type": "SL"}])
+        empty = _summarize_period([])
+
+        self.assertEqual(_period_delta(fastballs, sliders)["pitch_usage"]["FF"]["rate"], -1.0)
+        self.assertIsNone(_period_delta(fastballs, empty)["pitch_usage"]["FF"]["rate"])
+        self.assertIsNone(_period_delta(empty, fastballs)["pitch_usage"]["FF"]["rate"])
+
     def test_summarizes_pitch_usage_velocity_and_rates(self):
         summary = _summarize_period(
             [

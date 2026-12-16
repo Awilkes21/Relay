@@ -13,23 +13,12 @@ from app.db.statcast import (
 )
 from app.services.pitch_query_service import (
     DEFAULT_STATCAST_PARQUET,
+    STRIKE_DESCRIPTIONS,
+    WHIFF_DESCRIPTIONS,
     _rows_to_dicts,
 )
 
 
-STRIKE_DESCRIPTIONS = {
-    "called_strike",
-    "foul",
-    "foul_bunt",
-    "foul_tip",
-    "missed_bunt",
-    "swinging_strike",
-    "swinging_strike_blocked",
-}
-WHIFF_DESCRIPTIONS = {
-    "swinging_strike",
-    "swinging_strike_blocked",
-}
 ZONE_LEFT = -0.83
 ZONE_RIGHT = 0.83
 ZONE_BOTTOM = 1.5
@@ -139,9 +128,7 @@ def _summarize_period(pitches: list[dict[str, Any]]) -> dict[str, Any]:
             arm_angle_by_pitch_type[pitch_type].append(arm_angle)
             arm_angles.append(arm_angle)
 
-        # Statcast descriptions are pitch outcomes. For this first pass, strike
-        # rate is the share of pitches whose description is a called strike,
-        # swinging strike, foul, bunt foul, or foul tip.
+        # Keep event numerators identical to the profile and Explorer summaries.
         description = pitch.get("description")
         if description in STRIKE_DESCRIPTIONS:
             strike_count += 1
@@ -209,6 +196,12 @@ def _period_delta(
     pitch_types = sorted(
         set(period_a["pitch_usage"].keys()) | set(period_b["pitch_usage"].keys())
     )
+
+    def usage_rate(period: dict[str, Any], pitch_type: str) -> float | None:
+        if not period["pitch_count"]:
+            return None
+        return period["pitch_usage"].get(pitch_type, {}).get("rate", 0.0)
+
     def metric_delta(metric_name: str) -> dict[str, float | int | None]:
         pitch_types = sorted(
             set(period_a[metric_name].keys()) | set(period_b[metric_name].keys())
@@ -230,8 +223,8 @@ def _period_delta(
                     period_b["pitch_usage"].get(pitch_type, {}).get("count", 0),
                 ),
                 "rate": _delta(
-                    period_a["pitch_usage"].get(pitch_type, {}).get("rate", 0),
-                    period_b["pitch_usage"].get(pitch_type, {}).get("rate", 0),
+                    usage_rate(period_a, pitch_type),
+                    usage_rate(period_b, pitch_type),
                 ),
             }
             for pitch_type in pitch_types
@@ -325,6 +318,7 @@ def compare_pitcher_periods(
     parquet_path: Path | str = DEFAULT_STATCAST_PARQUET,
     pitch_type: str | None = None,
     batter_hand: str | None = None,
+    b_pitcher_id: int | None = None,
 ) -> dict[str, Any]:
     parquet_path = resolve_statcast_parquet(parquet_path)
 
@@ -340,7 +334,7 @@ def compare_pitcher_periods(
     )
     period_b = _summarize_period(
         _fetch_period_pitches(
-            pitcher_id,
+            b_pitcher_id or pitcher_id,
             b_start,
             b_end,
             parquet_path,
@@ -363,6 +357,7 @@ def compare_pitcher_periods(
             "metrics": period_a,
         },
         "period_b": {
+            "pitcher_id": b_pitcher_id or pitcher_id,
             "start": b_start.isoformat(),
             "end": b_end.isoformat(),
             "metrics": period_b,

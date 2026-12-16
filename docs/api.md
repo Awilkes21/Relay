@@ -36,7 +36,7 @@ When `data/statcast_manifest.json` exists, Relay uses it as the primary metadata
 
 ### `GET /pitchers`
 
-Returns cached pitchers.
+Returns cached pitchers. The descending `seasons` list includes only years with cached games.
 
 Example response shape:
 
@@ -49,7 +49,8 @@ Example response shape:
       "player_name": "Nola, Aaron",
       "pitch_count": 3000,
       "first_game_date": "2024-04-05",
-      "last_game_date": "2024-09-29"
+      "last_game_date": "2024-09-29",
+      "seasons": [2024]
     }
   ]
 }
@@ -153,7 +154,7 @@ GET /pitches/heatmap?pitcher_name=Cade%20Povich&pitch_type=CU&season=2026&mode=a
 
 ### `GET /compare/pitcher`
 
-Compares one pitcher over Period 1 and Period 2.
+Compares two inclusive date ranges. By default both use the same pitcher. Pass `b_pitcher_id` to use a different pitcher for Period 2, including its heatmap. Deltas are Period 2 minus Period 1. Strike and whiff rates use all pitches; zone rates use pitches with both plate coordinates.
 
 Required:
 
@@ -165,6 +166,7 @@ Required:
 
 Optional:
 
+- `b_pitcher_id`: second pitcher's MLBAM ID (returned as `period_b.pitcher_id`)
 - `pitch_type`: one pitch code or comma-separated pitch codes
 - `batter_hand`: `L` or `R`
 - `heatmap_mode`: `all`, `whiffs`, `hard_contact`, `in_zone`

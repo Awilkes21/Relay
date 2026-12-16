@@ -1,13 +1,21 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import MovementChart from "../components/MovementChart";
 import PitchHeatmap from "../components/PitchHeatmap";
 import StrikeZoneChart from "../components/StrikeZoneChart";
 import Icon from "../components/Icon";
 import LoadingSkeleton from "../components/LoadingSkeleton";
 import ResearchTable from "../components/ResearchTable";
-import type { PitchResult } from "../api";
+import type { PitchFilters, PitchResult } from "../api";
 import { formatPitchType, formatPitchTypeWithCode } from "../pitchTypes";
-import { countLabel } from "../text";
+import { countLabel, pitchSampleLabel } from "../text";
+import type { ExplorerTab } from "../routes";
+
+const tabs = [
+  ["overview", "Overview"],
+  ["locations", "Locations"],
+  ["movement", "Movement"],
+  ["log", "Pitch Log"],
+] as const;
 
 type PitchExplorerViewContext = Record<string, any> & {
   activePitchFilterList: any[];
@@ -28,6 +36,8 @@ type PitchExplorerViewContext = Record<string, any> & {
   }>;
   results: PitchResult[];
   sortedResults: PitchResult[];
+  explorerTab: ExplorerTab;
+  selectExplorerTab: (tab: ExplorerTab) => void;
 };
 
 type PitchExplorerViewProps = {
@@ -35,11 +45,31 @@ type PitchExplorerViewProps = {
   context: PitchExplorerViewContext;
 };
 
+function PanelStatus({ title, loading, error, retry }: {
+  title: string; loading: boolean; error: string | null; retry: () => void;
+}) {
+  if (!loading && !error) return null;
+  return (
+    <div className="explorer-panel-status">
+      <div role="status">
+        <strong>{title}</strong>
+        <p>{loading ? "Loading..." : error}</p>
+      </div>
+      {error && <button className="secondary-button" onClick={retry} type="button">Retry {title.toLowerCase()}</button>}
+    </div>
+  );
+}
+
 function PitchExplorerView({ hidden, context }: PitchExplorerViewProps) {
   const {
     pitcherError,
     pitchOptionsError,
-    filters,
+    appliedFilters,
+    explorerTab,
+    selectExplorerTab,
+    appliedPitcher,
+    hasUnappliedChanges,
+    discardPitchEdits,
     selectedExplorerPitcher,
     formatDate,
     formatPersonName,
@@ -66,6 +96,11 @@ function PitchExplorerView({ hidden, context }: PitchExplorerViewProps) {
     heatmap,
     heatmapMode,
     isHeatmapLoading,
+    heatmapError,
+    arsenalStatus,
+    qualityStatus,
+    retryArsenal,
+    retryQuality,
     updateHeatmapMode,
     renderSortableHeader,
     sortedResults,
@@ -82,17 +117,16 @@ function PitchExplorerView({ hidden, context }: PitchExplorerViewProps) {
     shareNotice,
     explorerFocus,
     lastAppliedQuery,
-    focusedResultTarget
   } = context;
   const hasSearchResults = totalResultCount > 0 || results.length > 0;
-  const isFocusedResult = Boolean(focusedResultTarget);
-  const activeFocusTarget = explorerFocus?.target || focusedResultTarget;
-  const shouldShowNoResultsDiagnostics = !isSearching && results.length === 0 && noResultsDiagnostics.length > 0;
+  const resultFilters: PitchFilters = appliedFilters ?? {};
+  const sampleLabel = pitchSampleLabel(resultCount, totalResultCount, resultFilters.result_order);
+  const activeFocusTarget = explorerFocus?.target;
+  const tabButtons = useRef<Array<HTMLButtonElement | null>>([]);
   const [isSearchCollapsed, setIsSearchCollapsed] = useState(false);
   const [collapsedSections, setCollapsedSections] = useState({
     dataQuality: true,
     arsenal: false,
-    resultsTable: false,
   });
 
   useEffect(() => {
@@ -104,25 +138,16 @@ function PitchExplorerView({ hidden, context }: PitchExplorerViewProps) {
   }, [hasSearchResults]);
 
   useEffect(() => {
-    if (hasSearchResults) {
-      setCollapsedSections((current) => ({
-        ...current,
-        resultsTable: false,
-      }));
-    }
-  }, [hasSearchResults]);
-
-  useEffect(() => {
     if (!activeFocusTarget || hidden) return;
 
     const targetMap: Record<string, { id: string; section?: keyof typeof collapsedSections }> = {
-      summary: { id: isFocusedResult ? "relay-explorer-results" : "relay-arsenal-summary" },
+      summary: { id: "relay-arsenal-summary" },
       data_quality: { id: "relay-data-quality", section: "dataQuality" },
       arsenal: { id: "relay-arsenal-summary", section: "arsenal" },
       heatmap: { id: "relay-pitch-heatmap" },
       strike_zone: { id: "relay-strike-zone" },
       movement: { id: "relay-movement" },
-      table: { id: "relay-pitch-table", section: "resultsTable" },
+      table: { id: "relay-pitch-table" },
     };
     const target = targetMap[activeFocusTarget];
     if (!target) return;
@@ -140,7 +165,7 @@ function PitchExplorerView({ hidden, context }: PitchExplorerViewProps) {
         block: "start",
       });
     });
-  }, [activeFocusTarget, explorerFocus, hidden, isFocusedResult]);
+  }, [activeFocusTarget, explorerFocus, hidden]);
 
   function toggleSection(section: keyof typeof collapsedSections) {
     setCollapsedSections((current) => ({
@@ -241,8 +266,8 @@ function PitchExplorerView({ hidden, context }: PitchExplorerViewProps) {
   function usesContactContext() {
     return (
       heatmapMode === "hard_contact" ||
-      Boolean(filters.description) ||
-      Boolean(filters.events) ||
+      Boolean(resultFilters.description) ||
+      Boolean(resultFilters.events) ||
       activeFocusTarget === "table"
     );
   }
@@ -269,10 +294,6 @@ function PitchExplorerView({ hidden, context }: PitchExplorerViewProps) {
     );
   }
 
-  function shouldShowResult(targets: string[]) {
-    return !isFocusedResult || targets.includes(focusedResultTarget);
-  }
-
   function batterSideLabel(value: string) {
     if (value === "L") return "vs LHH";
     if (value === "R") return "vs RHH";
@@ -280,41 +301,40 @@ function PitchExplorerView({ hidden, context }: PitchExplorerViewProps) {
   }
 
   function pitchScopeLabel() {
-    if (filters.pitch_type) return formatPitchTypeWithCode(filters.pitch_type);
-    if (filters.pitch_type_group) {
+    if (resultFilters.pitch_type) return formatPitchTypeWithCode(String(resultFilters.pitch_type));
+    if (resultFilters.pitch_type_group) {
       const groupLabels: Record<string, string> = {
         fastball: "Fastballs",
         breaking: "Breaking Balls",
         offspeed: "Offspeed",
       };
-      return groupLabels[filters.pitch_type_group] ?? filters.pitch_type_group;
+      return groupLabels[resultFilters.pitch_type_group] ?? resultFilters.pitch_type_group;
     }
     return "All pitches";
   }
 
   function timeScopeLabel() {
-    if (filters.single_game) return formatDate(filters.single_game);
-    if (filters.season) return filters.season;
-    if (filters.start_date && filters.end_date) {
-      return `${formatDate(filters.start_date)} - ${formatDate(filters.end_date)}`;
+    if (resultFilters.single_game) return formatDate(resultFilters.single_game);
+    if (resultFilters.season) return resultFilters.season;
+    if (resultFilters.start_date && resultFilters.end_date) {
+      return `${formatDate(resultFilters.start_date)} - ${formatDate(resultFilters.end_date)}`;
     }
-    if (filters.start_date) return `Since ${formatDate(filters.start_date)}`;
-    if (filters.end_date) return `Through ${formatDate(filters.end_date)}`;
+    if (resultFilters.start_date) return `Since ${formatDate(resultFilters.start_date)}`;
+    if (resultFilters.end_date) return `Through ${formatDate(resultFilters.end_date)}`;
     return "All dates";
   }
 
   function collapsedSearchSummary() {
     const pitcher =
-      formatPersonName(selectedExplorerPitcher()?.player_name) ||
-      formatPersonName(resolvableExplorerPitcher()?.player_name) ||
-      formatPersonName(filters.pitcher_name) ||
+      formatPersonName(appliedPitcher?.player_name) ||
+      formatPersonName(resultFilters.pitcher_name) ||
       "Selected pitcher";
 
     return [
       pitcher,
       timeScopeLabel(),
       pitchScopeLabel(),
-      batterSideLabel(filters.batter_hand),
+      batterSideLabel(resultFilters.batter_hand ?? ""),
       countLabel(totalResultCount, "pitch"),
     ].join(" | ");
   }
@@ -345,10 +365,10 @@ function PitchExplorerView({ hidden, context }: PitchExplorerViewProps) {
           </div>
         ) : null}
 
-        {hasSearchResults && !isFocusedResult ? (
-          <div className="collapsed-search-bar">
+        {hasSearchResults ? (
+          <div className="collapsed-search-bar explorer-search-bar">
             <div>
-              <span>Pitch Explorer Search</span>
+              <span>Applied Search</span>
               <strong>{collapsedSearchSummary()}</strong>
             </div>
             <button
@@ -361,9 +381,19 @@ function PitchExplorerView({ hidden, context }: PitchExplorerViewProps) {
           </div>
         ) : null}
 
+        {hasUnappliedChanges ? (
+          <div className="explorer-panel-status">
+            <div role="status">
+              <strong>Unapplied changes</strong>
+              <p>Results and links still use the applied search.</p>
+            </div>
+            <button className="secondary-button" onClick={discardPitchEdits} type="button">Discard edits</button>
+          </div>
+        ) : null}
+
         <form
           className={isSearchCollapsed ? "filter-panel is-collapsed" : "filter-panel"}
-          hidden={isSearchCollapsed || isFocusedResult}
+          hidden={isSearchCollapsed}
           onSubmit={handleSearch}
         >
           {pitcherError ? <div className="inline-note">{pitcherError}</div> : null}
@@ -419,7 +449,7 @@ function PitchExplorerView({ hidden, context }: PitchExplorerViewProps) {
           </details>
           {activePitchFilterList.length > 0 ? (
             <div className="active-filter-bar">
-              <span>Active Filters</span>
+                <span>Search Filters</span>
               {activePitchFilterList.map((filter) => (
                 <button
                   className="filter-chip"
@@ -465,10 +495,10 @@ function PitchExplorerView({ hidden, context }: PitchExplorerViewProps) {
 
         {searchError ? <div className="error-banner">{searchError}</div> : null}
 
-        {shouldShowNoResultsDiagnostics ? (
+        {!isSearching && appliedFilters && !hasSearchResults && !searchError ? (
           <>
             <div className="focused-empty-notice">
-              No pitches matched this query. Relay checked the cached pitcher, date, pitch, and filter context below.
+              No pitches matched the applied search.
             </div>
             {renderNoResultsDiagnostics()}
             {renderNoResultsSuggestions()}
@@ -476,8 +506,91 @@ function PitchExplorerView({ hidden, context }: PitchExplorerViewProps) {
         ) : null}
 
         {isSearching ? <LoadingSkeleton label="Loading pitch results" /> : null}
+        {hasSearchResults ? (
+          <div className="research-tablist" role="tablist" aria-label="Explorer results">
+            {tabs.map(([tab, label], index) => (
+              <button
+                key={tab}
+                ref={element => { tabButtons.current[index] = element; }}
+                id={`explorer-tab-${tab}`}
+                role="tab"
+                type="button"
+                aria-selected={explorerTab === tab}
+                aria-controls={`explorer-panel-${tab}`}
+                tabIndex={explorerTab === tab ? 0 : -1}
+                onClick={() => selectExplorerTab(tab)}
+                onKeyDown={event => {
+                  const last = tabs.length - 1;
+                  const next = event.key === "Home" ? 0 : event.key === "End" ? last :
+                    event.key === "ArrowLeft" ? (index + last) % tabs.length :
+                    event.key === "ArrowRight" ? (index + 1) % tabs.length : -1;
+                  if (next < 0) return;
+                  event.preventDefault();
+                  selectExplorerTab(tabs[next][0]);
+                  tabButtons.current[next]?.focus();
+                }}
+              >{label}</button>
+            ))}
+          </div>
+        ) : null}
+        <section className="explorer-tabpanel explorer-overview" id="explorer-panel-overview" role="tabpanel"
+          aria-labelledby="explorer-tab-overview" hidden={!hasSearchResults || explorerTab !== "overview"} tabIndex={0}>
+        {appliedFilters ? (
+          <PanelStatus title="Arsenal summary" loading={arsenalStatus.loading} error={arsenalStatus.error} retry={retryArsenal} />
+        ) : null}
+        {arsenalSummary.length > 0 ? (
+          <section className="chart-panel focus-scroll-target" id="relay-arsenal-summary">
+            <div className="chart-heading collapsible-heading">
+              <h3>Arsenal Summary</h3>
+              <div className="section-actions">
+                <span>{countLabel(arsenalStatus.data.pitch_count, "matching pitch")}</span>
+                <button
+                  aria-label={collapsedSections.arsenal ? "Expand arsenal summary" : "Collapse arsenal summary"}
+                  className="disclosure-button"
+                  onClick={() => toggleSection("arsenal")}
+                  title={collapsedSections.arsenal ? "Expand" : "Collapse"}
+                  type="button"
+                >
+                  {disclosureIcon(collapsedSections.arsenal)}
+                </button>
+              </div>
+            </div>
+            <div className="table-wrap compact-table-wrap" role="region" aria-label="Arsenal summary metrics" tabIndex={0} hidden={collapsedSections.arsenal}>
+              <table className="mini-table">
+                <thead>
+                  <tr>
+                    <th>Pitch</th>
+                    <th title="Number of matching pitches of this type.">Count</th>
+                    <th title="Pitches of this type divided by all matching pitches, independent of the display limit.">Usage</th>
+                    <th title="Average release speed in miles per hour among pitches with velocity data.">Velo (mph)</th>
+                    <th title="Average release spin rate in revolutions per minute among pitches with spin data.">Spin (rpm)</th>
+                    <th title="Average induced vertical break relative to a gravity-only trajectory, in inches.">IVB (in)</th>
+                    <th title="Average horizontal break in inches, pitcher-view: HB = -12 x Statcast pfx_x.">HB (in)</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {arsenalSummary.map((pitch) => (
+                    <tr key={pitch.pitch_type}>
+                      <td>{formatPitchType(pitch.pitch_type)}</td>
+                      <td>{pitch.count}</td>
+                      <td>{formatRate(pitch.count / arsenalStatus.data.pitch_count)}</td>
+                      <td>{formatNumber(pitch.velocity)}</td>
+                      <td>{formatNumber(pitch.spin, 0)}</td>
+                      <td>{formatNumber(pitch.ivb)}</td>
+                      <td>{formatNumber(pitch.hb)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        ) : null}
 
-        {!isSearching && dataQualityPitchCount > 0 && dataQualityMetrics.length > 0 && shouldShowResult(["data_quality"]) ? (
+        {appliedFilters ? (
+          <PanelStatus title="Data quality" loading={qualityStatus.loading} error={qualityStatus.error} retry={retryQuality} />
+        ) : null}
+
+        {dataQualityPitchCount > 0 && dataQualityMetrics.length > 0 ? (
           <section className="chart-panel data-quality-panel focus-scroll-target" id="relay-data-quality">
             <div className="chart-heading collapsible-heading">
               <div>
@@ -519,104 +632,26 @@ function PitchExplorerView({ hidden, context }: PitchExplorerViewProps) {
             </div>
           </section>
         ) : null}
-
-        {!isSearching && isFocusedResult && shouldShowResult(["summary"]) ? (
-        <div className="results-header focus-scroll-target" id="relay-explorer-results">
-          <h3>Results</h3>
-          <div className="results-header-actions">
-            <span>
-              {totalResultCount > resultCount
-                ? `Showing ${resultCount} of ${countLabel(totalResultCount, "pitch")}`
-                : countLabel(resultCount, "pitch")}
-            </span>
-          </div>
-        </div>
-        ) : null}
-        {!isSearching && arsenalSummary.length > 0 && shouldShowResult(["arsenal"]) ? (
-          <section className="chart-panel focus-scroll-target" id="relay-arsenal-summary">
-            <div className="chart-heading collapsible-heading">
-              <h3>Arsenal Summary</h3>
-              <div className="section-actions">
-                <span>{countLabel(totalResultCount, "matching pitch")}</span>
-                <button
-                  aria-label={collapsedSections.arsenal ? "Expand arsenal summary" : "Collapse arsenal summary"}
-                  className="disclosure-button"
-                  onClick={() => toggleSection("arsenal")}
-                  title={collapsedSections.arsenal ? "Expand" : "Collapse"}
-                  type="button"
-                >
-                  {disclosureIcon(collapsedSections.arsenal)}
-                </button>
-              </div>
-            </div>
-            <div className="table-wrap compact-table-wrap" hidden={collapsedSections.arsenal}>
-              <table className="mini-table">
-                <thead>
-                  <tr>
-                    <th>Pitch</th>
-                    <th title="Number of matching pitches of this type.">Count</th>
-                    <th title="Pitches of this type divided by all matching pitches, independent of the display limit.">Usage</th>
-                    <th title="Average release speed in miles per hour among pitches with velocity data.">Velo (mph)</th>
-                    <th title="Average release spin rate in revolutions per minute among pitches with spin data.">Spin (rpm)</th>
-                    <th title="Average induced vertical break relative to a gravity-only trajectory, in inches.">IVB (in)</th>
-                    <th title="Average horizontal break in inches, pitcher-view: HB = -12 x Statcast pfx_x.">HB (in)</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {arsenalSummary.map((pitch) => (
-                    <tr key={pitch.pitch_type}>
-                      <td>{formatPitchType(pitch.pitch_type)}</td>
-                      <td>{pitch.count}</td>
-                      <td>{formatRate(pitch.count / totalResultCount)}</td>
-                      <td>{formatNumber(pitch.velocity)}</td>
-                      <td>{formatNumber(pitch.spin, 0)}</td>
-                      <td>{formatNumber(pitch.ivb)}</td>
-                      <td>{formatNumber(pitch.hb)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </section>
-        ) : null}
-        {!isSearching && results.length > 0 && shouldShowResult(["table"]) ? (
+        </section>
+        <section className="explorer-tabpanel" id="explorer-panel-log" role="tabpanel"
+          aria-labelledby="explorer-tab-log" hidden={!hasSearchResults || explorerTab !== "log"} tabIndex={0}>
+        {hasSearchResults ? (
           <div className="table-disclosure-bar focus-scroll-target" id="relay-pitch-table">
             <div>
-              <span>Pitch Table</span>
+              <span>Pitch Log</span>
               <strong>
                 {totalResultCount > resultCount
                   ? `Showing ${resultCount} of ${countLabel(totalResultCount, "pitch")}`
                   : countLabel(resultCount, "pitch")}
               </strong>
             </div>
-            <div className="results-header-actions">
-              {collapsedSections.resultsTable && !isFocusedResult ? (
-                <button
-                  className="secondary-button compact-action-button"
-                  onClick={() => void exportAllMatchingPitches()}
-                  type="button"
-                >
-                  Export All CSV
-                </button>
-              ) : null}
-              <button
-                aria-label={collapsedSections.resultsTable ? "Expand pitch table" : "Collapse pitch table"}
-                className="disclosure-button"
-                onClick={() => toggleSection("resultsTable")}
-                title={collapsedSections.resultsTable ? "Expand" : "Collapse"}
-                type="button"
-              >
-                {disclosureIcon(collapsedSections.resultsTable)}
-              </button>
-            </div>
             {battedBallQualityNote()}
           </div>
         ) : null}
 
-        {!isSearching && shouldShowResult(["table"]) ? (
-          results.length > 0 ? (
+        {results.length > 0 && explorerTab === "log" ? (
             <ResearchTable
-              hidden={collapsedSections.resultsTable && !isFocusedResult}
+              hidden={false}
               sortedResults={sortedResults}
               renderSortableHeader={renderSortableHeader}
               exportAllMatchingPitches={exportAllMatchingPitches}
@@ -631,44 +666,49 @@ function PitchExplorerView({ hidden, context }: PitchExplorerViewProps) {
               formatDescription={formatDescription}
               formatEvent={formatEvent}
             />
-          ) : !shouldShowNoResultsDiagnostics && !searchError ? (
+        ) : null}
+        </section>
+        {!appliedFilters && !isSearching && !searchError ? (
             <div className="empty-state">
               <p>
-                {isFocusedResult
-                    ? "No pitches matched this query. Try removing or modifying some filters."
-                  : selectedExplorerPitcher()
+                {selectedExplorerPitcher()
                     ? "Run a search to see cached Statcast pitches."
                     : "Choose a pitcher to begin exploring cached Statcast pitches."}
               </p>
             </div>
-          ) : null
         ) : null}
-        <div className="explorer-chart-grid" hidden={!hasSearchResults || isSearching}>
-        {!isSearching && shouldShowResult(["heatmap"]) ? (
+        <section className="explorer-tabpanel explorer-locations" id="explorer-panel-locations" role="tabpanel"
+          aria-labelledby="explorer-tab-locations" hidden={!hasSearchResults || explorerTab !== "locations"} tabIndex={0}>
+        {hasSearchResults && explorerTab === "locations" ? (
+        <>
         <div className="focus-scroll-target" id="relay-pitch-heatmap">
           {heatmapMode === "hard_contact" ? battedBallQualityNote() : null}
           <PitchHeatmap
             heatmap={heatmap}
             mode={heatmapMode}
             isLoading={isHeatmapLoading}
+            error={heatmapError}
             onModeChange={updateHeatmapMode}
             pitcherHand={results.find((pitch) => pitch.p_throws)?.p_throws}
+            subtitle="All matching pitches with location data"
           />
         </div>
-        ) : null}
-        {!isSearching && shouldShowResult(["strike_zone"]) ? (
         <div className="focus-scroll-target" id="relay-strike-zone">
-          <StrikeZoneChart pitches={results} />
+          <StrikeZoneChart pitches={results} sampleLabel={sampleLabel} />
         </div>
+        </>
         ) : null}
-        {!isSearching && shouldShowResult(["movement"]) ? (
+        </section>
+        <section className="explorer-tabpanel" id="explorer-panel-movement" role="tabpanel"
+          aria-labelledby="explorer-tab-movement" hidden={!hasSearchResults || explorerTab !== "movement"} tabIndex={0}>
+        {hasSearchResults && explorerTab === "movement" ? (
         <div className="focus-scroll-target" id="relay-movement">
           {movementQualityNote()}
-          <MovementChart pitches={results} />
+          <MovementChart pitches={results} sampleLabel={sampleLabel} />
         </div>
         ) : null}
 
-        </div>
+        </section>
       </section>
   );
 }

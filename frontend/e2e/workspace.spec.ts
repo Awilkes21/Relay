@@ -7,7 +7,7 @@ const compare = '/?view=compare&pitcher_name=Tarik+Skubal&a_start=2024-04-01&a_e
 
 test('demo profile opens directly and preserves splitter through reload', async ({ page }) => {
   await page.goto('/');
-  await page.getByRole('button', { name: 'Pitcher Profile Kevin Gausman' }).click();
+  await page.getByRole('button', { name: /How does Gausman's splitter look/ }).click();
   await expect(page.locator('.profile-arsenal-row.is-active')).toContainText('Splitter');
   await expect(page).toHaveURL(/pitch_type=FS/);
   await page.reload();
@@ -18,6 +18,19 @@ test('Ask Relay executes the question without a second apply action', async ({ p
   await page.goto('/');
   await page.getByRole('textbox', { name: 'What do you want to see?' }).fill('Kevin Gausman splitter profile');
   await page.getByRole('button', { name: 'Ask Relay', exact: true }).click();
+  await expect(page.locator('.profile-arsenal-row.is-active')).toContainText('Splitter');
+});
+
+test('an ambiguous question stays editable and is not saved as a successful search', async ({ page }) => {
+  await page.goto('/');
+  const input = page.getByRole('textbox', { name: 'What do you want to see?' });
+  await input.fill('Compare Kevin Gausman and Dylan Cease');
+  await input.press('Enter');
+  await expect(page.locator('.ask-relay-panel [role="status"]')).toContainText('one shared season');
+  await expect(input).toHaveValue('Compare Kevin Gausman and Dylan Cease');
+  await expect(page.locator('.query-library')).toHaveCount(0);
+  await input.fill('Kevin Gausman splitter profile');
+  await input.press('Enter');
   await expect(page.locator('.profile-arsenal-row.is-active')).toContainText('Splitter');
 });
 
@@ -44,11 +57,40 @@ test('browser Back and Forward restore data, not just filters', async ({ page })
   await page.goto(profile);
   await expect(page.locator('.profile-arsenal-row.is-active')).toContainText('Splitter');
   await page.getByRole('button', { name: 'Open Explorer', exact: true }).click();
+  await expect(page.locator('.collapsed-search-bar')).toContainText('2025');
+  await expect(page.locator('.collapsed-search-bar')).toContainText('Splitter');
   await expect(page.getByRole('heading', { name: 'Pitch Explorer', exact: true })).toBeVisible();
   await page.goBack();
   await expect(page.locator('.profile-arsenal-row.is-active')).toContainText('Splitter');
   await page.goForward();
   await expect(page.getByRole('heading', { name: 'Pitch Explorer', exact: true })).toBeVisible();
+});
+
+test('profile compares the last two games for the selected season and pitch', async ({ page }) => {
+  await page.goto(profile);
+  await expect(page.locator('.profile-arsenal-row.is-active')).toContainText('Splitter');
+  await page.getByRole('button', { name: 'Compare last two games' }).click();
+  await expect(page.locator('.compare-result-header')).toContainText('Kevin Gausman');
+  const filters = new URL(page.url()).searchParams;
+  expect(filters.get('pitch_type')).toBe('FS');
+  expect(filters.get('a_start')).toMatch(/^2025-/);
+  expect(filters.get('b_start')).toBe('2025-09-28');
+  expect(filters.get('a_start')! < filters.get('b_start')!).toBe(true);
+});
+
+test('phone index offers direct actions, optional coverage and single-match Enter', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.goto('/');
+  const field = page.getByRole('searchbox', { name: 'Find a pitcher' });
+  await field.fill('gausman');
+  const action = page.getByRole('button', { name: 'Compare Kevin Gausman' });
+  await expect(action).toBeVisible();
+  const bounds = await action.boundingBox();
+  expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(360);
+  await page.getByLabel('Coverage columns').check();
+  await expect(page.locator('.index-table').getByRole('columnheader', { name: /Latest game/ })).toBeVisible();
+  await field.press('Enter');
+  await expect(page.locator('.profile-hero h3')).toContainText('Kevin Gausman');
 });
 
 test('empty results suggest a valid season and recover on click', async ({ page }) => {
@@ -61,7 +103,7 @@ test('empty results suggest a valid season and recover on click', async ({ page 
 
 test('search results export all matching pitches as CSV', async ({ page }) => {
   await page.goto(explorer);
-  await expect(page.locator('.collapsed-search-bar')).toBeVisible();
+  await page.getByRole('tab', { name: 'Pitch Log' }).click();
   const downloadEvent = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Export All CSV' }).click();
   const download = await downloadEvent;
@@ -73,6 +115,7 @@ test('comparison autoloads heatmaps and saved comparisons run immediately', asyn
   await page.goto(compare);
   await expect(page.locator('.compare-result-header')).toBeVisible();
   await expect(page.getByText('Run a comparison to see location deltas', { exact: true })).toHaveCount(0);
+  await page.locator('.matchup-save summary').click();
   await page.getByPlaceholder('Name this comparison').fill('Skubal season check');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await page.getByRole('button', { name: 'Expand saved comparisons' }).click();
@@ -127,11 +170,11 @@ test('pitcher index searches, sorts, pins locally and opens real analyses', asyn
   await page.getByRole('searchbox', { name: 'Find a pitcher', exact: true }).fill('cease');
   await expect(page.locator('.index-table tbody tr')).toHaveCount(1);
   await page.getByRole('button', { name: 'Explore Dylan Cease', exact: true }).click();
-  await expect(page.locator('.collapsed-search-bar')).toContainText('Dylan Cease');
+  await expect(page.locator('.explorer-search-bar')).toContainText('Dylan Cease');
 });
 
 test('research table remembers visible columns without changing full CSV export', async ({ page }) => {
-  await page.goto(explorer);
+  await page.goto(explorer + '&tab=log');
   const table = page.getByRole('table', { name: 'Pitch results', exact: true });
   await expect(table).toBeVisible();
   await page.locator('.column-picker summary').click();
@@ -170,7 +213,7 @@ test('profile analysis tabs preserve pitch and disclose rate methodology', async
 });
 
 test('table presets expose contact metrics and preserve custom choices', async ({ page }) => {
-  await page.goto(explorer);
+  await page.goto(explorer + '&tab=log');
   const table = page.getByRole('table', { name: 'Pitch results', exact: true });
   const preset = page.getByRole('combobox', { name: 'Pitch table columns', exact: true });
   await expect(preset).toHaveValue('pitch');
@@ -192,7 +235,7 @@ test('HB values and sorting agree with pitcher-view Statcast movement', async ({
   expect(response.ok()).toBeTruthy();
   const raw = await response.json();
   const values = raw.results.map((pitch: { pfx_x: number }) => -12 * pitch.pfx_x);
-  await page.goto(explorer);
+  await page.goto(explorer + '&tab=log');
   const table = page.getByRole('table', { name: 'Pitch results', exact: true });
   await expect(table).toBeVisible();
   const labels = await table.locator('thead th').allTextContents();
@@ -234,7 +277,7 @@ test('trend keyboard navigation changes readout and heatmap canvas is painted', 
   await trend.press('End');
   await expect(page.locator('.profile-trend-stat').first()).toContainText('Sep 28, 2025');
   await page.goto(explorer);
-  await expect(page.locator('.collapsed-search-bar')).toBeVisible();
+  await page.getByRole('tab', { name: 'Locations' }).click();
   const canvas = page.locator('canvas').first();
   await expect(canvas).toBeVisible();
   const colors = await canvas.evaluate((element: HTMLCanvasElement) => {

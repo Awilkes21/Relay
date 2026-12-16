@@ -57,7 +57,7 @@ function horizontalSideLabels(pitcherHand?: string | null) {
     return { left: "Glove Side", right: "Arm Side" };
   }
 
-  return { left: "Glove Side", right: "Arm Side" };
+  return { left: "Pitcher Left", right: "Pitcher Right" };
 }
 
 function scaleX(value: number, heatmap: PitchHeatmapResponse) {

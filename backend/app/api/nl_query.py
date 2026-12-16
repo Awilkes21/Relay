@@ -12,7 +12,7 @@ router = APIRouter()
 
 
 class NaturalLanguageQueryRequest(BaseModel):
-    query: str = Field(..., min_length=1)
+    query: str = Field(..., min_length=1, max_length=1000)
 
 
 class SkillCallResponse(BaseModel):

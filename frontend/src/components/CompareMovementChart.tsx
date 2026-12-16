@@ -207,7 +207,9 @@ function CompareMovementChart({
   const [chartMode, setChartMode] = useState<ChartMode>("overlay");
   const periodACompactLabel = compactPeriodLabel(periodALabel);
   const periodBCompactLabel = compactPeriodLabel(periodBLabel);
-  const sideLabels = horizontalSideLabels(comparison.pitcher_hand);
+  const handA = comparison.period_a.metrics.pitcher_hand;
+  const handB = comparison.period_b.metrics.pitcher_hand;
+  const sideLabels = horizontalSideLabels(handA === handB ? handA : null);
   const movementPairs = useMemo(
     () =>
       visiblePitchTypes
@@ -259,14 +261,14 @@ function CompareMovementChart({
     movementPairs.find((pair) => pair.pitchType === selectedPitchType) ?? null;
   const periodAArmLine = armAngleLine(
     comparison.period_a.metrics.arm_angle,
-    comparison.pitcher_hand,
+    handA,
     chartMode === "overlay" ? overlayCenterX : sideCenters.A,
     sideCenterY,
     chartMode === "overlay" ? overlayRadius : sideRadius,
   );
   const periodBArmLine = armAngleLine(
     comparison.period_b.metrics.arm_angle,
-    comparison.pitcher_hand,
+    handB,
     chartMode === "overlay" ? overlayCenterX : sideCenters.B,
     sideCenterY,
     chartMode === "overlay" ? overlayRadius : sideRadius,

@@ -6,6 +6,7 @@ from typing import Any, Literal, Protocol
 from pydantic import BaseModel, Field
 
 from app.services.pitch_query_service import list_cached_pitchers
+from app.services import local_intent
 
 
 PITCH_TYPE_ALIASES = {
@@ -131,14 +132,16 @@ SKILL_REGISTRY: dict[str, dict[str, Any]] = {
         "args": {**COMMON_ARGS, "mode": "Heatmap mode: all, whiffs, hard_contact, in_zone."},
     },
     COMPARE_SKILL: {
-        "description": "Compare one pitcher across two periods or a supported preset.",
+        "description": "Compare two periods for one pitcher or two cached pitchers in one season.",
         "args": {
             "pitcher_name": COMMON_ARGS["pitcher_name"],
+            "b_pitcher_id": "Second cached pitcher for a shared-season matchup.",
             "pitch_type": COMMON_ARGS["pitch_type"],
             "batter_hand": COMMON_ARGS["batter_hand"],
             "preset": "Compare preset such as previous_current_season, previous_current_same_span, or season_first_second.",
             "period_a_season": "Four-digit season for Period 1.",
             "period_b_season": "Four-digit season for Period 2.",
+            "season": "Season for within-season comparisons.",
             "period_b_to_date": "True when Period 2 should use available data so far.",
             "focus": "Optional UI result focus: summary, movement_diff, heatmap, location_delta, comparison_table, period_tables.",
         },
@@ -200,20 +203,23 @@ def _unique_pitcher_match(query: str, pitchers: list[dict[str, Any]]) -> str | N
         return None
 
     candidates: list[tuple[int, str]] = []
+    mentioned_surnames: set[str] = set()
     for pitcher in pitchers:
         raw_name = str(pitcher.get("player_name") or "")
         display_name = display_player_name(raw_name)
         normalized_display = _normalize(display_name)
         tokens = normalized_display.split()
+        if tokens and re.search(rf"\b{re.escape(tokens[-1])}\b", normalized_query):
+            mentioned_surnames.add(tokens[-1])
 
-        if normalized_display in normalized_query:
+        if normalized_display and re.search(rf"\b{re.escape(normalized_display)}\b", normalized_query):
             candidates.append((4, display_name))
-        elif any(token in normalized_query for token in tokens if len(token) > 2):
+        elif any(re.search(rf"\b{re.escape(token)}\b", normalized_query) for token in tokens if len(token) > 2):
             candidates.append((2, display_name))
         elif any(token.startswith(normalized_query) for token in tokens if len(normalized_query) > 2):
             candidates.append((1, display_name))
 
-    if not candidates:
+    if not candidates or len(mentioned_surnames) > 1:
         return None
 
     top_score = max(score for score, _ in candidates)
@@ -237,6 +243,13 @@ class RuleBasedQueryIntentParser:
         args: dict[str, Any] = {}
         warnings: list[str] = []
 
+        if re.search(r"\b(predic\w*|forecast\w*|next season|will win|leaderboard|salary|contract|weather|era|war|cy young)\b", normalized_query):
+            return SkillCall(skill=SEARCH_SKILL, args={}, parser="rule_based", warnings=[
+                "Relay covers recorded pitches, not predictions or player rankings. Try a pitch mix, movement or location question."
+            ])
+        if len(set(re.findall(r"\b20\d{2}\b", normalized_query))) > 2:
+            return SkillCall(skill=SEARCH_SKILL, args={}, parser="rule_based", warnings=["Choose at most two seasons."])
+
         if not normalized_query:
             return validate_skill_call({
                 "skill": SEARCH_SKILL,
@@ -247,6 +260,26 @@ class RuleBasedQueryIntentParser:
 
         skill = self._parse_skill(normalized_query)
         cached_pitchers = context.cached_pitchers if context else self.pitcher_provider()
+        # Resolve both names independently; never let a model supply a player ID.
+        parts = re.split(r"\b(?:vs\.?|versus|and)\s+", normalized_query)
+        if len(parts) == 2 and re.search(r"\b(compare|vs|versus)\b", normalized_query):
+            first, second = (_unique_pitcher_match(side, cached_pitchers) for side in parts)
+            if first and second and first != second:
+                years = set(re.findall(r"\b20\d{2}\b", normalized_query))
+                if len(years) != 1:
+                    return SkillCall(skill=SEARCH_SKILL, args={}, parser="rule_based",
+                                     warnings=["For two pitchers, include one shared season, such as 2025."])
+                year = int(years.pop())
+                other = next(p for p in cached_pitchers if display_player_name(p["player_name"]) == second)
+                filters = self._parse_common_filters(normalized_query)
+                if set(filters) - {"season", "pitch_type", "batter_hand"} or not other.get("pitcher"):
+                    return SkillCall(skill=SEARCH_SKILL, args={}, parser="rule_based",
+                                     warnings=["Choose a shared season, an optional pitch type and batter side."])
+                filters.pop("season", None)
+                return validate_skill_call({"skill": COMPARE_SKILL, "args": {
+                    "pitcher_name": first, "b_pitcher_id": other["pitcher"],
+                    "period_a_season": year, "period_b_season": year, **filters,
+                }})
         pitcher_name = _unique_pitcher_match(normalized_query, cached_pitchers)
         if pitcher_name:
             args["pitcher_name"] = pitcher_name
@@ -263,15 +296,22 @@ class RuleBasedQueryIntentParser:
 
         if skill == HEATMAP_SKILL:
             args["mode"] = self._parse_heatmap_mode(normalized_query)
+            if args["mode"] == "whiffs":
+                args.pop("description", None)
         elif skill == COMPARE_SKILL:
             args.update(self._parse_compare_periods(normalized_query))
             preset = self._parse_compare_preset(normalized_query)
             if preset:
                 args["preset"] = preset
-            elif not ("period_a_season" in args and "period_b_season" in args):
-                warnings.append("No supported comparison preset was found.")
-            args.pop("season", None)
+            elif pitcher_name and not ("period_a_season" in args and "period_b_season" in args):
+                return SkillCall(skill=SEARCH_SKILL, args={}, parser="rule_based",
+                                 warnings=["Choose two seasons or a within-season split, for example 2025 first half vs second half."])
+            if preset not in {"season_first_second", "last30_previous30", "month_month", "latest_month_previous_month"}:
+                args.pop("season", None)
 
+        if pitcher_name and set(args) - set(SKILL_REGISTRY[skill]["args"]):
+            return SkillCall(skill=SEARCH_SKILL, args={}, parser="rule_based",
+                             warnings=["That view cannot apply all the requested filters. Try the pitch table instead."])
         return validate_skill_call({
             "skill": skill,
             "args": args,
@@ -280,15 +320,15 @@ class RuleBasedQueryIntentParser:
         })
 
     def _parse_skill(self, query: str) -> str:
-        if re.search(r"\b(compare|comparison|versus)\b", query):
+        if re.search(r"\b(compare|comparison)\b", query) or self._parse_compare_preset(query) or len(set(re.findall(r"\b20\d{2}\b", query))) == 2:
             return COMPARE_SKILL
-        if re.search(r"\b(heatmap|heat map|location map|zone map)\b", query):
+        if re.search(r"\b(heatmap|heat map|location map|zone map|cluster\w*|density|hot spots?)\b", query):
             return HEATMAP_SKILL
-        if re.search(r"\b(arsenal|pitch mix|usage|pitch usage)\b", query):
+        if re.search(r"\b(arsenal|pitch mix|usage|pitch usage|repertoire|lean(?:s|ed)? on|rely on|relies on|throw(?:s)? most|go-to pitches|going to most|distribute (?:his )?offerings)\b", query) or re.search(r"\bpitches\b.*\bfavou?r(?:ed|s)?\b", query):
             return ARSENAL_SKILL
-        if re.search(r"\b(movement|shape|break profile|pitch shape)\b", query):
+        if re.search(r"\b(movement|shape|breaks?|rides?|drops?|ivb|horizontal break)\b", query):
             return MOVEMENT_SKILL
-        if re.search(r"\b(profile|pitcher profile|player profile)\b", query):
+        if re.search(r"\b(profile|profiel|pitcher profile|player profile)\b", query):
             return PROFILE_SKILL
         return SEARCH_SKILL
 
@@ -320,13 +360,13 @@ class RuleBasedQueryIntentParser:
             return "comparison_table" if is_compare else "table"
         if re.search(r"\b(delta heatmap|delta heat map|location delta|heatmap difference|heat map difference)\b", query):
             return "location_delta"
-        if re.search(r"\b(heatmap|heat map|location map|zone map)\b", query):
+        if skill == HEATMAP_SKILL or re.search(r"\b(heatmap|heat map|location map|zone map)\b", query):
             return "heatmap"
-        if re.search(r"\b(movement|movement chart|shape|break profile|pitch shape)\b", query):
+        if skill == MOVEMENT_SKILL or re.search(r"\b(movement|movement chart|shape|breaks?|pitch shape)\b", query):
             return "movement_diff" if is_compare else "movement"
         if re.search(r"\b(strike zone|zone chart|location scatter|pitch locations?)\b", query):
             return "strike_zone"
-        if re.search(r"\b(arsenal|pitch mix|usage table|usage chart|pitch usage)\b", query):
+        if skill == ARSENAL_SKILL or re.search(r"\b(arsenal|pitch mix|usage table|usage chart|pitch usage)\b", query):
             return "arsenal"
         if re.search(r"\b(summary|metric cards?|metrics?|data ?points?|datapoints?)\b", query):
             return "summary"
@@ -360,6 +400,11 @@ class RuleBasedQueryIntentParser:
         pitch_type = self._parse_pitch_type(query)
         if pitch_type:
             return {"pitch_type": pitch_type}
+
+        codes = set(PITCH_TYPE_ALIASES.values()) | {"CU", "FA"}
+        explicit = [word.upper() for word in re.findall(r"\b[a-z]{2}\b", query) if word.upper() in codes]
+        if explicit:
+            return {"pitch_type": ",".join(dict.fromkeys(explicit))}
 
         for phrase in sorted(PITCH_TYPE_GROUP_ALIASES, key=len, reverse=True):
             if re.search(rf"\b{re.escape(phrase)}\b", query):
@@ -405,7 +450,7 @@ class RuleBasedQueryIntentParser:
             r"\bbetween\s+(\d+(?:\.\d+)?)\s+(?:and|to)\s+(\d+(?:\.\d+)?)\s*(?:mph)?\b",
             query,
         )
-        if between_match:
+        if between_match and max(float(n) for n in between_match.groups()) <= 125:
             low = float(between_match.group(1))
             high = float(between_match.group(2))
             return {"min_velocity": min(low, high), "max_velocity": max(low, high)}
@@ -443,7 +488,7 @@ class RuleBasedQueryIntentParser:
             r"right[-\s]?handed|right\s+(?:hitters?|batters?))"
         )
 
-        if re.search(rf"\b(?:vs|against|to|facing)\s+{left_handed_hitter}\b", query):
+        if re.search(rf"\b(?:vs|versus|against|to|facing)\s+{left_handed_hitter}\b", query):
             return {"batter_hand": "L"}
         if re.search(rf"\b{left_handed_hitter}\b", query) and re.search(
             r"\b(?:hitters?|batters?|lhh|lefties)\b",
@@ -451,7 +496,7 @@ class RuleBasedQueryIntentParser:
         ):
             return {"batter_hand": "L"}
 
-        if re.search(rf"\b(?:vs|against|to|facing)\s+{right_handed_hitter}\b", query):
+        if re.search(rf"\b(?:vs|versus|against|to|facing)\s+{right_handed_hitter}\b", query):
             return {"batter_hand": "R"}
         if re.search(rf"\b{right_handed_hitter}\b", query) and re.search(
             r"\b(?:hitters?|batters?|rhh|righties)\b",
@@ -504,7 +549,7 @@ class RuleBasedQueryIntentParser:
         return {}
 
     def _parse_heatmap_mode(self, query: str) -> str:
-        if re.search(r"\b(whiffs|swings and misses|swinging strikes)\b", query):
+        if re.search(r"\b(whiffs?|swings? and miss(?:es)?|swinging strikes?|empty swings?)\b", query):
             return "whiffs"
         if re.search(r"\b(hard contact|hard-hit|hard hit)\b", query):
             return "hard_contact"
@@ -530,11 +575,11 @@ class RuleBasedQueryIntentParser:
     def _parse_compare_preset(self, query: str) -> str | None:
         explicit_years = [int(year) for year in re.findall(r"\b(20\d{2})\b", query)]
         if len(explicit_years) >= 2:
+            if re.search(r"\b(same span|same stretch|same window)\b", query):
+                return "previous_current_same_span"
             first_year, second_year = explicit_years[0], explicit_years[1]
             current_year = date.today().year
             if first_year == current_year - 1 and second_year == current_year:
-                if re.search(r"\b(same span|same stretch|same window)\b", query):
-                    return "previous_current_same_span"
                 return "previous_current_season"
 
         if re.search(r"\b(prior|previous|last)\s+season\b", query) and re.search(
@@ -549,7 +594,7 @@ class RuleBasedQueryIntentParser:
             query,
         ):
             return "season_first_second"
-        if re.search(r"\b(previous|last)\s+30\b", query) and re.search(r"\blast\s+30\b", query):
+        if re.search(r"\b(previous|prior)\s+30\b", query) and re.search(r"\blast\s+30\b", query):
             return "last30_previous30"
         if re.search(r"\b(first month|1st month)\b", query) and re.search(
             r"\b(second month|2nd month)\b",
@@ -565,15 +610,47 @@ class RuleBasedQueryIntentParser:
 
 
 class ModelIntentParser:
-    """Placeholder adapter for a future SLM/LLM-backed parser.
-
-    A model adapter should return JSON shaped like SkillCall. Relay should
-    always run that JSON through validate_skill_call before the UI or services
-    see it, so the model never gets to invent executable behavior.
-    """
+    """Combine local semantic routing with deterministic entity/number extraction."""
 
     def parse(self, query: str, context: QueryContext | None = None) -> SkillCall:
-        raise NotImplementedError("Model-backed natural language parsing is not configured yet.")
+        rules = RuleBasedQueryIntentParser()
+        baseline = rules.parse(query, context)
+        if not baseline.args.get("pitcher_name") or baseline.skill != SEARCH_SKILL:
+            return baseline
+        text = _normalize(query)
+        if baseline.args.get("focus") or re.search(r"\b(individual pitches|search|find)\b", text):
+            return baseline
+        try:
+            intent = local_intent.interpret(query)
+        except ValueError:
+            baseline.warnings.append("Local model unavailable or returned an invalid result. Used built-in parsing.")
+            return baseline
+
+        def clarify(reason: str) -> SkillCall:
+            return SkillCall(skill=SEARCH_SKILL, args={}, warnings=[reason], parser="ollama")
+
+        if intent["view"] == "unsupported":
+            return clarify("Ask about one cached pitcher's profile, pitch mix, movement, locations, rows, or changes between periods.")
+        skill, defaults = local_intent.VIEWS[intent["view"]]
+        args = {**defaults, **baseline.args}
+        if skill == HEATMAP_SKILL:
+            args["mode"] = rules._parse_heatmap_mode(text)
+            if args["mode"] == "whiffs":
+                args.pop("description", None)
+        if skill == COMPARE_SKILL:
+            years = rules._parse_compare_periods(text)
+            preset = rules._parse_compare_preset(text)
+            if years or preset:
+                if years or preset not in {"season_first_second", "last30_previous30", "month_month", "latest_month_previous_month"}:
+                    args.pop("season", None)
+                args.update(years)
+                if preset:
+                    args["preset"] = preset
+            else:
+                return clarify("Which two seasons should Relay compare? Include the pitcher and both years.")
+        if set(args) - set(SKILL_REGISTRY[skill]["args"]):
+            return clarify("That view cannot apply all the requested filters. Try a pitch table or narrow the question.")
+        return validate_skill_call({"skill": skill, "args": args, "parser": "ollama"})
 
 
 def validate_skill_call(raw_call: dict[str, Any]) -> SkillCall:
@@ -604,7 +681,7 @@ def get_skill_registry() -> dict[str, dict[str, Any]]:
 
 def create_intent_parser() -> IntentParser:
     provider = os.getenv("RELAY_NL_PARSER", "rule_based").strip().lower()
-    if provider in {"model", "llm", "slm"}:
+    if provider in {"ollama", "model", "llm", "slm"}:
         return ModelIntentParser()
     return RuleBasedQueryIntentParser()
 

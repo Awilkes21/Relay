@@ -67,6 +67,7 @@ export type PitchResult = {
 };
 
 export type CachedPitcher = {
+  seasons?: number[];
   pitcher: number;
   player_name: string;
   pitch_count: number;
@@ -257,6 +258,7 @@ export type PitchHeatmapResponse = {
 
 export type CompareFilters = {
   pitcher_id: string;
+  b_pitcher_id?: string;
   pitcher_name: string;
   pitch_type: string;
   batter_hand: string;
@@ -321,6 +323,7 @@ export type PitcherCompareResponse = {
     metrics: PeriodMetrics;
   };
   period_b: {
+    pitcher_id?: number;
     start: string;
     end: string;
     metrics: PeriodMetrics;
@@ -339,6 +342,7 @@ export type SavedComparison = {
   id: string;
   name: string;
   filters: CompareFilters;
+  heatmap_mode: HeatmapMode;
   created_at: string;
 };
 
@@ -639,7 +643,7 @@ export async function comparePitcher(
   const params = new URLSearchParams();
 
   Object.entries(filters).forEach(([key, value]) => {
-    const trimmedValue = value.trim();
+    const trimmedValue = value?.trim();
     if (trimmedValue && key !== "a_game" && key !== "b_game") {
       params.set(key, trimmedValue);
     }
