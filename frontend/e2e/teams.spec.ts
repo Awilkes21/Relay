@@ -7,10 +7,16 @@ test('team directory, profile links and an Explorer drilldown retain the club an
   await page.goto('/?view=teams&season=2025');
   await page.getByRole('searchbox', { name: 'Club' }).fill('toronto');
   await expect(page.locator('.team-table tbody tr')).toHaveCount(1);
-  await page.getByRole('button', { name: 'Toronto Blue Jays', exact: true }).click();
+  const club = page.getByRole('link', { name: 'Toronto Blue Jays', exact: true });
+  await expect(club).toHaveAttribute('href', '?view=teams&team=TOR&season=2025');
+  await club.click();
   await expect(page).toHaveURL(/team=TOR&season=2025/);
+  await expect(page.getByRole('heading', { name: 'Toronto Blue Jays', exact: true })).toBeFocused();
   await expect(page.locator('.team-summary')).toContainText('3,030');
-  await expect(page.getByRole('heading', { name: 'Monthly coverage' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Monthly pitching' })).toBeVisible();
+  await page.goBack();
+  await expect(page.getByRole('heading', { name: 'Team pitching', exact: true })).toBeVisible();
+  await page.goForward();
   const profile = await (await request.get('/teams/TOR?season=2025')).json();
   expect(profile.summary.pitch_count).toBe(profile.arsenal.reduce((sum: number, row: { pitch_count: number }) => sum + row.pitch_count, 0));
   await page.reload();
@@ -18,9 +24,29 @@ test('team directory, profile links and an Explorer drilldown retain the club an
   await expect(page.locator('.explorer-search-bar')).toContainText('Toronto Blue Jays');
   await expect(page.locator('.explorer-search-bar')).toContainText('3,030 pitches');
   await expect(page).toHaveURL(/team=TOR/);
+  await page.getByRole('link', { name: 'Toronto Blue Jays', exact: true }).click();
+  await expect(page.locator('.team-summary')).toContainText('3,030');
+  await page.goBack();
+  await expect(page.locator('.explorer-search-bar')).toContainText('3,030 pitches');
   await page.goBack();
   await expect(page.getByRole('heading', { name: 'Toronto Blue Jays' })).toBeVisible();
   await expect(page.locator('.team-summary')).toContainText('3,030');
+});
+
+test('club table sorting and monthly rates match the cached sample', async ({ page, request }) => {
+  await page.goto('/?view=teams&team=PHI&season=2025');
+  const table = page.locator('.team-pitchers');
+  const names = table.locator('tbody th');
+  await expect(names).toHaveCount(2);
+  const defaultFirst = await names.first().innerText();
+  await table.getByRole('button', { name: 'Pitches', exact: true }).click();
+  await expect(table.getByRole('columnheader', { name: 'Pitches' })).toHaveAttribute('aria-sort', 'ascending');
+  await expect(names.last()).toHaveText(defaultFirst);
+  const result = await (await request.get('/teams/PHI?season=2025')).json();
+  await page.getByRole('group', { name: 'Monthly metric' }).getByRole('button', { name: 'Whiffs / pitch' }).click();
+  const months = page.getByRole('list', { name: 'Whiffs / pitch by month' });
+  await expect(months.getByRole('listitem')).toHaveCount(result.months.length);
+  await expect(months.getByRole('listitem').first()).toContainText(`${(100 * result.months[0].whiff_rate).toFixed(1)}%`);
 });
 
 test('missing club season recovers by selecting a covered season', async ({ page }) => {

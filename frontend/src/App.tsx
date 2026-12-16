@@ -854,7 +854,9 @@ function App() {
     );
     const currentUrl = `${window.location.pathname}${window.location.search}${window.location.hash}`;
     if (nextUrl !== currentUrl) {
-      if (previousView.current !== activeView && !restoringHistory.current) {
+      const previousTeam = new URLSearchParams(window.location.search).get("team") ?? "";
+      const openingDifferentTeam = activeView === "teams" && teamScope.team !== previousTeam;
+      if ((previousView.current !== activeView || openingDifferentTeam) && !restoringHistory.current) {
         window.history.pushState(null, "", nextUrl);
       } else {
         window.history.replaceState(null, "", nextUrl);
@@ -2754,6 +2756,11 @@ function App() {
     }, "all");
   }
 
+  function openTeamSeason(scope: { team: string; season: string }) {
+    setTeamScope(scope);
+    navigateToView("teams");
+  }
+
   function openProfileInCompare() {
     const pitcher = completeProfilePitcher();
     if (!pitcher) {
@@ -3900,10 +3907,7 @@ function App() {
         metadataError={metadataError}
         coverageRevision={coverageRevision}
         onOpenPitcherSeason={(pitcher, season) => openPitcherProfileFromContext({ pitcher, season })}
-        onOpenTeamSeason={(team, season) => {
-          setTeamScope({ team, season });
-          navigateToView("teams");
-        }}
+        onOpenTeamSeason={(team, season) => openTeamSeason({ team, season })}
         formatDate={formatDate}
         hidden={activeView !== "data"}
         isRefreshing={isDataRefreshing}
@@ -3994,6 +3998,7 @@ function App() {
             ].filter(Boolean).join(" / "),
           ) : undefined,
           selectExplorerTab: setExplorerTab,
+          openTeamSeason,
           appliedPitcher: appliedPitchFilters ? selectedPitcherForFilters(appliedPitchFilters) : undefined,
           hasUnappliedChanges: Boolean(appliedPitchFilters && !samePitchFilters(filters, appliedPitchFilters)),
           discardPitchEdits: () => {

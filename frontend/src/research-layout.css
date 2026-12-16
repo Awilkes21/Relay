@@ -184,6 +184,8 @@ table thead th, .table-wrap table thead th.numeric {
 }
 .team-controls .team-search { flex: 0 1 280px; min-width: min(180px, 100%); }
 .team-controls select { min-width: 90px; }
+.scope-team-link { color: var(--relay-primary); text-decoration: underline; text-underline-offset: 3px; }
+.team-controls > .scope-team-link { display: inline-flex; align-items: center; min-height: 40px; font-size: 13px; }
 .team-summary {
   display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 12px; margin: 0 0 22px; padding: 12px 0; border-bottom: 1px solid var(--relay-border);
@@ -198,16 +200,24 @@ table thead th, .table-wrap table thead th.numeric {
 .team-table tbody th { position: static; text-transform: none; box-shadow: none; color: var(--relay-text); }
 .team-table :is(th, td):not(:first-child) { text-align: right; font-variant-numeric: tabular-nums; }
 .team-table .player-link { min-height: 28px; }
+.team-pitchers .table-sort-button { white-space: normal; }
+.team-sort-mark { margin-inline-start: 3px; color: var(--relay-primary); }
 .team-pitch-swatch { border-inline-start: 3px solid; padding-inline-start: 7px; }
 .team-analysis-grid { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 24px; }
 .team-month-chart { display: grid; gap: 8px; padding: 2px 0; margin: 0; list-style: none; }
 .team-month-chart li {
-  display: grid; grid-template-columns: 38px minmax(0, 1fr) 100px;
+  display: grid; grid-template-columns: 38px minmax(0, 1fr) minmax(127px, max-content);
   align-items: center; gap: 8px; font-variant-numeric: tabular-nums; font-size: 13px;
 }
 .team-month-chart li > span:last-child { text-align: right; }
 .team-month-track { display: block; height: 10px; background: var(--relay-surface-soft); }
 .team-month-track i { display: block; height: 100%; background: var(--relay-side-a); }
+.team-month-metrics { display: flex; flex-wrap: wrap; gap: 3px; margin-bottom: 10px; }
+.team-month-metrics button {
+  min-height: 32px; padding: 5px 9px; border: 1px solid var(--relay-border); border-radius: 4px;
+  background: var(--relay-surface); color: var(--relay-text); font: inherit; font-size: 12px;
+}
+.team-month-metrics button[aria-pressed="true"] { border-color: var(--relay-primary); background: var(--relay-primary-soft); color: var(--relay-primary); }
 .team-error { border-inline-start: 3px solid var(--relay-danger); padding: 0 12px; margin-bottom: 14px; }
 .team-error p { margin: 0 0 7px; }
 .profile-player-heading p { margin: 0; color: var(--relay-muted); font-size: 13px; }

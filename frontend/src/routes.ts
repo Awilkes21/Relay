@@ -71,6 +71,17 @@ export type RouteState = {
 const pitchUrlFields = Object.keys(initialFilters) as Array<keyof PitchFilters>;
 const compareUrlFields = Object.keys(initialCompareFilters) as Array<keyof CompareFilters>;
 
+function appendTeamScope(params: URLSearchParams, scope: TeamScope) {
+  if (scope.team) params.set("team", scope.team);
+  if (scope.season) params.set("season", scope.season);
+}
+
+export function teamHref(scope: TeamScope) {
+  const params = new URLSearchParams({ view: "teams" });
+  appendTeamScope(params, scope);
+  return `?${params}`;
+}
+
 function validActiveView(value: string | null): ActiveView {
   return value === "data" || value === "profile" || value === "explorer" || value === "compare" || value === "teams" || value === "home" ? value : "home";
 }
@@ -186,8 +197,7 @@ export function routeUrl(
   }
 
   if (activeView === "teams" && teamScope) {
-    if (teamScope.team) params.set("team", teamScope.team);
-    if (teamScope.season) params.set("season", teamScope.season);
+    appendTeamScope(params, teamScope);
   }
 
   if (activeView === "profile") {

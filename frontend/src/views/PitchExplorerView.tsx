@@ -5,12 +5,13 @@ import StrikeZoneChart from "../components/StrikeZoneChart";
 import Icon from "../components/Icon";
 import LoadingSkeleton from "../components/LoadingSkeleton";
 import NoResultsSuggestions, { type NoResultsSuggestion } from "../components/NoResultsSuggestions";
+import TeamLink from "../components/TeamLink";
 import BookmarkButton, { type BookmarkAction } from "../components/BookmarkButton";
 import ResearchTable from "../components/ResearchTable";
 import type { PitchFilters, PitchResult } from "../api";
 import { formatPitchType, formatPitchTypeWithCode } from "../pitchTypes";
 import { countLabel, pitchSampleLabel } from "../text";
-import type { ExplorerTab } from "../routes";
+import type { ExplorerTab, TeamScope } from "../routes";
 import { teamName } from "../teams";
 
 const tabs = [
@@ -36,6 +37,7 @@ type PitchExplorerViewContext = Record<string, any> & {
   explorerTab: ExplorerTab;
   bookmark?: BookmarkAction;
   selectExplorerTab: (tab: ExplorerTab) => void;
+  openTeamSeason: (scope: TeamScope) => void;
 };
 
 type PitchExplorerViewProps = {
@@ -307,7 +309,6 @@ function PitchExplorerView({ hidden, context }: PitchExplorerViewProps) {
 
     return [
       pitcher,
-      ...(resultFilters.team ? [teamName(resultFilters.team, resultFilters.season)] : []),
       timeScopeLabel(),
       pitchScopeLabel(),
       batterSideLabel(resultFilters.batter_hand ?? ""),
@@ -346,7 +347,10 @@ function PitchExplorerView({ hidden, context }: PitchExplorerViewProps) {
           <div className="collapsed-search-bar explorer-search-bar">
             <div>
               <span>Applied Search</span>
-              <strong>{collapsedSearchSummary()}</strong>
+              <strong>{resultFilters.team ? <>
+                <TeamLink className="scope-team-link" scope={{ team: resultFilters.team, season: resultFilters.season ?? "" }}
+                  onOpen={context.openTeamSeason}>{teamName(resultFilters.team, resultFilters.season)}</TeamLink>{" | "}
+              </> : null}{collapsedSearchSummary()}</strong>
             </div>
             <button
               className="secondary-button"
