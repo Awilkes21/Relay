@@ -9,6 +9,7 @@ import type { PitchFilters, PitchResult } from "../api";
 import { formatPitchType, formatPitchTypeWithCode } from "../pitchTypes";
 import { countLabel, pitchSampleLabel } from "../text";
 import type { ExplorerTab } from "../routes";
+import { teamName } from "../teams";
 
 const tabs = [
   ["overview", "Overview"],
@@ -332,6 +333,7 @@ function PitchExplorerView({ hidden, context }: PitchExplorerViewProps) {
 
     return [
       pitcher,
+      ...(resultFilters.team ? [teamName(resultFilters.team, resultFilters.season)] : []),
       timeScopeLabel(),
       pitchScopeLabel(),
       batterSideLabel(resultFilters.batter_hand ?? ""),

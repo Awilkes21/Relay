@@ -58,6 +58,12 @@ Example response shape:
 
 ## Pitch Options
 
+### Team coverage
+
+- `GET /teams` lists team-season samples with distinct pitcher and game counts and the count of known pitches. Missing team fields are reported in `missing_fields`.
+- `GET /teams/TOR?season=2025` returns totals by cached pitcher, by pitch type, and by month for the selected club. An uncovered club-season returns 404.
+- Explorer endpoints accept an optional `team` code alongside their usual filters. The fielding club is the home team in the top half and away team in the bottom half. These counts describe only the cached sample, not the team's full season.
+
 ### `GET /pitch-options`
 
 Returns filter options for the current pitcher/scope:

@@ -140,6 +140,38 @@ table thead th, .table-wrap table thead th.numeric {
 .explorer-tabpanel[hidden] { display: none; }
 .explorer-locations:not([hidden]) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; }
 .explorer-tabpanel #relay-movement .movement-chart { max-width: 580px; margin-inline: auto; }
+.team-controls {
+  display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: end;
+  border-bottom: 1px solid var(--relay-border); padding-bottom: 14px; margin-bottom: 16px;
+}
+.team-controls .team-search { flex: 0 1 280px; min-width: min(180px, 100%); }
+.team-controls select { min-width: 90px; }
+.team-summary {
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px; margin: 0 0 22px; padding: 12px 0; border-bottom: 1px solid var(--relay-border);
+}
+.team-summary dt, .team-source-note { color: var(--relay-muted); font-size: 12px; }
+.team-summary dd { margin: 4px 0 0; font-size: 17px; font-weight: 600; }
+.team-section { min-width: 0; margin: 18px 0; }
+.team-section h3 { margin: 0 0 10px; font-size: 16px; }
+.team-table-wrap { max-height: none; scrollbar-gutter: auto; border-radius: 0; }
+.team-table { min-width: 0; font-size: 13px; }
+.team-table :is(th, td) { padding: 9px 10px; vertical-align: middle; overflow-wrap: anywhere; }
+.team-table tbody th { position: static; text-transform: none; box-shadow: none; color: var(--relay-text); }
+.team-table :is(th, td):not(:first-child) { text-align: right; font-variant-numeric: tabular-nums; }
+.team-table .player-link { min-height: 28px; }
+.team-pitch-swatch { border-inline-start: 3px solid; padding-inline-start: 7px; }
+.team-analysis-grid { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 24px; }
+.team-month-chart { display: grid; gap: 8px; padding: 2px 0; margin: 0; list-style: none; }
+.team-month-chart li {
+  display: grid; grid-template-columns: 38px minmax(0, 1fr) 100px;
+  align-items: center; gap: 8px; font-variant-numeric: tabular-nums; font-size: 13px;
+}
+.team-month-chart li > span:last-child { text-align: right; }
+.team-month-track { display: block; height: 10px; background: var(--relay-surface-soft); }
+.team-month-track i { display: block; height: 100%; background: var(--relay-side-a); }
+.team-error { border-inline-start: 3px solid var(--relay-danger); padding: 0 12px; margin-bottom: 14px; }
+.team-error p { margin: 0 0 7px; }
 .profile-player-heading p { margin: 0; color: var(--relay-muted); font-size: 13px; }
 .pitcher-profile-page .profile-filter-panel { padding-bottom: 10px; margin-bottom: 8px; border-bottom: 0; }
 .pitcher-profile-page .profile-hero { align-items: center; padding-block: 4px 12px; margin-bottom: 10px; }
@@ -192,8 +224,13 @@ table thead th, .table-wrap table thead th.numeric {
   .period-key { gap: 8px; }
   .matchup-actions { justify-items: start; }
   .explorer-search-bar { flex-direction: column; align-items: flex-start; gap: 8px; }
+  .team-analysis-grid { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .team-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 600px) {
+  .app-header .view-tab { font-size: 12px; padding-inline: 5px; }
+  .team-table :is(th, td) { padding: 6px; }
+  .team-pitchers :is(th, td):nth-child(3), .team-pitchers :is(th, td):nth-child(5) { display: none; }
   .pitcher-profile-page .section-heading { margin-bottom: 8px; }
   .pitcher-profile-page .profile-filter-panel { gap: 7px; }
   .pitcher-profile-page .profile-filter-panel .form-actions { margin-top: 0; }

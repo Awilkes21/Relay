@@ -8,6 +8,7 @@ from typing import Any
 
 from app.db.statcast import (
     DEFAULT_STATCAST_PARQUET,
+    FIELDING_TEAM_SQL,
     LEGACY_STATCAST_PARQUET,
     cache_metadata_signature,
     duckdb_string_literal,
@@ -108,6 +109,10 @@ def _build_where_clause(filters: dict[str, Any]) -> tuple[str, list[Any]]:
             else:
                 where_clauses.append(f"{column_name} = ?")
                 params.append(value)
+
+    if filters.get("team"):
+        where_clauses.append(f"({FIELDING_TEAM_SQL}) = ?")
+        params.append(filters["team"])
 
     pitch_type_group = filters.get("pitch_type_group")
     if pitch_type_group in PITCH_TYPE_GROUPS:

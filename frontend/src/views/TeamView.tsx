@@ -1,0 +1,190 @@
+import { useEffect, useMemo, useState } from "react";
+import { getTeamCoverage, getTeamProfile, type TeamCoverage, type TeamProfile } from "../api";
+import LoadingSkeleton from "../components/LoadingSkeleton";
+import { formatPitchTypeWithCode, pitchColor } from "../pitchTypes";
+import type { TeamScope } from "../routes";
+import { teamName } from "../teams";
+import { countLabel } from "../text";
+
+type Props = {
+  scope: TeamScope;
+  onScopeChange: (scope: TeamScope) => void;
+  copyLink: () => void;
+  shareNotice: string;
+  onOpenPitcher: (id: number, team: string, season: string, view: "profile" | "explorer") => void;
+  pitchersReady: boolean;
+};
+
+const number = (value: number) => value.toLocaleString("en-US");
+const rate = (value: number | null) => value === null ? "-" : `${(100 * value).toFixed(1)}%`;
+const average = (value: number | null) => value === null ? "-" : value.toFixed(1);
+const titleName = (name: string) => name.includes(", ") ? name.split(", ").reverse().join(" ") : name;
+const dateLabel = (iso: string, monthOnly = false) => new Intl.DateTimeFormat("en-US", {
+  month: "short", ...(monthOnly ? {} : { day: "numeric" }), timeZone: "UTC",
+}).format(new Date(monthOnly ? iso + "-01" : iso));
+
+export default function TeamView({ scope, onScopeChange, copyLink, shareNotice, onOpenPitcher, pitchersReady }: Props) {
+  const [coverage, setCoverage] = useState<TeamCoverage[] | null>(null);
+  const [profile, setProfile] = useState<TeamProfile | null>(null);
+  const [coverageError, setCoverageError] = useState("");
+  const [profileError, setProfileError] = useState("");
+  const [coverageAttempt, retryCoverage] = useState(0);
+  const [profileAttempt, retryProfile] = useState(0);
+  const [query, setQuery] = useState("");
+  const [sort, setSort] = useState<"pitches" | "club">("pitches");
+  const allYears = useMemo(() => [...new Set((coverage ?? []).map(row => String(row.season)))], [coverage]);
+  const teamYears = scope.team ? [...new Set(coverage?.filter(row => row.team === scope.team).map(row => String(row.season)))] : allYears;
+  const season = scope.season || teamYears[0] || allYears[0] || "";
+  const currentProfile = profile?.team === scope.team && String(profile.season) === season ? profile : null;
+  const maxMonth = Math.max(1, ...(currentProfile?.months.map(row => row.pitch_count) ?? []));
+
+  useEffect(() => {
+    const controller = new AbortController();
+    setCoverageError("");
+    getTeamCoverage(controller.signal).then(data => {
+      if (!controller.signal.aborted) setCoverage(data.results);
+    }).catch((error: Error) => {
+      if (!controller.signal.aborted) setCoverageError(error.message);
+    });
+    return () => controller.abort();
+  }, [coverageAttempt]);
+
+  useEffect(() => {
+    if (!scope.team || !season || !teamYears.includes(season)) return;
+    const controller = new AbortController();
+    setProfileError("");
+    setProfile(null);
+    getTeamProfile(scope.team, season, controller.signal).then(data => {
+      if (!controller.signal.aborted) setProfile(data);
+    }).catch((error: Error) => {
+      if (!controller.signal.aborted) setProfileError(error.message);
+    });
+    return () => controller.abort();
+  }, [scope.team, season, coverage, profileAttempt]);
+
+  const rows = (coverage ?? []).filter(row => String(row.season) === season &&
+    `${row.team} ${teamName(row.team, row.season)}`.toLowerCase().includes(query.trim().toLowerCase()));
+  if (sort === "club") rows.sort((a, b) => teamName(a.team, a.season).localeCompare(teamName(b.team, b.season)));
+  const missing = Boolean(scope.team && coverage && !teamYears.includes(season));
+  const summary = currentProfile?.summary;
+
+  return (
+    <section className="page-section team-view" aria-labelledby="team-title">
+      <div className="section-heading">
+        <div>
+          <h2 id="team-title">{scope.team ? teamName(scope.team, season) : "Team pitching"}</h2>
+          <p>{scope.team ? "Pitching from Relay's cached sample" : "Clubs represented in Relay's pitching cache"}</p>
+        </div>
+        {scope.team ? <div className="section-heading-actions">
+          <span role="status">{shareNotice}</span>
+          <button type="button" className="secondary-button" onClick={copyLink}>Copy Link</button>
+        </div> : null}
+      </div>
+      {coverageError ? <div className="team-error" role="status">
+        <p>{coverageError}</p>
+        <button type="button" className="secondary-button" onClick={() => retryCoverage(n => n + 1)}>Retry coverage</button>
+      </div> : !coverage ? <LoadingSkeleton label="Loading team coverage" metricCount={3} /> : null}
+      {coverage ? (
+        <div className="team-controls">
+          {scope.team ? <button type="button" className="secondary-button"
+            onClick={() => onScopeChange({ team: "", season })}>All teams</button> : null}
+          <label className="filter-field">
+            <span>Season</span>
+            <select aria-label="Team season" value={season} onChange={e => onScopeChange({ ...scope, season: e.target.value })}>
+              {!teamYears.includes(season) && <option value={season}>{season || "No seasons"}</option>}
+              {teamYears.map(year => <option key={year}>{year}</option>)}
+            </select>
+          </label>
+          {!scope.team ? <label className="filter-field team-search"><span>Club</span>
+            <input type="search" value={query} placeholder="Find a team" onChange={e => setQuery(e.target.value)} />
+          </label> : null}
+        </div>
+      ) : null}
+      {coverage && !scope.team ? (
+        <>
+          {rows.length ? (
+            <div className="table-wrap team-table-wrap">
+              <table className="team-table">
+                <caption className="sr-only">Pitching coverage by club in {season}</caption>
+                <thead><tr>
+                  <th scope="col" aria-sort={sort === "club" ? "ascending" : "none"}>
+                    <button type="button" className="table-sort-button" onClick={() => setSort("club")}>Team</button>
+                  </th>
+                  <th scope="col" aria-sort={sort === "pitches" ? "descending" : "none"}>
+                    <button type="button" className="table-sort-button" onClick={() => setSort("pitches")}>Pitches</button>
+                  </th>
+                  <th scope="col">Pitchers</th><th scope="col">Games</th>
+                </tr></thead>
+                <tbody>{rows.map(row => (
+                  <tr key={row.team}>
+                    <th scope="row"><button type="button" className="player-link"
+                      onClick={() => onScopeChange({ team: row.team, season })}>{teamName(row.team, season)}</button></th>
+                    <td>{number(row.pitch_count)}</td><td>{number(row.pitcher_count)}</td><td>{number(row.game_count)}</td>
+                  </tr>
+                ))}</tbody>
+              </table>
+            </div>
+          ) : <p className="empty-state" role="status">{query ? "No teams match this search." : "No team-tagged pitches are cached for this season."}</p>}
+          <p className="team-source-note">Only cached pitchers are represented. Games count appearances in the cache, not the full schedule.</p>
+        </>
+      ) : null}
+      {coverage && missing ? <p className="empty-state" role="status">No cached pitches for this club and season.</p> : null}
+      {coverage && scope.team && !missing && !currentProfile && (
+        profileError ? <div className="team-error" role="status">
+          <p>{profileError}</p>
+          <button type="button" className="secondary-button" onClick={() => retryProfile(n => n + 1)}>Retry team profile</button>
+        </div> : <LoadingSkeleton label="Loading team profile" metricCount={3} />
+      )}
+      {currentProfile && summary ? (
+        <>
+          <dl className="team-summary">
+            <div><dt>Cached pitches</dt><dd>{number(summary.pitch_count)}</dd></div>
+            <div><dt>Pitchers</dt><dd>{number(summary.pitcher_count)}</dd></div>
+            <div><dt>Games</dt><dd>{number(summary.game_count)}</dd></div>
+            <div><dt>Cache dates</dt><dd>{dateLabel(summary.first_game_date)} to {dateLabel(summary.last_game_date)}</dd></div>
+          </dl>
+          <section className="team-section" aria-labelledby="team-pitchers">
+            <h3 id="team-pitchers">Cached pitchers</h3>
+            <div className="table-wrap team-table-wrap"><table className="team-table team-pitchers">
+              <thead><tr><th scope="col">Pitcher</th><th scope="col">Pitches</th><th scope="col">Games</th>
+                <th scope="col">Velo (mph)</th><th scope="col">Whiffs / pitch</th><th scope="col"><span className="sr-only">Research</span></th>
+              </tr></thead>
+              <tbody>{currentProfile.pitchers.map(row => <tr key={row.pitcher}>
+                <th scope="row"><button className="player-link" type="button" disabled={!pitchersReady}
+                  onClick={() => onOpenPitcher(row.pitcher, scope.team, season, "profile")}>{titleName(row.player_name)}</button></th>
+                <td>{number(row.pitch_count)}</td><td>{number(row.game_count)}</td><td>{average(row.velocity)}</td><td>{rate(row.whiff_rate)}</td>
+                <td><button className="player-link" type="button" disabled={!pitchersReady} aria-label={`Explore ${titleName(row.player_name)} for ${scope.team}`}
+                  onClick={() => onOpenPitcher(row.pitcher, scope.team, season, "explorer")}>Explore</button></td>
+              </tr>)}</tbody>
+            </table></div>
+          </section>
+          <div className="team-analysis-grid">
+            <section className="team-section" aria-labelledby="team-mix">
+              <h3 id="team-mix">Pitch mix</h3>
+              <div className="table-wrap team-table-wrap"><table className="team-table">
+                <thead><tr><th scope="col">Pitch</th><th scope="col">Usage</th><th scope="col">Velo (mph)</th><th scope="col">Pitches</th></tr></thead>
+                <tbody>{currentProfile.arsenal.map(row => (
+                  <tr key={row.pitch_type}>
+                    <th scope="row"><span className="team-pitch-swatch" style={{ borderColor: pitchColor(row.pitch_type) }}>{formatPitchTypeWithCode(row.pitch_type)}</span></th>
+                    <td>{rate(row.pitch_count / summary.pitch_count)}</td><td>{average(row.velocity)}</td><td>{number(row.pitch_count)}</td>
+                  </tr>
+                ))}</tbody>
+              </table></div>
+            </section>
+            <section className="team-section" aria-labelledby="team-months">
+              <h3 id="team-months">Monthly coverage</h3>
+              <ul className="team-month-chart" aria-label="Cached pitch counts by month">
+                {currentProfile.months.map(row => <li key={row.month}>
+                  <time dateTime={row.month}>{dateLabel(row.month, true)}</time>
+                  <span className="team-month-track" aria-hidden="true"><i style={{ width: `${100 * row.pitch_count / maxMonth}%` }} /></span>
+                  <span>{countLabel(row.pitch_count, "pitch")}</span>
+                </li>)}
+              </ul>
+              <p className="team-source-note">Coverage varies by month. A missing month is not a zero for the club's season.</p>
+            </section>
+          </div>
+        </>
+      ) : null}
+    </section>
+  );
+}

@@ -27,6 +27,8 @@ const api = module.namespace;
 const endpoints = [
   ["getHealth", "/health", (signal) => api.getHealth(signal)],
   ["getPitchers", "/pitchers", (signal) => api.getPitchers(signal)],
+  ["getTeamCoverage", "/teams", (signal) => api.getTeamCoverage(signal)],
+  ["getTeamProfile", "/teams/TOR?season=2025", (signal) => api.getTeamProfile("TOR", "2025", signal)],
   ["getCacheMetadata", "/cache/metadata", (signal) => api.getCacheMetadata(signal)],
   ["getPitchFilterOptions", "/pitch-options", (signal) => api.getPitchFilterOptions(undefined, signal)],
   ["searchPitches", "/pitches", (signal) => api.searchPitches({}, signal)],

@@ -33,6 +33,7 @@ const PitchExplorerView = lazy(() => import("./views/PitchExplorerView"));
 const CompareView = lazy(() => import("./views/CompareView"));
 const PitcherProfileView = lazy(() => import("./views/PitcherProfileView"));
 const DataView = lazy(() => import("./views/DataView"));
+const TeamView = lazy(() => import("./views/TeamView"));
 const MovementChart = lazy(() => import("./components/MovementChart"));
 const PitchHeatmap = lazy(() => import("./components/PitchHeatmap"));
 const StrikeZoneChart = lazy(() => import("./components/StrikeZoneChart"));
@@ -44,6 +45,7 @@ import PitcherIndex, { usePitcherPins } from "./components/PitcherIndex";
 import Methodology from "./components/Methodology";
 import { formatPitchType, formatPitchTypeWithCode } from "./pitchTypes";
 import { countLabel, pitchSampleLabel } from "./text";
+import { teamName } from "./teams";
 import "./App.css";
 import "./workspace.css";
 
@@ -668,6 +670,7 @@ function App() {
   );
   const [filters, setFilters] = useState<PitchFilters>(initialRoute.pitchFilters);
   const [explorerTab, setExplorerTab] = useState<ExplorerTab>(initialRoute.explorerTab);
+  const [teamScope, setTeamScope] = useState(initialRoute.teamScope);
   const [appliedPitchFilters, setAppliedPitchFilters] = useState<PitchFilters | null>(
     initialRoute.hasPitchFilters ? initialRoute.pitchFilters : null,
   );
@@ -843,6 +846,7 @@ function App() {
       profileAnalysis,
       profileBucket,
       explorerTab,
+      teamScope,
     );
     const currentUrl = `${window.location.pathname}${window.location.search}${window.location.hash}`;
     if (nextUrl !== currentUrl) {
@@ -854,7 +858,7 @@ function App() {
     }
     previousView.current = activeView;
     restoringHistory.current = false;
-  }, [activeView, appliedPitchFilters, compareFilters, profilePitcherId, profilePitcherName, profileSeason, profilePitchType, heatmapMode, compareHeatmapMode, profileAnalysis, profileBucket, explorerTab]);
+  }, [activeView, appliedPitchFilters, compareFilters, profilePitcherId, profilePitcherName, profileSeason, profilePitchType, heatmapMode, compareHeatmapMode, profileAnalysis, profileBucket, explorerTab, teamScope]);
 
   useEffect(() => {
     function applyRouteFromHistory() {
@@ -862,6 +866,7 @@ function App() {
       restoringHistory.current = true;
       setPendingRoute(route);
       navigateToView(route.activeView);
+      if (route.activeView === "teams") setTeamScope(route.teamScope);
 
       if (route.activeView === "explorer") {
         setExplorerTab(route.explorerTab);
@@ -962,7 +967,7 @@ function App() {
       setDidAutoRunRoute(true);
       return;
     }
-    if (initialRoute.activeView === "data") {
+    if (initialRoute.activeView === "data" || initialRoute.activeView === "teams") {
       setDidAutoRunRoute(true);
       return;
     }
@@ -1007,6 +1012,7 @@ function App() {
         pitcher_id: pitcher ? String(pitcher.pitcher) : filters.pitcher_id,
         pitcher_name: pitcher ? "" : filters.pitcher_name,
         season: filters.season,
+        team: filters.team,
         start_date: filters.start_date,
         end_date: filters.end_date,
         pitch_type: filters.pitch_type,
@@ -1035,6 +1041,7 @@ function App() {
     filters.pitcher_id,
     filters.pitcher_name,
     filters.season,
+    filters.team,
     filters.start_date,
     filters.end_date,
     filters.pitch_type,
@@ -1930,7 +1937,7 @@ function App() {
       if (response.total_count === 0) {
         const [filtered, scoped] = await Promise.allSettled([
           getPitchFilterOptions(queryFilters, signal),
-          getPitchFilterOptions({ pitcher_id: String(pitcher.pitcher), pitcher_name: "" }, signal),
+          getPitchFilterOptions({ pitcher_id: String(pitcher.pitcher), team: queryFilters.team }, signal),
         ]);
         if (signal.aborted) return null;
         if (filtered.status === "fulfilled") diagnostics = buildNoResultsDiagnostics(queryFilters, filtered.value, pitcher);
@@ -1968,7 +1975,7 @@ function App() {
   }
 
   async function copyCurrentUrl() {
-    const url = new URL(routeUrl(activeView, appliedPitchFilters ?? initialFilters, compareFilters, profilePitcherId, profilePitcherName, profileSeason, profilePitchType, heatmapMode, compareHeatmapMode, profileAnalysis, profileBucket, explorerTab), window.location.origin).href;
+    const url = new URL(routeUrl(activeView, appliedPitchFilters ?? initialFilters, compareFilters, profilePitcherId, profilePitcherName, profileSeason, profilePitchType, heatmapMode, compareHeatmapMode, profileAnalysis, profileBucket, explorerTab, teamScope), window.location.origin).href;
     try {
       await navigator.clipboard.writeText(url);
       setShareNotice("Link copied");
@@ -2411,6 +2418,7 @@ function App() {
   }
 
   function filterDisplayValue(name: keyof PitchFilters, value: string) {
+    if (name === "team") return teamName(value, filters.season);
     if (name === "batter_hand") {
       return value === "L" ? "Left" : value === "R" ? "Right" : value;
     }
@@ -2451,6 +2459,7 @@ function App() {
   }
 
   function filterLabel(name: keyof PitchFilters) {
+    if (name === "team") return "Pitching team";
     if (name === "pitch_type_group") return "Pitch Family";
     if (name === "count_group") return "Count Group";
     return filterFields.find((field) => field.name === name)?.label ?? name;
@@ -2737,7 +2746,7 @@ function App() {
     openPitchScopeInExplorer(pitcher, profileSeason, profilePitchType);
   }
 
-  function openPitchScopeInExplorer(pitcher: CachedPitcher, season: string, pitchType = "") {
+  function openPitchScopeInExplorer(pitcher: CachedPitcher, season: string, pitchType = "", team = "") {
     clearPitchFilters();
     setLastAppliedQuery("");
     setExplorerFocus(null);
@@ -2749,6 +2758,7 @@ function App() {
       pitcher_name: formatPersonName(pitcher.player_name),
       season,
       pitch_type: pitchType,
+      team,
     }, "all");
   }
 
@@ -3734,6 +3744,10 @@ function App() {
           >
             Compare
           </button>
+          <button type="button" className={activeView === "teams" ? "view-tab is-active" : "view-tab"}
+            aria-current={activeView === "teams" ? "page" : undefined} onClick={() => navigateToView("teams")}>
+            Teams
+          </button>
         </nav>
         <div className="header-actions">
           <button
@@ -3928,6 +3942,18 @@ function App() {
         }}
         pitcherError={pitcherError}
         pitchers={pitchers}
+      /> : null}
+
+      {activeView === "teams" ? <TeamView
+        scope={teamScope} onScopeChange={setTeamScope}
+        copyLink={copyCurrentUrl} shareNotice={shareNotice}
+        onOpenPitcher={(id, team, season, view) => {
+          const pitcher = pitchers.find(candidate => candidate.pitcher === id);
+          if (!pitcher) return;
+          if (view === "profile") openPitcherProfileFromContext({ pitcher, season });
+          else openPitchScopeInExplorer(pitcher, season, "", team);
+        }}
+        pitchersReady={pitchers.length > 0}
       /> : null}
 
       {activeView === "profile" ? <PitcherProfileView

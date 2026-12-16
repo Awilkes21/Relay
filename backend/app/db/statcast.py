@@ -15,6 +15,7 @@ DEMO_STATCAST_MANIFEST = DATA_DIR / "demo" / "statcast_manifest.json"
 LEGACY_STATCAST_PARQUET = DATA_DIR / "statcast_sample.parquet"
 STATCAST_VIEW_NAME = "statcast_pitches"
 RAW_STATCAST_VIEW_NAME = "_raw_statcast_pitches"
+FIELDING_TEAM_SQL = "CASE inning_topbot WHEN 'Top' THEN home_team WHEN 'Bot' THEN away_team END"
 UNKNOWN_PITCH_TYPES = frozenset({"", "unknown", "unkown", "un"})
 DATA_QUALITY_METRICS = (
     {

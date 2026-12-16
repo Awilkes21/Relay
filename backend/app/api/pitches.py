@@ -26,6 +26,7 @@ from app.services.pitch_query_service import (
     list_pitch_filter_options,
     search_pitches,
 )
+from app.services.team_query_service import get_team_coverage, get_team_profile
 
 
 router = APIRouter()
@@ -105,6 +106,7 @@ class PitchFilterParams:
         self,
         pitcher_id: int | None = Query(default=None, ge=1),
         pitcher_name: str | None = Query(default=None, min_length=1),
+        team: str | None = Query(default=None, pattern="^[A-Z]{2,3}$"),
         season: int | None = Query(default=None, ge=1876),
         start_date: str | None = Query(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$"),
         end_date: str | None = Query(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$"),
@@ -132,6 +134,7 @@ class PitchFilterParams:
     ) -> None:
         self.pitcher_id = pitcher_id
         self.pitcher_name = pitcher_name
+        self.team = team
         self.season = season
         self.start_date = start_date
         self.end_date = end_date
@@ -158,6 +161,7 @@ class PitchFilterParams:
         return {
             "pitcher_id": self.pitcher_id,
             "pitcher_name": self.pitcher_name,
+            **({"team": self.team} if self.team else {}),
             "season": self.season,
             "start_date": self.start_date,
             "end_date": self.end_date,
@@ -184,6 +188,27 @@ def get_pitchers() -> dict[str, Any]:
         raise_service_error(exc)
 
     return {"count": len(pitchers), "results": pitchers}
+
+
+@router.get("/teams")
+def get_teams() -> dict[str, Any]:
+    try:
+        return get_team_coverage()
+    except Exception as exc:
+        raise_service_error(exc)
+
+
+@router.get("/teams/{team}")
+def team_profile(team: str, season: int = Query(ge=1876)) -> dict[str, Any]:
+    if not team.isascii() or not team.isalpha() or not team.isupper() or not 2 <= len(team) <= 3:
+        raise HTTPException(422, detail="Choose a cached team.")
+    try:
+        result = get_team_profile(team, season)
+    except Exception as exc:
+        raise_service_error(exc)
+    if result is None:
+        raise HTTPException(404, detail="No cached pitches for that team and season.")
+    return result
 
 
 @router.get(

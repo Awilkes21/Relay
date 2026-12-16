@@ -11,6 +11,7 @@ export async function getHealth(signal?: AbortSignal): Promise<HealthResponse> {
 export type PitchFilters = {
   pitcher_id?: string;
   pitcher_name?: string;
+  team?: string;
   season?: string;
   single_game?: string;
   start_date?: string;
@@ -78,6 +79,32 @@ export type CachedPitcher = {
 export type CachedPitchersResponse = {
   count: number;
   results: CachedPitcher[];
+};
+
+export type TeamCoverage = {
+  team: string;
+  season: number;
+  pitch_count: number;
+  pitcher_count: number;
+  game_count: number;
+};
+
+export type TeamMetrics = {
+  pitch_count: number;
+  game_count: number;
+  velocity: number | null;
+  zone_rate: number | null;
+  strike_rate: number | null;
+  whiff_rate: number | null;
+};
+
+export type TeamProfile = {
+  team: string;
+  season: number;
+  summary: TeamMetrics & { pitcher_count: number; first_game_date: string; last_game_date: string };
+  pitchers: (TeamMetrics & { pitcher: number; player_name: string })[];
+  arsenal: (TeamMetrics & { pitch_type: string; spin: number | null })[];
+  months: (TeamMetrics & { month: string })[];
 };
 
 export type DataQualityMetric = {
@@ -452,6 +479,15 @@ function requestJson<T>(path: string, action: string, options: RequestInit = {})
 
 export async function getPitchers(signal?: AbortSignal): Promise<CachedPitchersResponse> {
   return requestJson("/pitchers", "Cached pitchers", { signal });
+}
+
+export function getTeamCoverage(signal?: AbortSignal) {
+  return requestJson<{ results: TeamCoverage[]; missing_fields: string[] }>("/teams", "Team coverage", { signal });
+}
+
+export function getTeamProfile(team: string, season: string, signal?: AbortSignal) {
+  const params = new URLSearchParams({ season });
+  return requestJson<TeamProfile>("/teams/" + encodeURIComponent(team) + "?" + params, "Team profile", { signal });
 }
 
 export async function getCacheMetadata(signal?: AbortSignal): Promise<CacheMetadataResponse> {

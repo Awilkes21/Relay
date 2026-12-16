@@ -1,6 +1,7 @@
 import type { CompareFilters, HeatmapMode, PitchFilters } from "./api";
 
-export type ActiveView = "home" | "data" | "profile" | "explorer" | "compare";
+export type ActiveView = "home" | "data" | "profile" | "explorer" | "compare" | "teams";
+export type TeamScope = { team: string; season: string };
 export type ProfileAnalysis = "Shape" | "Outcomes" | "Tracking";
 export type ExplorerTab = "overview" | "locations" | "movement" | "log";
 
@@ -13,6 +14,7 @@ export function explorerTabForTarget(target: string): ExplorerTab {
 export const initialFilters: PitchFilters = {
   pitcher_id: "",
   pitcher_name: "",
+  team: "",
   season: "",
   single_game: "",
   start_date: "",
@@ -51,6 +53,7 @@ export type RouteState = {
   activeView: ActiveView;
   pitchFilters: PitchFilters;
   explorerTab: ExplorerTab;
+  teamScope: TeamScope;
   compareFilters: CompareFilters;
   profilePitcherId: string;
   profilePitcherName: string;
@@ -69,7 +72,7 @@ const pitchUrlFields = Object.keys(initialFilters) as Array<keyof PitchFilters>;
 const compareUrlFields = Object.keys(initialCompareFilters) as Array<keyof CompareFilters>;
 
 function validActiveView(value: string | null): ActiveView {
-  return value === "data" || value === "profile" || value === "explorer" || value === "compare" || value === "home" ? value : "home";
+  return value === "data" || value === "profile" || value === "explorer" || value === "compare" || value === "teams" || value === "home" ? value : "home";
 }
 
 function validHeatmapMode(value: string | null): HeatmapMode {
@@ -123,6 +126,7 @@ export function readRouteState(): RouteState {
     activeView,
     pitchFilters: pitchRoute.filters,
     explorerTab: tab === "locations" || tab === "movement" || tab === "log" ? tab : "overview",
+    teamScope: { team: params.get("team") ?? "", season: params.get("season") ?? "" },
     compareFilters: compareRoute.filters,
     profilePitcherId: params.get("pitcher_id") ?? "",
     profilePitcherName: params.get("pitcher_name") ?? "",
@@ -165,6 +169,7 @@ export function routeUrl(
   profileAnalysis: ProfileAnalysis,
   profileBucket: "game" | "month",
   explorerTab: ExplorerTab = "overview",
+  teamScope?: TeamScope,
 ) {
   const params = new URLSearchParams();
   if (activeView !== "home") params.set("view", activeView);
@@ -178,6 +183,11 @@ export function routeUrl(
   if (activeView === "compare") {
     appendFilterParams(params, compareFilters, initialCompareFilters);
     if (compareHeatmapMode !== "all") params.set("mode", compareHeatmapMode);
+  }
+
+  if (activeView === "teams" && teamScope) {
+    if (teamScope.team) params.set("team", teamScope.team);
+    if (teamScope.season) params.set("season", teamScope.season);
   }
 
   if (activeView === "profile") {

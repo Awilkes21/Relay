@@ -14,6 +14,7 @@ Main views:
 frontend/src/views/PitcherProfileView.tsx
 frontend/src/views/PitchExplorerView.tsx
 frontend/src/views/CompareView.tsx
+frontend/src/views/TeamView.tsx
 ```
 
 Main chart components:
@@ -28,12 +29,15 @@ frontend/src/components/CompareDeltaHeatmap.tsx
 
 ## App Structure
 
-The app has four top-level views:
+The app has five top-level views:
 
 - Home: Ask Relay natural-language entry
 - Pitcher Profile: cached pitcher overview, arsenal, and game trends
 - Pitch Explorer: full pitch search and visualization workbench
 - Compare: pitcher period comparison workbench
+- Teams: cached pitching by club and season, including team-scoped Explorer drilldowns
+
+Data coverage is available from the workspace header. Team and pitcher profiles describe the cache, not the full league season. A team pitcher name opens the player's full season; the row's Explorer action retains the fielding-club scope.
 
 The Home query flow can produce focused results. A focused result shows only the requested chart/table/summary and keeps the query visible as context. The user can click `Open Full Explorer` or `Open Full Compare` to continue with the same filters in the full workbench.
 
@@ -44,14 +48,8 @@ Explorer and Compare state is reflected in the URL. Workbench links can be bookm
 1. User submits a natural-language query.
 2. Frontend calls `POST /query`.
 3. Backend returns a structured skill call.
-4. Frontend previews the parsed skill and args.
-5. User clicks the dynamic action button, such as:
-   - `Show Heatmap`
-   - `Show Pitch Table`
-   - `Show Arsenal Summary`
-   - `Compare Movement`
-6. Frontend calls the normal API endpoints for the skill.
-7. Result appears as a focused answer or in the full workbench.
+4. Frontend calls the normal API endpoints for the skill.
+5. Result appears as a focused answer or in the full workbench. The parsed filters can be inspected and the question saved on Home.
 
 Successful Ask Relay parses are kept as recent questions in local storage. Parsed questions can also be saved from the preview and reused from the Home view.
 
