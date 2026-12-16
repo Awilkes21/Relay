@@ -34,6 +34,32 @@ test('an ambiguous question stays editable and is not saved as a successful sear
   await expect(page.locator('.profile-arsenal-row.is-active')).toContainText('Splitter');
 });
 
+test('an understood question with no pitches offers recovery instead of an empty chart', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.goto('/');
+  const input = page.getByRole('textbox', { name: 'What do you want to see?' });
+  await input.fill('Gerrit Cole heatmap 2025');
+  await input.press('Enter');
+  await expect(page.getByText('No pitches matched this question.', { exact: true })).toBeVisible();
+  await expect(page.locator('.query-library-button').filter({ hasText: 'Gerrit Cole heatmap 2025' })).toContainText('No data matched');
+  await expect(page.locator('.home-answer-content canvas')).toHaveCount(0);
+  const answer = page.locator('.home-answer-card');
+  const history = page.getByRole('region', { name: 'Saved and recent questions' });
+  expect((await answer.boundingBox())!.y).toBeLessThan((await history.boundingBox())!.y);
+  await answer.getByRole('button', { name: 'Collapse answer' }).click();
+  await expect(answer.getByRole('button', { name: 'Expand answer' })).toHaveAttribute('aria-expanded', 'false');
+  await expect(answer.locator('.home-answer-content')).toBeHidden();
+  await answer.getByRole('button', { name: 'Expand answer' }).click();
+  await expect(answer.locator('.home-answer-content')).toBeVisible();
+  await page.reload();
+  await expect(page.locator('.query-library-button').filter({ hasText: 'Gerrit Cole heatmap 2025' })).toContainText('No data matched');
+  await input.fill('Gerrit Cole heatmap 2025');
+  await input.press('Enter');
+  await page.locator('.home-answer-content .suggestion-card').filter({ hasText: /Use 202/ }).first().click();
+  await expect(page.getByRole('tab', { name: 'Locations' })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('.no-results-suggestions:visible')).toHaveCount(0);
+});
+
 test('generic curveball profile resolves to the available knuckle curve', async ({ page }) => {
   await page.goto('/?view=profile&pitcher_name=Dylan+Cease&season=2025&pitch_type=CU%2CKC');
   await expect(page.locator('.profile-arsenal-row.is-active')).toContainText('Knuckle Curve');

@@ -19,11 +19,14 @@ Branch: `new-frontend`. The baseline checkpoint is `0dd755c`. Work is local; do 
 - Compare setup: split Presets from Custom dates, keep an inline preview of the resolved windows, and put start/end on one row where they fit. Verified the 360 px dark and 1280 px light layouts, in addition to preset math, dates surviving the mode switch, and the empty-result recovery link.
 - Pitcher picker: index and autocomplete share accent-insensitive token matching. Explicit names in either order beat partial matches; ambiguous Enter does not select an arbitrary pitcher. Profile waits for a committed selection before showing a season header.
 - Research bookmarks: Profile, Teams and Explorer save a shareable applied URL, not question text or pending filter edits. Verified the original season, pitch, tab and heatmap mode reopen without a parser request. Compare retains named saves. Reviewed Home in both themes at 360 px and 1280 px.
+- Shared routes: stale pitcher IDs no longer fall back to a different name, and a missing year retains the valid pitcher and year controls. Navigation from below the fold returns to the top and transfers keyboard focus; Back/Forward still restore the research view.
+- Ask Relay: the recent list reports no matches, missing input, and unloaded results separately. Inline answers with no matching pitches show the same recovery actions as Explorer without mounting empty charts. A recovery action preserves the requested chart and heatmap mode.
+- Home hierarchy: put results ahead of history, bookmarks, and examples after the first answer. Replaced the oversized answer header with a compact title, question and actions. Collapsed answers unmount their chart contents. Reviewed the recovered search in 1280 px light and 360 px dark.
+- Request scope: removed unscoped filter-option requests from Home, Profile, and the empty Explorer. Active forms still get scoped options once a cached pitcher is resolved. A browser test checks the number and scope of requests.
 
 ## Next audits
 
-- Improve recovery for outdated shared links and identify clear focus targets when navigation originates below the fold.
-- Distinguish parsing success from data availability in Home's recent questions.
+- Make team context navigable in both directions, and assess whether team profiles need a sortable performance table in addition to coverage.
 - Consolidate the styles touched by each pass; avoid unrelated CSS or backend changes.
 
 ## Verification checklist for each checkpoint

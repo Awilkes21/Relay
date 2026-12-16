@@ -1,5 +1,21 @@
 import { test, expect } from '@playwright/test';
 
+test('filter options are requested only for a pitcher in an active research form', async ({ page }) => {
+  const options: string[] = [];
+  page.on('request', request => {
+    const url = new URL(request.url());
+    if (url.pathname === '/pitch-options') options.push(url.searchParams.get('pitcher_id') ?? 'unscoped');
+  });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Pitch Explorer', exact: true }).click();
+  await page.getByRole('button', { name: 'Pitcher Profile', exact: true }).click();
+  await page.getByRole('button', { name: 'Home', exact: true }).click();
+  await page.getByRole('button', { name: 'Explore Zack Wheeler' }).click();
+  await expect.poll(() => options).toEqual(['554430']);
+  await page.getByRole('button', { name: 'Edit Search' }).click();
+  await expect(page.locator('select[name=season] option[value="2025"]')).toHaveCount(1);
+});
+
 const explorer = '/?view=explorer&pitcher_name=Kevin+Gausman&season=2025';
 const log = explorer + '&tab=log';
 

@@ -76,6 +76,28 @@ test('a missing season is explained and never silently replaced', async ({ page 
   await expect(page).toHaveURL(/season=2024/);
 });
 
+test('outdated links never substitute a different pitcher by name', async ({ page }) => {
+  for (const view of ['profile', 'explorer', 'compare']) {
+    await page.goto('/?view=' + view + '&pitcher_id=1&pitcher_name=Kevin+Gausman');
+    await expect(page.locator('.error-banner')).toContainText('The pitcher in this link is not in the current cache');
+    await expect(page).toHaveURL(/pitcher_id=1(?:&|$)/);
+  }
+  await page.goto(matchup.replace('b_pitcher_id=592332', 'b_pitcher_id=1'));
+  await expect(page.locator('.error-banner')).toContainText('The second pitcher in this link is not in the current cache');
+});
+
+test('opening an indexed player below the fold resets scroll and transfers focus', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 680 });
+  await page.goto('/');
+  const explore = page.getByRole('button', { name: 'Explore Zack Wheeler' });
+  await explore.scrollIntoViewIfNeeded();
+  expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+  await explore.click();
+  await expect(page.getByRole('heading', { name: 'Pitch Explorer', exact: true })).toBeVisible();
+  await expect(page.locator('#workspace-content')).toBeFocused();
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
+});
+
 test('saved matchups open from a blank workspace with their mode and can be removed', async ({ page }) => {
   await page.goto(matchup + '&mode=whiffs');
   await page.locator('.matchup-save summary').click();

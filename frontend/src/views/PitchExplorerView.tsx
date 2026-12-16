@@ -4,6 +4,7 @@ import PitchHeatmap from "../components/PitchHeatmap";
 import StrikeZoneChart from "../components/StrikeZoneChart";
 import Icon from "../components/Icon";
 import LoadingSkeleton from "../components/LoadingSkeleton";
+import NoResultsSuggestions, { type NoResultsSuggestion } from "../components/NoResultsSuggestions";
 import BookmarkButton, { type BookmarkAction } from "../components/BookmarkButton";
 import ResearchTable from "../components/ResearchTable";
 import type { PitchFilters, PitchResult } from "../api";
@@ -29,13 +30,7 @@ type PitchExplorerViewContext = Record<string, any> & {
     status: "ok" | "warning" | "fail" | "unknown";
     detail: string;
   }>;
-  noResultsSuggestions: Array<{
-    id: string;
-    label: string;
-    detail: string;
-    actionLabel: string;
-    filters: any;
-  }>;
+  noResultsSuggestions: NoResultsSuggestion[];
   results: PitchResult[];
   sortedResults: PitchResult[];
   explorerTab: ExplorerTab;
@@ -220,30 +215,6 @@ function PitchExplorerView({ hidden, context }: PitchExplorerViewProps) {
               <strong>{statusLabels[diagnostic.status]}</strong>
               <small>{diagnostic.detail}</small>
             </div>
-          ))}
-        </div>
-      </div>
-    );
-  }
-
-  function renderNoResultsSuggestions() {
-    if (!noResultsSuggestions.length) return null;
-
-    return (
-      <div className="no-results-suggestions">
-        <div className="no-results-diagnostics-heading">Try this instead</div>
-        <div className="suggestion-grid">
-          {noResultsSuggestions.map((suggestion) => (
-            <button
-              className="suggestion-card"
-              key={suggestion.id}
-              onClick={() => applyNoResultsSuggestion(suggestion)}
-              type="button"
-            >
-              <span>{suggestion.label}</span>
-              <small>{suggestion.detail}</small>
-              <strong>{suggestion.actionLabel}</strong>
-            </button>
           ))}
         </div>
       </div>
@@ -507,7 +478,7 @@ function PitchExplorerView({ hidden, context }: PitchExplorerViewProps) {
               No pitches matched the applied search.
             </div>
             {renderNoResultsDiagnostics()}
-            {renderNoResultsSuggestions()}
+            <NoResultsSuggestions suggestions={noResultsSuggestions} onApply={applyNoResultsSuggestion} />
           </>
         ) : null}
 
