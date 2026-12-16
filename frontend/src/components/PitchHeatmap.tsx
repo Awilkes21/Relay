@@ -247,14 +247,20 @@ function weightedAverage(
     (current, cell) => {
       const value = cell[field];
       if (value === null) return current;
+      const samples = field === "average_velocity" ? cell.velocity_count : cell.exit_velocity_count;
+      if (samples === undefined) return { ...current, incomplete: true };
       return {
-        weighted: current.weighted + value * cell.count,
-        count: current.count + cell.count,
+        ...current,
+        weighted: current.weighted + value * samples,
+        count: current.count + samples,
       };
     },
-    { weighted: 0, count: 0 },
+    { weighted: 0, count: 0, incomplete: false },
   );
-  return totals.count ? totals.weighted / totals.count : null;
+  return {
+    average: totals.count && !totals.incomplete ? totals.weighted / totals.count : null,
+    count: totals.count,
+  };
 }
 
 function summarizeSelectedArea(cells: PitchHeatmapResponse["cells"]) {
@@ -269,16 +275,14 @@ function summarizeSelectedArea(cells: PitchHeatmapResponse["cells"]) {
           : Math.max(current, cell.max_exit_velocity),
     null,
   );
-  const topPitchCounts = cells.reduce((counts, cell) => {
-    if (cell.top_pitch_type && cell.top_pitch_count) {
-      counts.set(
-        cell.top_pitch_type,
-        (counts.get(cell.top_pitch_type) ?? 0) + cell.top_pitch_count,
-      );
+  const pitchTypeCounts = cells.reduce((counts, cell) => {
+    for (const [type, count] of Object.entries(cell.pitch_type_counts ?? {})) {
+      counts.set(type, (counts.get(type) ?? 0) + count);
     }
     return counts;
   }, new Map<string, number>());
-  const topPitch = Array.from(topPitchCounts.entries()).sort((a, b) => b[1] - a[1])[0];
+  const topPitch = cells.every(cell => cell.pitch_type_counts !== undefined) ?
+    Array.from(pitchTypeCounts).sort(([a, first], [b, second]) => second - first || a.localeCompare(b))[0] : undefined;
 
   return {
     pitchCount,
@@ -288,7 +292,6 @@ function summarizeSelectedArea(cells: PitchHeatmapResponse["cells"]) {
     maxExitVelocity,
     topPitchType: topPitch?.[0] ?? null,
     topPitchShare: topPitch && pitchCount ? topPitch[1] / pitchCount : null,
-    cellCount: cells.length,
   };
 }
 
@@ -344,6 +347,7 @@ function PitchHeatmap({
   const modeLabel = heatmapModes.find((item) => item.value === mode)?.label ?? "All Pitches";
   const sideLabels = horizontalSideLabels(pitcherHand);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const overlayRef = useRef<SVGSVGElement | null>(null);
   const [isCollapsed, setIsCollapsed] = useState(false);
   const [selectionCircle, setSelectionCircle] = useState<SelectionCircle | null>(null);
   const [draftCircle, setDraftCircle] = useState<SelectionCircle | null>(null);
@@ -585,17 +589,20 @@ function PitchHeatmap({
             />
             <svg
               aria-label="Pitch location heatmap"
-              tabIndex={0}
+              ref={overlayRef}
+              aria-describedby={cells.length ? `${titleId}-brush-instructions` : undefined}
+              tabIndex={cells.length ? 0 : undefined}
               onKeyDown={(event) => {
-                if (!heatmap || !["Enter", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "+", "-", "Escape"].includes(event.key)) return;
+                if (!cells.length || event.altKey || event.ctrlKey || event.metaKey || !["Enter", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "+", "-", "Escape"].includes(event.key)) return;
                 event.preventDefault();
                 if (event.key === "Escape") { setSelectionCircle(null); return; }
                 const circle = selectionCircle ?? { cx: width / 2, cy: height / 2, r: 55 };
-                setSelectionCircle(constrainCircle({
-                  cx: circle.cx + (event.key === "ArrowRight" ? 10 : event.key === "ArrowLeft" ? -10 : 0),
-                  cy: circle.cy + (event.key === "ArrowDown" ? 10 : event.key === "ArrowUp" ? -10 : 0),
-                  r: Math.max(minBrushRadius(heatmap), circle.r + (event.key === "+" ? 5 : event.key === "-" ? -5 : 0)),
-                }));
+                const r = Math.min((height - padding * 2) / 2,
+                  Math.max(minBrushRadius(heatmap), circle.r + (event.key === "+" ? 5 : event.key === "-" ? -5 : 0)));
+                setSelectionCircle(constrainMovedCircle(
+                  circle.cx + (event.key === "ArrowRight" ? 10 : event.key === "ArrowLeft" ? -10 : 0),
+                  circle.cy + (event.key === "ArrowDown" ? 10 : event.key === "ArrowUp" ? -10 : 0), r,
+                ));
               }}
               className="heatmap-overlay"
               onPointerCancel={cancelSelection}
@@ -684,74 +691,37 @@ function PitchHeatmap({
         ) : null}
       </div>
 
+      <span className="sr-only" id={`${titleId}-brush-instructions`}>Enter starts a region selection. Arrow keys move it. Plus and minus resize it. Escape clears it.</span>
+      <span className="sr-only" role="status" aria-atomic="true">{selectionCircle ?
+        `${countLabel(selectedSummary.pitchCount, "pitch")} in the selected region, ${formatRate(selectedSummary.share)} of the map.` : ""}</span>
       {selectionCircle ? (
-        <div
-          className={
-            hasSelectedPitches
-              ? "pitch-detail-panel selection-panel heatmap-selection-panel"
-              : "pitch-detail-panel selection-panel heatmap-selection-panel heatmap-selection-panel--empty"
-          }
-        >
-          <div className="selection-panel-header">
-            <span>Selected Area</span>
+        <section className="heatmap-selection-panel" aria-label="Selected heatmap area">
+          <header>
+            <h4>Selected area</h4>
             <strong>
               {hasSelectedPitches ? countLabel(selectedSummary.pitchCount, "pitch") : "No pitches"}
             </strong>
-          </div>
-          <div>
-            <span>Selection</span>
-            <strong>
-              {hasSelectedPitches ? countLabel(selectedSummary.pitchCount, "pitch") : "No pitches"}
-            </strong>
-          </div>
-          <div>
-            <span>Radius</span>
-            <strong>{selectionCircle.r.toFixed(0)} px</strong>
-          </div>
+            <button className="icon-action-button" aria-label="Clear selection" title="Clear selection" type="button" onClick={() => {
+              setSelectionCircle(null);
+              overlayRef.current?.focus({ preventScroll: true });
+            }}><Icon name="x" /></button>
+          </header>
           {hasSelectedPitches ? (
-            <>
-              <div>
-                <span>Share</span>
-                <strong>{formatRate(selectedSummary.share)}</strong>
-              </div>
-              <div>
-                <span>Top Pitch</span>
-                <strong>
-                  {formatPitchType(selectedSummary.topPitchType)} ({formatRate(selectedSummary.topPitchShare)})
-                </strong>
-              </div>
-              <div>
-                <span>Avg Velo</span>
-                <strong>{formatNumber(selectedSummary.averageVelocity)} mph</strong>
-              </div>
-              <div>
-                <span>Avg EV</span>
-                <strong>{formatNumber(selectedSummary.averageExitVelocity)} mph</strong>
-              </div>
-              <div>
-                <span>Max EV</span>
-                <strong>{formatNumber(selectedSummary.maxExitVelocity)} mph</strong>
-              </div>
-            </>
+            <dl>
+              <div><dt>Share of map</dt><dd>{formatRate(selectedSummary.share)}</dd></div>
+              <div><dt>Top pitch</dt><dd>{selectedSummary.topPitchType ? `${formatPitchType(selectedSummary.topPitchType)} (${formatRate(selectedSummary.topPitchShare)})` : "-"}</dd></div>
+              <div><dt>Avg velocity</dt><dd>{selectedSummary.averageVelocity.average === null ? "-" : `${formatNumber(selectedSummary.averageVelocity.average)} mph`}</dd></div>
+              <div><dt>Avg exit velocity</dt><dd>
+                {selectedSummary.averageExitVelocity.average === null ? "-" : `${formatNumber(selectedSummary.averageExitVelocity.average)} mph`}
+                {selectedSummary.averageExitVelocity.average !== null ? <small>{countLabel(selectedSummary.averageExitVelocity.count, "measurement")}</small> : null}
+              </dd></div>
+              <div><dt>Max exit velocity</dt><dd>{selectedSummary.maxExitVelocity === null ? "-" : `${formatNumber(selectedSummary.maxExitVelocity)} mph`}</dd></div>
+            </dl>
           ) : (
-            <div className="heatmap-empty-selection-message">
-              <span>Readout</span>
-              <strong>No actual pitches fall inside the circle. Faint color nearby is smoothed density.</strong>
-            </div>
+            <p>There are no pitches in the selected bins. The surrounding color is smoothed density.</p>
           )}
-          <div>
-            <span>Mode</span>
-            <strong>{modeLabel}</strong>
-          </div>
-          <button
-            className="detail-close-button clear-selection-button"
-            onClick={() => setSelectionCircle(null)}
-            type="button"
-          >
-            <Icon name="x" />
-            <span>Clear Selection</span>
-          </button>
-        </div>
+          {hasSelectedPitches ? <p>Includes pitches in bins whose centers fall inside the circle.</p> : null}
+        </section>
       ) : null}
       </div>
     </section>

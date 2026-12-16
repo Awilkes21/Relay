@@ -268,19 +268,23 @@ def _build_pitch_heatmap_query(
         "FROM binned WHERE pitch_type IS NOT NULL "
         "GROUP BY x_bin, z_bin, pitch_type"
         "), top_pitch AS ("
-        "SELECT x_bin, z_bin, arg_max(pitch_type, pitch_type_count) AS top_pitch_type, "
-        "max(pitch_type_count) AS top_pitch_count "
+        "SELECT x_bin, z_bin, arg_max(pitch_type, pitch_type_count ORDER BY pitch_type) AS top_pitch_type, "
+        "max(pitch_type_count) AS top_pitch_count, "
+        "map(list(pitch_type ORDER BY pitch_type), list(pitch_type_count ORDER BY pitch_type)) AS pitch_type_counts "
         "FROM pitch_mix GROUP BY x_bin, z_bin"
         "), cells AS ("
         "SELECT x_bin, z_bin, count(*) AS pitch_count, "
         "avg(release_speed) AS average_velocity, "
+        "count(release_speed) AS velocity_count, "
         "avg(launch_speed) AS average_exit_velocity, "
+        "count(launch_speed) AS exit_velocity_count, "
         "max(launch_speed) AS max_exit_velocity "
         "FROM binned GROUP BY x_bin, z_bin"
         ") "
         "SELECT cells.x_bin, cells.z_bin, cells.pitch_count, "
         "cells.average_velocity, cells.average_exit_velocity, cells.max_exit_velocity, "
-        "top_pitch.top_pitch_type, top_pitch.top_pitch_count "
+        "top_pitch.top_pitch_type, top_pitch.top_pitch_count, cells.velocity_count, "
+        "cells.exit_velocity_count, top_pitch.pitch_type_counts "
         "FROM cells LEFT JOIN top_pitch "
         "ON cells.x_bin = top_pitch.x_bin AND cells.z_bin = top_pitch.z_bin "
         "ORDER BY cells.x_bin, cells.z_bin"
@@ -692,11 +696,14 @@ def _get_pitch_heatmap_uncached(
             "share": (int(count) / total_count) if total_count else 0,
             "density": (int(count) / max_count) if max_count else 0,
             "average_velocity": _to_json_value(average_velocity),
+            "velocity_count": int(velocity_count),
             "average_exit_velocity": _to_json_value(average_exit_velocity),
+            "exit_velocity_count": int(exit_velocity_count),
             "max_exit_velocity": _to_json_value(max_exit_velocity),
             "top_pitch_type": top_pitch_type,
             "top_pitch_count": _to_json_value(top_pitch_count),
             "top_pitch_share": (int(top_pitch_count) / int(count)) if top_pitch_count else 0,
+            "pitch_type_counts": pitch_type_counts or {},
         }
         for (
             x_bin,
@@ -707,6 +714,9 @@ def _get_pitch_heatmap_uncached(
             max_exit_velocity,
             top_pitch_type,
             top_pitch_count,
+            velocity_count,
+            exit_velocity_count,
+            pitch_type_counts,
         ) in rows
     ]
 

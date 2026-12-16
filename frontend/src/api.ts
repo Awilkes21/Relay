@@ -261,11 +261,14 @@ export type PitchHeatmapCell = {
   share: number;
   density: number;
   average_velocity: number | null;
+  velocity_count?: number;
   average_exit_velocity: number | null;
+  exit_velocity_count?: number;
   max_exit_velocity: number | null;
   top_pitch_type: string | null;
   top_pitch_count: number | null;
   top_pitch_share: number;
+  pitch_type_counts?: Record<string, number>;
 };
 
 export type PitchHeatmapResponse = {

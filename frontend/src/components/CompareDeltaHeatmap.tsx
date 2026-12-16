@@ -2,6 +2,8 @@ import { canvasScale } from "../chartScale";
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
 import type { PitchHeatmapCell, PitchHeatmapResponse } from "../api";
 import Icon from "./Icon";
+import ScatterInspection from "./ScatterInspection";
+import { useScatterInspection } from "./useScatterInspection";
 import { formatPitchType } from "../pitchTypes";
 import { countLabel } from "../text";
 
@@ -26,13 +28,6 @@ type DeltaCell = {
   aShare: number;
   bShare: number;
   delta: number;
-};
-
-type HoverReadout = {
-  key: string;
-  x: number;
-  y: number;
-  cell: DeltaCell;
 };
 
 const width = 640;
@@ -299,15 +294,22 @@ function CompareDeltaHeatmap({
 }: CompareDeltaHeatmapProps) {
   const [isCollapsed, setIsCollapsed] = useState(false);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const [hoverReadout, setHoverReadout] = useState<HoverReadout | null>(null);
-  const baseHeatmap = periodB ?? periodA;
+  const [hoveredCell, setHoveredCell] = useState<DeltaCell>();
   const hasPeriodDates = Boolean(periodAStart && periodAEnd && periodBStart && periodBEnd);
   const isMissingHeatmaps = hasPeriodDates && (!periodA || !periodB);
+  const hasEmptyPeriod = Boolean(periodA && periodB && (!periodA.total_count || !periodB.total_count));
+  const emptyPeriodLabel = !periodA?.total_count && !periodB?.total_count ? "Neither period has any" :
+    !periodA?.total_count ? "Period 1 has none" : "Period 2 has none";
+  const baseHeatmap = periodA?.total_count && periodB?.total_count ? periodB : null;
   const sideLabels = horizontalSideLabels(pitcherHand);
   const deltaCells = useMemo(
-    () => (periodA && periodB ? buildDeltaCells(periodA, periodB) : []),
+    () => (periodA?.total_count && periodB?.total_count ? buildDeltaCells(periodA, periodB)
+      .sort((a, b) => b.cell.z_bin - a.cell.z_bin || b.cell.x_bin - a.cell.x_bin) : []),
     [periodA, periodB],
   );
+  const inspection = useScatterInspection(deltaCells);
+  const readout = (hoveredCell && deltaCells.includes(hoveredCell) ? hoveredCell : undefined) ?? inspection.point;
+  const selectedGeometry = readout && baseHeatmap ? cellGeometry(readout.cell, baseHeatmap) : null;
   const maxAbsDelta = useMemo(
     () => deltaCells.reduce((max, cell) => Math.max(max, Math.abs(cell.delta)), 0),
     [deltaCells],
@@ -374,38 +376,17 @@ function CompareDeltaHeatmap({
       x: ((event.clientX - rect.left) / rect.width) * width,
       y: ((event.clientY - rect.top) / rect.height) * height,
     };
-    const hoveredCell = deltaCells.find((cell) =>
+    const cell = deltaCells.find((cell) =>
       cellContainsPoint(cell, baseHeatmap, point),
     );
-    const hoveredKey = hoveredCell ? cellKey(hoveredCell.cell) : null;
-
-    if (hoveredKey && hoverReadout?.key === hoveredKey) {
-      return;
-    }
-
-    setHoverReadout(
-      hoveredCell
-        ? (() => {
-            const geometry = cellGeometry(hoveredCell.cell, baseHeatmap);
-            const centerX = geometry.x + geometry.width / 2;
-            const centerY = geometry.y + geometry.height / 2;
-
-            return {
-              key: hoveredKey ?? "",
-              x: Math.min(centerX + 14, width - 274),
-              y: Math.max(centerY - 70, 18),
-              cell: hoveredCell,
-            };
-          })()
-        : null,
-    );
+    setHoveredCell(cell);
   }
 
   return (
-    <section className="chart-panel delta-heatmap-panel" aria-labelledby="delta-heatmap-title">
+    <section className="chart-panel delta-heatmap-panel" aria-labelledby={`${inspection.id}-title`}>
       <div className="chart-heading collapsible-heading">
         <div>
-          <h3 id="delta-heatmap-title">Location Share Delta</h3>
+          <h3 id={`${inspection.id}-title`}>Location Share Delta</h3>
           <p>
             Period 2 ({formatPeriod(periodBStart, periodBEnd)}) minus Period 1 (
             {formatPeriod(periodAStart, periodAEnd)}) | {formatScope(pitchType, batterHand)} |
@@ -420,6 +401,8 @@ function CompareDeltaHeatmap({
           </span>
           <button
             aria-label={isCollapsed ? "Expand location share delta" : "Collapse location share delta"}
+            aria-controls={`${inspection.id}-body`}
+            aria-expanded={!isCollapsed}
             className="disclosure-button"
             onClick={() => setIsCollapsed((current) => !current)}
             title={isCollapsed ? "Expand" : "Collapse"}
@@ -430,8 +413,8 @@ function CompareDeltaHeatmap({
         </div>
       </div>
 
-      <div className="chart-body" hidden={isCollapsed}>
-      <div className="delta-heatmap-tools">
+      <div className="chart-body" id={`${inspection.id}-body`} hidden={isCollapsed}>
+      {baseHeatmap ? <div className="delta-heatmap-tools">
         <div className="delta-heatmap-legend" aria-label="Delta heatmap legend">
           <span>Period 2 lower</span>
           <div className="delta-heatmap-gradient" />
@@ -440,17 +423,17 @@ function CompareDeltaHeatmap({
         <div className="delta-heatmap-callouts">
           <span>
             Biggest increase{" "}
-            <strong>{biggestIncrease ? formatPointDelta(biggestIncrease.delta) : "-"}</strong>
+            <strong>{biggestIncrease && biggestIncrease.delta > 0 ? formatPointDelta(biggestIncrease.delta) : "-"}</strong>
           </span>
           <span>
             Biggest decrease{" "}
-            <strong>{biggestDecrease ? formatPointDelta(biggestDecrease.delta) : "-"}</strong>
+            <strong>{biggestDecrease && biggestDecrease.delta < 0 ? formatPointDelta(biggestDecrease.delta) : "-"}</strong>
           </span>
         </div>
-      </div>
+      </div> : null}
 
-      <div className="delta-heatmap-frame">
-        {baseHeatmap ? (
+      {baseHeatmap ? (
+        <div className="delta-heatmap-frame">
           <div className="delta-heatmap-canvas-wrap">
             <canvas
               aria-hidden="true"
@@ -461,8 +444,9 @@ function CompareDeltaHeatmap({
             />
             <svg
               aria-label="Comparison pitch location delta heatmap"
-              className="delta-heatmap-overlay"
-              onPointerLeave={() => setHoverReadout(null)}
+              className="delta-heatmap-overlay scatter-keyboard-plot"
+              {...inspection.plotProps}
+              onPointerLeave={() => setHoveredCell(undefined)}
               onPointerMove={updateHover}
               role="img"
               viewBox={`0 0 ${width} ${height}`}
@@ -505,54 +489,32 @@ function CompareDeltaHeatmap({
               >
                 {sideLabels.right}
               </text>
-              <text className="delta-heatmap-direction-label" x={padding + 12} y={padding + 20}>
-                Blue: Period 2 lower share
-              </text>
-              <text
-                className="delta-heatmap-direction-label delta-heatmap-direction-label--right"
-                x={width - padding - 12}
-                y={padding + 20}
-              >
-                Copper: Period 2 higher share
-              </text>
-              {hoverReadout ? (
-                <g className="delta-heatmap-readout">
-                  <rect
-                    height="72"
-                    rx="6"
-                    width="260"
-                    x={hoverReadout.x}
-                    y={hoverReadout.y}
-                  />
-                  <text x={hoverReadout.x + 10} y={hoverReadout.y + 20}>
-                    Period 2 - Period 1 {formatPointDelta(hoverReadout.cell.delta)}
-                  </text>
-                  <text x={hoverReadout.x + 10} y={hoverReadout.y + 42}>
-                    Period 1 {hoverReadout.cell.aCount} ({formatPercent(hoverReadout.cell.aShare)})
-                  </text>
-                  <text x={hoverReadout.x + 10} y={hoverReadout.y + 60}>
-                    Period 2 {hoverReadout.cell.bCount} ({formatPercent(hoverReadout.cell.bShare)})
-                  </text>
-                </g>
-              ) : null}
+              {selectedGeometry ? <rect className="scatter-inspection-ring" {...selectedGeometry} /> : null}
             </svg>
           </div>
-        ) : null}
-        {!isLoading && deltaCells.length === 0 ? (
-          <div className="chart-empty">
+        </div>
+      ) : (
+          <div className="empty-state delta-heatmap-empty" role="status">
             <p>
-              {isMissingHeatmaps
-                ? "Load period heatmaps to see location deltas."
-                : "Run a comparison to see location deltas."}
+              {isLoading ? "Loading period heatmaps..." :
+                hasEmptyPeriod ? `Location share needs located pitches in both periods. ${emptyPeriodLabel} for this scope.` :
+                isMissingHeatmaps ? "Load period heatmaps to see location deltas." : "Run a comparison to see location deltas."}
             </p>
-            {isMissingHeatmaps && onLoadHeatmaps ? (
+            {!isLoading && isMissingHeatmaps && onLoadHeatmaps ? (
               <button className="secondary-button compact-action-button" onClick={onLoadHeatmaps} type="button">
                 Load Heatmaps
               </button>
             ) : null}
           </div>
-        ) : null}
-      </div>
+      )}
+      {baseHeatmap ? <ScatterInspection id={inspection.id} emptyLabel="Location readout" label={readout ? "Selected location" : undefined}
+        instructions="Arrow keys inspect occupied location bins in row order. Home and End jump to the first and last bin."
+        readout={inspection.point ? `Location ${inspection.index + 1} of ${inspection.length}. Period 1: ${countLabel(inspection.point.aCount, "pitch")}. Period 2: ${countLabel(inspection.point.bCount, "pitch")}. Change ${formatPointDelta(inspection.point.delta)}.` : ""}
+        details={readout ? [
+          ["Period 1", `${countLabel(readout.aCount, "pitch")} (${formatPercent(readout.aShare)})`],
+          ["Period 2", `${countLabel(readout.bCount, "pitch")} (${formatPercent(readout.bShare)})`],
+          ["Change", formatPointDelta(readout.delta)],
+        ] : undefined} /> : null}
       </div>
     </section>
   );

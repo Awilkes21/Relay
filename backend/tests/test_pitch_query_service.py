@@ -1,6 +1,9 @@
 import sys
+import tempfile
 import unittest
 from pathlib import Path
+
+import duckdb
 
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
@@ -10,6 +13,7 @@ from app.services.pitch_query_service import (
     _build_pitch_heatmap_query,
     _build_pitch_query,
     _duckdb_string_literal,
+    get_pitch_heatmap,
 )
 
 
@@ -131,6 +135,30 @@ class PitchQueryServiceTests(unittest.TestCase):
         )
 
         self.assertIn("launch_speed >= 95", query)
+
+    def test_heatmap_cells_keep_outcome_denominators_and_every_pitch_type(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "sample.parquet"
+            with duckdb.connect() as connection:
+                connection.execute("""
+                    CREATE TABLE pitches AS SELECT * FROM (VALUES
+                        (0.01, 2.43, 'FF', 95.0, 90.0),
+                        (0.01, 2.43, 'SL', 88.0, NULL),
+                        (0.01, 2.43, 'SL', NULL, NULL),
+                        (0.21, 2.43, 'FF', 96.0, 100.0)
+                    ) AS t(plate_x, plate_z, pitch_type, release_speed, launch_speed)
+                """)
+                connection.execute(f"COPY pitches TO '{path.as_posix()}' (FORMAT PARQUET)")
+
+            result = get_pitch_heatmap({}, x_bins=25, z_bins=25, mode="all", parquet_path=path)
+            self.assertEqual(result["total_count"], 4)
+            self.assertEqual(len(result["cells"]), 2)
+            first, second = result["cells"]
+            self.assertEqual(first["pitch_type_counts"], {"FF": 1, "SL": 2})
+            self.assertEqual(first["velocity_count"], 2)
+            self.assertEqual(first["exit_velocity_count"], 1)
+            self.assertEqual(first["average_exit_velocity"], 90)
+            self.assertEqual(second["pitch_type_counts"], {"FF": 1})
 
 
 if __name__ == "__main__":

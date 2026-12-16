@@ -1,6 +1,6 @@
 import { useEffect, useId, useState, type KeyboardEvent } from "react";
 
-export function useScatterInspection<T>(points: T[], toggle: (point: T) => void) {
+export function useScatterInspection<T>(points: T[], toggle?: (point: T) => void) {
   const id = useId();
   const [focused, setFocused] = useState(false);
   const [index, setIndex] = useState(0);
@@ -16,7 +16,10 @@ export function useScatterInspection<T>(points: T[], toggle: (point: T) => void)
       case "ArrowRight": case "ArrowDown": setIndex(Math.min(points.length - 1, current + 1)); break;
       case "Home": setIndex(0); break;
       case "End": setIndex(points.length - 1); break;
-      case "Enter": case " ": toggle(points[current]); break;
+      case "Enter": case " ":
+        if (!toggle) return;
+        toggle(points[current]);
+        break;
       default: return;
     }
     event.preventDefault();

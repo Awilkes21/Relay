@@ -2,6 +2,8 @@
 
 Branch: `new-frontend`. The baseline checkpoint is `0dd755c`. Work is local; do not push or deploy.
 
+Latest local preview: `http://127.0.0.1:8037/` (production build against the bundled Statcast demo, built-in query parser).
+
 ## Baseline verified in the preceding pass
 
 - Explorer's four tabs preserve applied filters and can be shared; results and charts load independently.
@@ -25,12 +27,14 @@ Branch: `new-frontend`. The baseline checkpoint is `0dd755c`. Work is local; do 
 - Request scope: removed unscoped filter-option requests from Home, Profile, and the empty Explorer. Active forms still get scoped options once a cached pitcher is resolved. A browser test checks the number and scope of requests.
 - Club research: directory and Explorer links return to the exact club-season, support new tabs, and work with browser history. Team profiles can sort pitchers and inspect monthly pitch counts, strike rates, and whiff rates with their sample sizes. Visually checked Philadelphia 2025 in light desktop and dark mobile; compared the chart to the real club API.
 - Explorer scatter plots: one keyboard stop per populated chart, directional keys to inspect and Enter to select. Visible HTML readouts sit below the plots, with no SVG tooltip obscuring the data. Screen reader instructions and readouts are independent for each chart, and zoomed location inspection only cycles through visible points. Reviewed the keyboard focus ring and readouts on desktop and mobile.
+- Heatmap region measurements: aggregate all pitch types and weight velocity averages by their own measurement counts, not the bin's full pitch count. The readout discloses bin-center selection, reports the exit velocity sample size, and keeps the keyboard brush radius stable when moving. Browser and backend fixtures cover incomplete tracking and mixed pitch types; older API payloads show unavailable aggregates instead of estimates. A real 362-bin Gausman 2025 map grew from 8.7 KB to 10.5 KB gzipped with the measurement counts and pitch mix; located pitch totals stayed unchanged.
+- Location share delta: do not draw a delta if either period has no located pitches. Occupied bins can be inspected by keyboard or pointer; counts, shares and deltas are legible below the chart and the bin is outlined on the map. Verified desktop light and 360 px dark, normal comparison and a fixture with no located pitches in period 2.
 
 ## Next audits
 
 - Audit the location lens controls on phones and evaluate a more compact treatment for filters and zoom without hiding active state.
 - Explore navigation links for the remaining research views so opening them in a new tab works consistently.
-- Audit keyboard access to heatmap region measurements and comparison scatter charts.
+- Audit keyboard access and stable chart IDs in comparison movement and repeated chart instances.
 - Consolidate the styles touched by each pass; avoid unrelated CSS or backend changes.
 
 ## Verification checklist for each checkpoint

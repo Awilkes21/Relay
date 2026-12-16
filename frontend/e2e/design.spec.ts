@@ -41,6 +41,33 @@ test('a scatter plot with no measurable points does not add a Tab stop', async (
   await expect(page.getByRole('img', { name: 'Strike zone pitch location scatter plot' })).not.toHaveAttribute('tabindex');
 });
 
+test('heatmap regional measurements use every pitch type and only measured exit velocities', async ({ page }) => {
+  await page.route('**/pitches/heatmap?*', async route => {
+    const cell = { z_bin: 12, z_start: 2.4, z_end: 2.6, density: 1, average_velocity: 90, top_pitch_count: 8, top_pitch_share: .8 };
+    await route.fulfill({ json: {
+      mode: 'all', x_bins: 25, z_bins: 25, domain: { x_min: -2.5, x_max: 2.5, z_min: 0, z_max: 5 },
+      total_count: 15, max_count: 10, cells: [
+        { ...cell, x_bin: 12, x_start: -.1, x_end: .1, count: 10, share: 10 / 15, velocity_count: 10,
+          average_exit_velocity: 93, exit_velocity_count: 2, max_exit_velocity: 96, top_pitch_type: 'SL', pitch_type_counts: { SL: 8, FF: 2 } },
+        { ...cell, x_bin: 13, x_start: .1, x_end: .3, count: 5, share: 5 / 15, velocity_count: 5,
+          average_exit_velocity: 105, exit_velocity_count: 1, max_exit_velocity: 105, top_pitch_type: 'FF', pitch_type_counts: { FF: 3, SL: 2 } },
+      ],
+    } });
+  });
+  await page.goto('/?view=explorer&pitcher_name=Kevin+Gausman&season=2025&tab=locations');
+  const heatmap = page.getByRole('img', { name: 'Pitch location heatmap' });
+  await heatmap.focus();
+  await heatmap.press('Enter');
+  const region = page.locator('.heatmap-selection-panel');
+  await expect(region).toContainText('15 pitches');
+  await expect(region).toContainText('Slider (66.7%)');
+  await expect(region).toContainText('97.0 mph');
+  await expect(region).toContainText('3 measurements');
+  await expect(page.getByRole('status').filter({ hasText: '15 pitches in the selected region' })).toBeAttached();
+  await heatmap.press('Escape');
+  await expect(region).toHaveCount(0);
+});
+
 test('Explorer tabs use the applied search and support keyboard navigation and reload', async ({ page }) => {
   await page.goto('/?view=explorer&pitcher_name=Kevin+Gausman&season=2025');
   const tab = (name: string) => page.getByRole('tab', { name, exact: true });

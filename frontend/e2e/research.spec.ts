@@ -3,6 +3,31 @@ import { test, expect, type Page } from '@playwright/test';
 const compare = '/?view=compare&pitcher_name=Tarik+Skubal&a_start=2024-04-01&a_end=2024-06-01&b_start=2025-04-01&b_end=2025-06-01';
 const matchup = compare.replace('a_start=2024-04-01&a_end=2024-06-01', 'a_start=2025-04-01&a_end=2025-09-01') + '&b_pitcher_id=592332';
 
+test('location delta bins support keyboard inspection without covering the plot', async ({ page }) => {
+  await page.goto(compare);
+  const plot = page.getByRole('img', { name: 'Comparison pitch location delta heatmap' });
+  const panel = page.locator('.delta-heatmap-panel');
+  await plot.focus();
+  await expect(panel.locator('.scatter-keyboard-readout')).toContainText('Location 1 of');
+  await plot.press('ArrowRight');
+  await expect(panel.locator('.scatter-keyboard-readout')).toContainText('Location 2 of');
+  await expect(panel.locator('.scatter-readout')).toContainText(/Period 1.*Period 2.*Change/);
+  await expect(plot.locator('.scatter-inspection-ring')).toHaveCount(1);
+});
+
+test('location delta does not compare a located sample with an unmeasurable period', async ({ page }) => {
+  await page.route('**/compare/pitcher?*', async route => {
+    const response = await route.fetch();
+    const comparison = await response.json();
+    comparison.chart_data.heatmaps.period_b = { ...comparison.chart_data.heatmaps.period_b, total_count: 0, cells: [] };
+    await route.fulfill({ response, json: comparison });
+  });
+  await page.goto(compare);
+  const panel = page.locator('.delta-heatmap-panel');
+  await expect(panel.getByRole('status')).toContainText('Period 2 has none');
+  await expect(panel.locator('canvas')).toHaveCount(0);
+});
+
 async function editComparison(page: Page) {
   await page.goto(compare);
   await page.getByRole('button', { name: 'Edit Comparison' }).click();

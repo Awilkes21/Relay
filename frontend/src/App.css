@@ -2893,21 +2893,6 @@ button:disabled {
   cursor: crosshair;
 }
 
-.delta-heatmap-readout {
-  pointer-events: none;
-}
-
-.delta-heatmap-readout rect {
-  fill: var(--relay-surface);
-  stroke: var(--relay-border);
-}
-
-.delta-heatmap-readout text {
-  fill: var(--relay-text);
-  font-size: 12px;
-  font-weight: 600;
-}
-
 .delta-heatmap-label {
   dominant-baseline: hanging;
   text-anchor: start;
@@ -2917,20 +2902,8 @@ button:disabled {
   text-anchor: end;
 }
 
-.delta-heatmap-direction-label {
-  fill: var(--relay-muted);
-  font-size: 11px;
-  font-weight: 800;
-  opacity: 0.78;
-  paint-order: stroke;
-  pointer-events: none;
-  stroke: var(--relay-surface);
-  stroke-width: 4px;
-}
-
-.delta-heatmap-direction-label--right {
-  text-anchor: end;
-}
+.delta-heatmap-empty { min-height: 0; padding: 16px 0; }
+.delta-heatmap-panel .scatter-readout dl { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 
 .summary-row {
   display: flex;
@@ -3877,25 +3850,14 @@ button:disabled {
   text-align: right;
 }
 
-.heatmap-selection-panel {
-  align-items: end;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-}
-
-.heatmap-selection-panel--empty {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-}
-
-.heatmap-empty-selection-message {
-  min-width: 0;
-}
-
-.heatmap-empty-selection-message strong {
-  color: var(--relay-muted);
-  font-weight: 700;
-  line-height: 1.35;
-  white-space: normal;
-}
+.heatmap-selection-panel { border-top: 1px solid var(--relay-border); margin-top: 12px; padding-top: 8px; }
+.heatmap-selection-panel header { display: flex; gap: 10px; align-items: center; font-size: 13px; }
+.heatmap-selection-panel h4 { margin: 0 auto 0 0; font-size: 14px; }
+.heatmap-selection-panel dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(102px, 1fr)); gap: 8px 12px; margin: 10px 0; }
+.heatmap-selection-panel dd { margin: 4px 0 0; font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
+.heatmap-selection-panel small { display: block; font-weight: 400; }
+.heatmap-selection-panel dt, .heatmap-selection-panel p, .heatmap-selection-panel small { font-size: 12px; color: var(--relay-muted); }
+.heatmap-selection-panel p { margin: 8px 0 0; }
 
 .pitch-detail-panel div,
 .selection-summary-bar {
@@ -3912,9 +3874,6 @@ button:disabled {
   padding: 9px 10px;
 }
 
-.pitch-detail-panel > .heatmap-empty-selection-message {
-  background: transparent;
-}
 
 .pitch-detail-panel span,
 .selection-summary-bar span {
@@ -4188,9 +4147,7 @@ tbody tr:last-child td {
   }
 
   .pitch-detail-panel,
-  .selection-summary-bar,
-  .heatmap-selection-panel,
-  .heatmap-selection-panel--empty {
+  .selection-summary-bar {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
@@ -4411,9 +4368,7 @@ tbody tr:last-child td {
 
   .chart-tools,
   .pitch-detail-panel,
-  .selection-summary-bar,
-  .heatmap-selection-panel,
-  .heatmap-selection-panel--empty {
+  .selection-summary-bar {
     grid-template-columns: 1fr;
   }
 
