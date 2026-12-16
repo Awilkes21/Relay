@@ -691,6 +691,8 @@ function App() {
   const [pitchers, setPitchers] = useState<CachedPitcher[]>([]);
   const [pitcherError, setPitcherError] = useState<string | null>(null);
   const [cacheMetadata, setCacheMetadata] = useState<CacheMetadataResponse | null>(null);
+  const [metadataError, setMetadataError] = useState<string | null>(null);
+  const [coverageRevision, setCoverageRevision] = useState(0);
   const [isDataRefreshing, setIsDataRefreshing] = useState(false);
   const { pins, togglePin } = usePitcherPins();
   const [profilePitcherId, setProfilePitcherId] = useState(initialRoute.profilePitcherId);
@@ -950,8 +952,9 @@ function App() {
 
     if (metadataResult.status === "fulfilled") {
       setCacheMetadata(metadataResult.value);
+      setMetadataError(null);
     } else {
-      setCacheMetadata(null);
+      setMetadataError("Snapshot details could not be refreshed. Try refreshing coverage.");
     }
 
     setIsDataRefreshing(false);
@@ -3931,6 +3934,13 @@ function App() {
 
       {activeView === "data" ? <DataView
         cacheMetadata={cacheMetadata}
+        metadataError={metadataError}
+        coverageRevision={coverageRevision}
+        onOpenPitcherSeason={(pitcher, season) => openPitcherProfileFromContext({ pitcher, season })}
+        onOpenTeamSeason={(team, season) => {
+          setTeamScope({ team, season });
+          navigateToView("teams");
+        }}
         formatDate={formatDate}
         hidden={activeView !== "data"}
         isRefreshing={isDataRefreshing}
@@ -3939,6 +3949,7 @@ function App() {
         onTogglePin={togglePin}
         onRefresh={() => {
           void refreshCacheData();
+          setCoverageRevision(value => value + 1);
         }}
         pitcherError={pitcherError}
         pitchers={pitchers}

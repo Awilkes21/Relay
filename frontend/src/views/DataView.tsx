@@ -1,5 +1,7 @@
 import type { CachedPitcher, CacheMetadataResponse } from "../api";
 import PitcherIndex from "../components/PitcherIndex";
+import CoverageMatrix from "../components/CoverageMatrix";
+import { formatPitchTypeWithCode } from "../pitchTypes";
 
 type DataViewProps = {
   cacheMetadata: CacheMetadataResponse | null;
@@ -12,6 +14,10 @@ type DataViewProps = {
   onRefresh: () => void;
   pitcherError: string | null;
   pitchers: CachedPitcher[];
+  onOpenPitcherSeason: (pitcher: CachedPitcher, season: string) => void;
+  onOpenTeamSeason: (team: string, season: string) => void;
+  coverageRevision: number;
+  metadataError: string | null;
 };
 
 function formatBytes(value: number | null | undefined) {
@@ -47,6 +53,10 @@ export default function DataView({
   onRefresh,
   pitcherError,
   pitchers,
+  onOpenPitcherSeason,
+  onOpenTeamSeason,
+  coverageRevision,
+  metadataError,
 }: DataViewProps) {
   const seasons = cacheMetadata?.seasons ?? [];
   const pitchTypes = cacheMetadata?.pitch_types ?? [];
@@ -65,15 +75,15 @@ export default function DataView({
         </button>
       </div>
 
+      {metadataError ? <p className="error-banner" role="status">{metadataError}</p> : null}
       <dl className="coverage-facts">
         <div><dt>Pitches</dt><dd>{count(cacheMetadata?.pitch_count)}</dd></div>
         <div><dt>Pitchers</dt><dd>{count(cacheMetadata?.pitcher_count)}</dd></div>
         <div><dt>Game dates</dt><dd>{cacheMetadata?.first_game_date && cacheMetadata.last_game_date ? `${formatDate(cacheMetadata.first_game_date)} to ${formatDate(cacheMetadata.last_game_date)}` : "-"}</dd></div>
         <div><dt>Seasons</dt><dd>{seasons.join(", ") || "-"}</dd></div>
-        <div><dt>Pitch types</dt><dd>{pitchTypes.join(", ") || "-"}</dd></div>
-        <div><dt>Dataset size</dt><dd>{formatBytes(cacheMetadata?.file_size_bytes)}</dd></div>
-        <div><dt>Snapshot generated</dt><dd>{updatedAt ? <time dateTime={updatedAt}>{new Date(updatedAt).toLocaleString()}</time> : "-"}</dd></div>
       </dl>
+
+      <CoverageMatrix pitchers={pitchers} revision={coverageRevision} onPitcher={onOpenPitcherSeason} onTeam={onOpenTeamSeason} />
 
       <section className="coverage-quality" aria-labelledby="coverage-quality-title">
         <h3 id="coverage-quality-title">Field completeness</h3>
@@ -93,6 +103,15 @@ export default function DataView({
           </div>
         ) : <p className="inline-note">{isRefreshing ? "Loading field completeness..." : "Field completeness is unavailable."}</p>}
       </section>
+
+      <details className="profile-methodology coverage-metadata">
+        <summary>Snapshot details</summary>
+        <dl>
+          <div><dt>Pitch types</dt><dd>{pitchTypes.map(formatPitchTypeWithCode).join(", ") || "-"}</dd></div>
+          <div><dt>Dataset size</dt><dd>{formatBytes(cacheMetadata?.file_size_bytes)}</dd></div>
+          <div><dt>Snapshot generated</dt><dd>{updatedAt ? <time dateTime={updatedAt}>{formatDate(updatedAt.slice(0, 10))}</time> : "-"}</dd></div>
+        </dl>
+      </details>
 
       <PitcherIndex
         pitchers={pitchers}

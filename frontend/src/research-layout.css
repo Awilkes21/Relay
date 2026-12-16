@@ -196,6 +196,24 @@ table thead th, .table-wrap table thead th.numeric {
 .profile-trend-stat span, .profile-trend-stat small { font-size: 11px; }
 .coverage-facts { background: var(--relay-surface); margin: 12px 0 20px; padding: 14px; }
 .coverage-facts dd { font-size: 15px; }
+.coverage-matrix { margin-bottom: 22px; }
+.coverage-matrix .research-section-heading { margin-bottom: 10px; }
+.coverage-matrix-tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.coverage-year-picker { display: none; }
+.coverage-matrix-scroll { scrollbar-gutter: auto; max-height: 510px; }
+.coverage-matrix-table { min-width: 590px; font-size: 13px; }
+.coverage-matrix-table :is(th,td) { padding: 5px 8px; vertical-align: middle; }
+.coverage-matrix-table :is(th,td):not(:first-child) { text-align: right; font-variant-numeric: tabular-nums; }
+.coverage-matrix-table tbody th { position: static; text-transform: none; box-shadow: none; color: var(--relay-text); font-size: 13px; }
+.coverage-matrix-table td { color: var(--relay-muted); }
+.coverage-cell {
+  min-height: 32px; width: 100%; border: 0; padding: 4px 6px; color: var(--relay-link);
+  text-align: right; font-variant-numeric: tabular-nums; background: transparent;
+}
+.coverage-cell:hover { text-decoration: underline; background: var(--relay-hover); }
+.coverage-metadata { margin-bottom: 18px; }
+.coverage-metadata dl > div { display: flex; flex-wrap: wrap; gap: 6px 12px; margin: 4px 0; }
+.coverage-metadata dd { margin: 0; color: var(--relay-text); }
 .heatmap-legend .heatmap-gradient {
   background: linear-gradient(90deg,var(--relay-heat-low),var(--relay-heat-mid),var(--relay-heat-high));
   border-radius: 1px;
@@ -228,6 +246,12 @@ table thead th, .table-wrap table thead th.numeric {
   .team-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 600px) {
+  .data-view .coverage-facts { margin: 12px 0 20px; }
+  .coverage-matrix-table { min-width: 0; }
+  .coverage-year-picker { display: grid; }
+  .coverage-year-picker select { min-height: 36px; }
+  .coverage-matrix-table tr > :is(th,td):not(:first-child, .is-phone-year) { display: none; }
+  .coverage-matrix-tools .index-search { flex: 1 1 110px; }
   .app-header .view-tab { font-size: 12px; padding-inline: 5px; }
   .team-table :is(th, td) { padding: 6px; }
   .team-pitchers :is(th, td):nth-child(3), .team-pitchers :is(th, td):nth-child(5) { display: none; }
