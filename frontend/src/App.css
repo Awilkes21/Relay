@@ -1892,7 +1892,7 @@ button:disabled {
 }
 
 .pitcher-combobox-empty {
-  min-height: 46px;
+  min-height: 54px;
   display: grid;
   place-items: center;
   border-radius: 10px;
@@ -3399,7 +3399,7 @@ button:disabled {
 }
 
 .strike-zone-chart {
-  width: min(100%, 760px);
+  width: min(100%, 640px);
   height: auto;
 }
 
@@ -3748,10 +3748,41 @@ button:disabled {
   stroke-width: 2;
 }
 
-.pitch-point:focus {
-  outline: none;
+.scatter-keyboard-plot:focus-visible {
+  outline: 2px solid var(--relay-accent);
+  outline-offset: 2px;
+}
+
+.scatter-inspection-ring {
+  fill: none;
   stroke: var(--relay-text);
   stroke-width: 2;
+  vector-effect: non-scaling-stroke;
+  pointer-events: none;
+}
+
+.scatter-readout {
+  width: min(100%, 640px);
+  min-height: 46px;
+  margin: 0 auto 9px;
+  padding: 8px 0;
+  display: grid;
+  grid-template-columns: minmax(95px, 1fr) minmax(0, 3fr);
+  align-items: start;
+  gap: 8px 14px;
+  border-block: 1px solid var(--relay-border);
+  font-size: 13px;
+}
+
+.chart-panel--expanded .scatter-readout { width: min(100%, 1040px); }
+.scatter-readout strong { font-weight: 650; overflow-wrap: anywhere; }
+.scatter-readout dl { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; margin: 0; min-width: 0; }
+.scatter-readout dt { color: var(--relay-muted); font-size: 11px; }
+.scatter-readout dd { margin: 2px 0 0; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+
+@media (max-width: 620px) {
+  .scatter-readout { grid-template-columns: minmax(0, 1fr); min-height: 114px; }
+  .scatter-readout dl { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 
 .pitch-point--selected {

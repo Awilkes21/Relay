@@ -1,5 +1,46 @@
 import { test, expect } from '@playwright/test';
 
+test('scatter plots have one keyboard stop and expose pitch inspection without pointer access', async ({ page }) => {
+  await page.goto('/?view=explorer&pitcher_name=Kevin+Gausman&season=2025&pitch_type=FS&tab=movement');
+  for (const [tab, name] of [['Movement', 'Pitch movement scatter plot'], ['Locations', 'Strike zone pitch location scatter plot']]) {
+    await page.getByRole('tab', { name: tab, exact: true }).click();
+    const plot = page.getByRole('img', { name, exact: true });
+    await expect(plot).toHaveAttribute('tabindex', '0');
+    await expect(plot.locator('[tabindex]')).toHaveCount(0);
+    const chart = plot.locator('../..');
+    const readout = chart.locator('.scatter-keyboard-readout');
+    await plot.focus();
+    await expect(readout).toContainText(/Pitch 1 of \d+/);
+    await plot.press('ArrowRight');
+    await expect(readout).toContainText(/Pitch 2 of \d+/);
+    await expect(plot.locator('.scatter-inspection-ring')).toHaveCount(1);
+    await expect(plot.locator('.chart-tooltip')).toHaveCount(0);
+    await expect(chart.locator('.scatter-readout')).toContainText('mph');
+    await plot.press('Enter');
+    await expect(readout).toContainText('Selected.');
+    await plot.press('Escape');
+    await expect(readout).not.toContainText('Selected.');
+    await plot.press('Tab');
+    await expect(plot).not.toBeFocused();
+    await expect(readout).toBeEmpty();
+  }
+});
+
+test('a scatter plot with no measurable points does not add a Tab stop', async ({ page }) => {
+  await page.route('**/pitches?*', async route => {
+    const response = await route.fetch();
+    const body = await response.json();
+    body.results = body.results.map(pitch => ({ ...pitch, pfx_x: null, pfx_z: null, plate_x: null, plate_z: null }));
+    await route.fulfill({ response, json: body });
+  });
+  await page.goto('/?view=explorer&pitcher_name=Kevin+Gausman&season=2025&pitch_type=FS&tab=movement');
+  await expect(page.getByText('No movement values to plot.')).toBeVisible();
+  await expect(page.getByRole('img', { name: 'Pitch movement scatter plot' })).not.toHaveAttribute('tabindex');
+  await page.getByRole('tab', { name: 'Locations', exact: true }).click();
+  await expect(page.getByText('No pitch locations match these chart filters.')).toBeVisible();
+  await expect(page.getByRole('img', { name: 'Strike zone pitch location scatter plot' })).not.toHaveAttribute('tabindex');
+});
+
 test('Explorer tabs use the applied search and support keyboard navigation and reload', async ({ page }) => {
   await page.goto('/?view=explorer&pitcher_name=Kevin+Gausman&season=2025');
   const tab = (name: string) => page.getByRole('tab', { name, exact: true });

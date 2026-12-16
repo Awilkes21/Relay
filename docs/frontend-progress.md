@@ -24,10 +24,13 @@ Branch: `new-frontend`. The baseline checkpoint is `0dd755c`. Work is local; do 
 - Home hierarchy: put results ahead of history, bookmarks, and examples after the first answer. Replaced the oversized answer header with a compact title, question and actions. Collapsed answers unmount their chart contents. Reviewed the recovered search in 1280 px light and 360 px dark.
 - Request scope: removed unscoped filter-option requests from Home, Profile, and the empty Explorer. Active forms still get scoped options once a cached pitcher is resolved. A browser test checks the number and scope of requests.
 - Club research: directory and Explorer links return to the exact club-season, support new tabs, and work with browser history. Team profiles can sort pitchers and inspect monthly pitch counts, strike rates, and whiff rates with their sample sizes. Visually checked Philadelphia 2025 in light desktop and dark mobile; compared the chart to the real club API.
+- Explorer scatter plots: one keyboard stop per populated chart, directional keys to inspect and Enter to select. Visible HTML readouts sit below the plots, with no SVG tooltip obscuring the data. Screen reader instructions and readouts are independent for each chart, and zoomed location inspection only cycles through visible points. Reviewed the keyboard focus ring and readouts on desktop and mobile.
 
 ## Next audits
 
-- Replace individual pitch Tab stops with chart-level keyboard inspection and test focus escape, missing samples, and repeated charts.
+- Audit the location lens controls on phones and evaluate a more compact treatment for filters and zoom without hiding active state.
+- Explore navigation links for the remaining research views so opening them in a new tab works consistently.
+- Audit keyboard access to heatmap region measurements and comparison scatter charts.
 - Consolidate the styles touched by each pass; avoid unrelated CSS or backend changes.
 
 ## Verification checklist for each checkpoint

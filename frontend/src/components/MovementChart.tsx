@@ -1,8 +1,10 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { PitchResult } from "../api";
 import { formatPitchType, pitchColor } from "../pitchTypes";
 import { countLabel } from "../text";
 import Icon from "./Icon";
+import ScatterInspection from "./ScatterInspection";
+import { useScatterInspection } from "./useScatterInspection";
 
 type MovementChartProps = {
   pitches: PitchResult[];
@@ -54,10 +56,6 @@ function horizontalSideLabels(handedness: string | null) {
   return { left: "Pitcher Left", right: "Pitcher Right" };
 }
 
-function formatArmAngle(angle: number | null) {
-  return angle === null ? "Arm angle: unavailable" : `Arm angle: ${angle.toFixed(0)} deg`;
-}
-
 function formatDetail(value: string | number | null) {
   return value ?? "-";
 }
@@ -68,10 +66,6 @@ function formatNumber(value: number | null, digits = 1) {
 
 function formatSpin(value: number | null) {
   return value === null ? "-" : `${Math.round(value)} rpm`;
-}
-
-function truncateLabel(value: string, maxLength = 24) {
-  return value.length > maxLength ? `${value.slice(0, maxLength - 1)}…` : value;
 }
 
 function average(values: number[]) {
@@ -101,14 +95,14 @@ function MovementChart({ pitches, sampleLabel }: MovementChartProps) {
   const [hoveredPitch, setHoveredPitch] = useState<PlottedMovementPitch | null>(null);
   const handedness = pitcherHandedness(pitches);
   const sideLabels = horizontalSideLabels(handedness);
-  const plottedPitches = pitches
+  const plottedPitches = useMemo(() => pitches
     .filter((pitch) => pitch.pfx_x !== null && pitch.pfx_z !== null)
     .map((pitch): PlottedMovementPitch => ({
       ...pitch,
       horizontalBreak: pitcherViewHorizontalBreak(pitch.pfx_x ?? 0),
       inducedVerticalBreak: (pitch.pfx_z ?? 0) * 12,
       armAngle: pitch.arm_angle,
-    }));
+    })), [pitches]);
   const maxMovement = plottedPitches.reduce(
     (currentMax, pitch) =>
       Math.max(
@@ -139,7 +133,10 @@ function MovementChart({ pitches, sampleLabel }: MovementChartProps) {
   const plottedPitchTypes = Array.from(
     new Set(plottedPitches.map((pitch) => pitch.pitch_type).filter(Boolean)),
   ).sort((a, b) => formatPitchType(a).localeCompare(formatPitchType(b)));
-  const tooltipPitch = hoveredPitch ?? selectedPitch;
+  const togglePitch = (pitch: PlottedMovementPitch) => setSelectedPitch(current => current === pitch ? null : pitch);
+  const inspection = useScatterInspection(plottedPitches, togglePitch);
+  const keyboardPitch = inspection.point;
+  const tooltipPitch = hoveredPitch ?? keyboardPitch ?? selectedPitch;
 
   useEffect(() => {
     setSelectedPitch(null);
@@ -164,53 +161,22 @@ function MovementChart({ pitches, sampleLabel }: MovementChartProps) {
     };
   }
 
-  function tooltipPosition(point: { x: number; y: number }) {
-    const tooltipWidth = 196;
-    const tooltipHeight = 100;
-
-    return {
-      x: Math.min(Math.max(point.x + 14, padding), width - padding - tooltipWidth),
-      y: Math.min(Math.max(point.y - tooltipHeight - 10, padding), height - padding - tooltipHeight),
-      width: tooltipWidth,
-      height: tooltipHeight,
-    };
-  }
-
-  function renderPitchTooltip(pitch: PlottedMovementPitch) {
-    const point = movementPoint(pitch);
-    const tooltip = tooltipPosition(point);
-
-    return (
-      <g
-        className="chart-tooltip"
-        pointerEvents="none"
-        transform={`translate(${tooltip.x} ${tooltip.y})`}
-      >
-        <rect height={tooltip.height} rx="8" width={tooltip.width} />
-        <text className="chart-tooltip-title" x="12" y="21">
-          {truncateLabel(formatPitchType(pitch.pitch_type))}
-        </text>
-        <text x="12" y="45">Velo {formatDetail(pitch.release_speed)} | Spin {formatSpin(pitch.release_spin_rate)}</text>
-        <text x="12" y="64">HB {pitch.horizontalBreak.toFixed(1)}" | IVB {pitch.inducedVerticalBreak.toFixed(1)}"</text>
-        <text x="12" y="83">{formatArmAngle(pitch.armAngle)} | Throws {formatDetail(pitch.p_throws)}</text>
-      </g>
-    );
-  }
-
   return (
     <section
       className={isExpanded ? "chart-panel chart-panel--expanded" : "chart-panel"}
-      aria-labelledby="movement-title"
+      aria-labelledby={`${inspection.id}-title`}
     >
       <div className="chart-heading collapsible-heading">
         <div>
-          <h3 id="movement-title">Movement</h3>
+          <h3 id={`${inspection.id}-title`}>Movement</h3>
           {sampleLabel && <p>{sampleLabel}</p>}
         </div>
         <div className="section-actions">
           <span>{countLabel(plottedPitches.length, "plotted pitch")} | pitcher view</span>
           <button
-            aria-label={isCollapsed ? "Expand movement chart" : "Collapse movement chart"}
+            aria-label={isCollapsed ? "Show movement chart" : "Hide movement chart"}
+            aria-controls={`${inspection.id}-body`}
+            aria-expanded={!isCollapsed}
             className="disclosure-button"
             onClick={() => setIsCollapsed((current) => !current)}
             title={isCollapsed ? "Expand" : "Collapse"}
@@ -221,7 +187,7 @@ function MovementChart({ pitches, sampleLabel }: MovementChartProps) {
         </div>
       </div>
 
-      <div className="chart-body" hidden={isCollapsed}>
+      <div className="chart-body" id={`${inspection.id}-body`} hidden={isCollapsed}>
       <div className="strike-zone-toolbar movement-toolbar">
         <div className="strike-zone-toolbar-row">
           <span className="chart-view-note strike-zone-orientation">
@@ -255,8 +221,9 @@ function MovementChart({ pitches, sampleLabel }: MovementChartProps) {
       <div className="strike-zone-frame">
         <svg
           aria-label="Pitch movement scatter plot"
-          className="strike-zone-chart"
+          className="strike-zone-chart scatter-keyboard-plot"
           role="img"
+          {...inspection.plotProps}
           viewBox={`0 0 ${width} ${height}`}
         >
           <circle
@@ -353,30 +320,29 @@ function MovementChart({ pitches, sampleLabel }: MovementChartProps) {
                   cx={point.x}
                   cy={point.y}
                   fill={pitchColor(pitch.pitch_type)}
-                  onClick={() =>
-                    setSelectedPitch((current) => (current === pitch ? null : pitch))
-                  }
-                  onFocus={() => setHoveredPitch(pitch)}
-                  onBlur={() => setHoveredPitch(null)}
-                  onKeyDown={(event) => {
-                    if (event.key === "Enter" || event.key === " ") {
-                      setSelectedPitch((current) => (current === pitch ? null : pitch));
-                    }
-                  }}
+                  onClick={() => togglePitch(pitch)}
                   onMouseEnter={() => setHoveredPitch(pitch)}
                   onMouseLeave={() => setHoveredPitch(null)}
                   r="5"
-                  tabIndex={0}
                 />
               </g>
             );
           })}
-          {tooltipPitch ? renderPitchTooltip(tooltipPitch) : null}
+          {tooltipPitch ? <circle className="scatter-inspection-ring" cx={scaleX(tooltipPitch.horizontalBreak, domainMax)} cy={scaleY(tooltipPitch.inducedVerticalBreak, domainMax)} r="10" /> : null}
         </svg>
         {plottedPitches.length === 0 ? (
           <p className="chart-empty">No movement values to plot.</p>
         ) : null}
       </div>
+      <ScatterInspection id={inspection.id} label={tooltipPitch ? formatPitchType(tooltipPitch.pitch_type) : undefined}
+        details={tooltipPitch ? [
+          ["Velo", tooltipPitch.release_speed === null ? "-" : `${tooltipPitch.release_speed.toFixed(1)} mph`],
+          ["Spin", formatSpin(tooltipPitch.release_spin_rate)],
+          ["HB", `${tooltipPitch.horizontalBreak.toFixed(1)} in`],
+          ["IVB", `${tooltipPitch.inducedVerticalBreak.toFixed(1)} in`],
+          ["Arm angle", tooltipPitch.armAngle === null ? "-" : `${tooltipPitch.armAngle.toFixed(0)} deg`],
+        ] : undefined}
+        readout={keyboardPitch ? `Pitch ${inspection.index + 1} of ${inspection.length}. ${formatPitchType(keyboardPitch.pitch_type)}. Horizontal break ${keyboardPitch.horizontalBreak.toFixed(1)} inches. Induced vertical break ${keyboardPitch.inducedVerticalBreak.toFixed(1)} inches.${selectedPitch === keyboardPitch ? " Selected." : ""}` : ""} />
 
       {selectedPitch ? (
         <div className="pitch-detail-panel selection-panel">
@@ -390,7 +356,7 @@ function MovementChart({ pitches, sampleLabel }: MovementChartProps) {
           </div>
           <div>
             <span>Velocity</span>
-            <strong>{formatDetail(selectedPitch.release_speed)}</strong>
+            <strong>{selectedPitch.release_speed === null ? "-" : `${selectedPitch.release_speed.toFixed(1)} mph`}</strong>
           </div>
           <div>
             <span>Spin</span>

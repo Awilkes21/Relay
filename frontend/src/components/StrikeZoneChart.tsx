@@ -3,6 +3,8 @@ import type { PitchResult } from "../api";
 import { formatPitchType, pitchColor } from "../pitchTypes";
 import { countLabel } from "../text";
 import Icon from "./Icon";
+import ScatterInspection from "./ScatterInspection";
+import { useScatterInspection } from "./useScatterInspection";
 
 type StrikeZoneChartProps = {
   pitches: PitchResult[];
@@ -150,10 +152,6 @@ function titleCaseCode(value: string | null | undefined) {
     .join(" ");
 }
 
-function formatDetail(value: string | number | null) {
-  return value ?? "-";
-}
-
 function formatDescription(value: string | null | undefined) {
   if (!value) return "-";
   return descriptionLabels[value] ?? titleCaseCode(value);
@@ -169,10 +167,6 @@ function formatPitchResult(pitch: PitchResult) {
 
 function formatSpin(value: number | null) {
   return value === null ? "-" : `${Math.round(value)} rpm`;
-}
-
-function truncateLabel(value: string, maxLength = 24) {
-  return value.length > maxLength ? `${value.slice(0, maxLength - 1)}…` : value;
 }
 
 function formatBreak(value: number | null) {
@@ -399,7 +393,7 @@ function summaryRate(pitches: PlottedPitch[], predicate: (pitch: PlottedPitch) =
 }
 
 function StrikeZoneChart({ pitches, sampleLabel }: StrikeZoneChartProps) {
-  const plottedPitches = pitches.filter(hasLocation);
+  const plottedPitches = useMemo(() => pitches.filter(hasLocation), [pitches]);
   const [isCollapsed, setIsCollapsed] = useState(false);
   const [selectedPitch, setSelectedPitch] = useState<PlottedPitch | null>(null);
   const [hoveredPitch, setHoveredPitch] = useState<PlottedPitch | null>(null);
@@ -414,17 +408,24 @@ function StrikeZoneChart({ pitches, sampleLabel }: StrikeZoneChartProps) {
   const [densityMode, setDensityMode] = useState<DensityMode>(
     plottedPitches.length > 150 ? "on" : "off",
   );
-  const domain = domainForZoom(zoom);
-  const filteredPitches = plottedPitches.filter((pitch) => {
+  const domain = useMemo(() => domainForZoom(zoom), [zoom]);
+  const filteredPitches = useMemo(() => plottedPitches.filter((pitch) => {
     if (selectedPitchType && pitch.pitch_type !== selectedPitchType) return false;
     if (batterHand !== "all" && pitch.stand !== batterHand) return false;
     return countMatches(pitch, countFilter);
-  });
-  const tooltipPitch = hoveredPitch ?? selectedPitch;
+  }), [plottedPitches, selectedPitchType, batterHand, countFilter]);
+  const visiblePitches = useMemo(() => filteredPitches.filter(pitch => {
+    const x = pitcherViewX(pitch.plate_x);
+    return x >= domain.xMin && x <= domain.xMax && pitch.plate_z >= domain.zMin && pitch.plate_z <= domain.zMax;
+  }), [filteredPitches, domain]);
+  const togglePitch = (pitch: PlottedPitch) => setSelectedPitch(current => current === pitch ? null : pitch);
+  const inspection = useScatterInspection(visiblePitches, togglePitch);
+  const keyboardPitch = inspection.point;
+  const tooltipPitch = hoveredPitch ?? keyboardPitch ?? selectedPitch;
   const buckets = useMemo(() => zoneBuckets(), []);
-  const bucketSummaries = buckets.map((bucket) =>
+  const bucketSummaries = useMemo(() => buckets.map((bucket) =>
     summarizeBucket(bucket, filteredPitches, filteredPitches.length),
-  );
+  ), [buckets, filteredPitches]);
   const visibleBucketSummary = hoveredBucket ?? selectedBucket;
   const similarPitchSet = selectedPitch ? similarPitches(selectedPitch, filteredPitches) : [];
   const legendItems = useMemo(
@@ -465,62 +466,6 @@ function StrikeZoneChart({ pitches, sampleLabel }: StrikeZoneChartProps) {
       x: scaleX(pitcherViewX(pitch.plate_x), domain),
       y: scaleZ(pitch.plate_z, domain),
     };
-  }
-
-  function tooltipPosition(point: { x: number; y: number }) {
-    const tooltipWidth = 190;
-    const tooltipHeight = 116;
-
-    return {
-      x: Math.min(Math.max(point.x + 14, padding), width - padding - tooltipWidth),
-      y: Math.min(Math.max(point.y - tooltipHeight - 10, padding), height - padding - tooltipHeight),
-      width: tooltipWidth,
-      height: tooltipHeight,
-    };
-  }
-
-  function renderPitchTooltip(pitch: PlottedPitch) {
-    const point = pitchPoint(pitch);
-    const tooltip = tooltipPosition(point);
-
-    return (
-      <g
-        className="chart-tooltip"
-        pointerEvents="none"
-        transform={`translate(${tooltip.x} ${tooltip.y})`}
-      >
-        <rect height={tooltip.height} rx="8" width={tooltip.width} />
-        <text className="chart-tooltip-title" x="12" y="21">
-          {truncateLabel(formatPitchType(pitch.pitch_type))}
-        </text>
-        <text x="12" y="45">Velo {formatDetail(pitch.release_speed)} | Spin {formatSpin(pitch.release_spin_rate)}</text>
-        <text x="12" y="64">Count {pitch.balls ?? "-"}-{pitch.strikes ?? "-"} | {formatPitchResult(pitch)}</text>
-        <text x="12" y="83">IVB {formatBreak(pitch.pfx_z)} | HB {formatBreak(pitch.pfx_x)}</text>
-        <text x="12" y="102">EV {formatContactNumber(pitch.launch_speed, "mph")}</text>
-      </g>
-    );
-  }
-
-  function renderBucketTooltip(summary: BucketSummary) {
-    const x = scaleX((summary.bucket.xMin + summary.bucket.xMax) / 2, domain);
-    const y = scaleZ((summary.bucket.zMin + summary.bucket.zMax) / 2, domain);
-    const tooltip = tooltipPosition({ x, y });
-    return (
-      <g
-        className="chart-tooltip"
-        pointerEvents="none"
-        transform={`translate(${tooltip.x} ${tooltip.y})`}
-      >
-        <rect height={tooltip.height} rx="8" width={tooltip.width} />
-        <text className="chart-tooltip-title" x="12" y="21">
-          {summary.bucket.label}
-        </text>
-        <text x="12" y="45">{countLabel(summary.count, "pitch")} | {formatRate(summary.share)} share</text>
-        <text x="12" y="64">Strike {formatRate(summary.strikeRate)} | Whiff {formatRate(summary.whiffRate)}</text>
-        <text x="12" y="83">Top pitch {truncateLabel(formatPitchType(summary.topPitchType), 18)}</text>
-        <text x="12" y="102">Avg EV {formatContactNumber(summary.averageExitVelocity, "mph")}</text>
-      </g>
-    );
   }
 
   function renderLegend() {
@@ -585,11 +530,11 @@ function StrikeZoneChart({ pitches, sampleLabel }: StrikeZoneChartProps) {
   return (
     <section
       className={isExpanded ? "chart-panel chart-panel--expanded" : "chart-panel"}
-      aria-labelledby="strike-zone-title"
+      aria-labelledby={`${inspection.id}-title`}
     >
       <div className="chart-heading collapsible-heading">
         <div>
-          <h3 id="strike-zone-title">Strike Zone</h3>
+          <h3 id={`${inspection.id}-title`}>Strike Zone</h3>
           {sampleLabel && <p>{sampleLabel}</p>}
         </div>
         <div className="section-actions">
@@ -597,7 +542,9 @@ function StrikeZoneChart({ pitches, sampleLabel }: StrikeZoneChartProps) {
             {filteredPitches.length} shown of {countLabel(plottedPitches.length, "located pitch")}
           </span>
           <button
-            aria-label={isCollapsed ? "Expand strike zone chart" : "Collapse strike zone chart"}
+            aria-label={isCollapsed ? "Show strike zone chart" : "Hide strike zone chart"}
+            aria-controls={`${inspection.id}-body`}
+            aria-expanded={!isCollapsed}
             className="disclosure-button"
             onClick={() => setIsCollapsed((current) => !current)}
             title={isCollapsed ? "Expand" : "Collapse"}
@@ -608,7 +555,7 @@ function StrikeZoneChart({ pitches, sampleLabel }: StrikeZoneChartProps) {
         </div>
       </div>
 
-      <div className="chart-body" hidden={isCollapsed}>
+      <div className="chart-body" id={`${inspection.id}-body`} hidden={isCollapsed}>
       <div className="strike-zone-toolbar">
         <div className="strike-zone-toolbar-row strike-zone-toolbar-row--primary">
           <div className="lens-group">
@@ -617,6 +564,7 @@ function StrikeZoneChart({ pitches, sampleLabel }: StrikeZoneChartProps) {
               {colorModes.map((mode) => (
                 <button
                   className={colorMode === mode.value ? "zoom-button is-active" : "zoom-button"}
+                  aria-pressed={colorMode === mode.value}
                   key={mode.value}
                   onClick={() => setColorMode(mode.value)}
                   type="button"
@@ -632,6 +580,7 @@ function StrikeZoneChart({ pitches, sampleLabel }: StrikeZoneChartProps) {
               {countFilters.map((filter) => (
                 <button
                   className={countFilter === filter.value ? "zoom-button is-active" : "zoom-button"}
+                  aria-pressed={countFilter === filter.value}
                   key={filter.value}
                   onClick={() => setCountFilter(filter.value)}
                   type="button"
@@ -647,6 +596,7 @@ function StrikeZoneChart({ pitches, sampleLabel }: StrikeZoneChartProps) {
               {(["all", "L", "R"] as const).map((hand) => (
                 <button
                   className={batterHand === hand ? "zoom-button is-active" : "zoom-button"}
+                  aria-pressed={batterHand === hand}
                   key={hand}
                   onClick={() => setBatterHand(hand)}
                   type="button"
@@ -678,6 +628,7 @@ function StrikeZoneChart({ pitches, sampleLabel }: StrikeZoneChartProps) {
               {zoomLevels.map((level) => (
                 <button
                   className={zoom === level ? "zoom-button is-active" : "zoom-button"}
+                  aria-pressed={zoom === level}
                   key={level}
                   onClick={() => setZoom(level)}
                   type="button"
@@ -689,6 +640,7 @@ function StrikeZoneChart({ pitches, sampleLabel }: StrikeZoneChartProps) {
           </div>
           <button
             className={densityMode === "on" ? "secondary-button compact-action-button is-active" : "secondary-button compact-action-button"}
+            aria-pressed={densityMode === "on"}
             onClick={() => setDensityMode((current) => (current === "on" ? "off" : "on"))}
             type="button"
           >
@@ -727,12 +679,13 @@ function StrikeZoneChart({ pitches, sampleLabel }: StrikeZoneChartProps) {
       <div className="strike-zone-frame">
         <svg
           aria-label="Strike zone pitch location scatter plot"
-          className="strike-zone-chart"
+          className="strike-zone-chart scatter-keyboard-plot"
           role="img"
+          {...inspection.plotProps}
           viewBox={`0 0 ${width} ${height}`}
         >
           <defs>
-            <clipPath id="strike-zone-clip">
+            <clipPath id={`${inspection.id}-clip`}>
               <rect
                 x={padding}
                 y={padding}
@@ -807,7 +760,7 @@ function StrikeZoneChart({ pitches, sampleLabel }: StrikeZoneChartProps) {
               />
             ))}
           </g>
-          <g clipPath="url(#strike-zone-clip)">
+          <g clipPath={`url(#${inspection.id}-clip)`}>
             {filteredPitches.map((pitch, index) => {
               const point = pitchPoint(pitch);
 
@@ -822,33 +775,39 @@ function StrikeZoneChart({ pitches, sampleLabel }: StrikeZoneChartProps) {
                   cy={point.y}
                   fill={colorForPitch(pitch, colorMode)}
                   key={`${pitch.plate_x}-${pitch.plate_z}-${index}`}
-                  onClick={() =>
-                    setSelectedPitch((current) => (current === pitch ? null : pitch))
-                  }
-                  onFocus={() => setHoveredPitch(pitch)}
-                  onBlur={() => setHoveredPitch(null)}
-                  onKeyDown={(event) => {
-                    if (event.key === "Enter" || event.key === " ") {
-                      setSelectedPitch((current) => (current === pitch ? null : pitch));
-                    }
-                  }}
+                  onClick={() => togglePitch(pitch)}
                   onMouseEnter={() => setHoveredPitch(pitch)}
                   onMouseLeave={() => setHoveredPitch(null)}
                   opacity={colorMode === "pitch" || !selectedPitchType ? 0.88 : 0.58}
                   r="5"
-                  tabIndex={0}
                 />
               );
             })}
           </g>
-          {tooltipPitch ? renderPitchTooltip(tooltipPitch) : null}
-          {!tooltipPitch && visibleBucketSummary ? renderBucketTooltip(visibleBucketSummary) : null}
+          {tooltipPitch ? <circle className="scatter-inspection-ring" cx={pitchPoint(tooltipPitch).x} cy={pitchPoint(tooltipPitch).y} r="10" /> : null}
         </svg>
 
         {filteredPitches.length === 0 ? (
           <p className="chart-empty">No pitch locations match these chart filters.</p>
         ) : null}
       </div>
+
+      <ScatterInspection id={inspection.id}
+        label={tooltipPitch ? formatPitchType(tooltipPitch.pitch_type) : visibleBucketSummary?.bucket.label}
+        details={tooltipPitch ? [
+          ["Velo", formatContactNumber(tooltipPitch.release_speed, "mph")],
+          ["Spin", formatSpin(tooltipPitch.release_spin_rate)],
+          ["Count", `${tooltipPitch.balls ?? "-"}-${tooltipPitch.strikes ?? "-"}`],
+          ["Result", formatPitchResult(tooltipPitch)],
+          ["Exit velo", formatContactNumber(tooltipPitch.launch_speed, "mph")],
+        ] : visibleBucketSummary ? [
+          ["Pitches", String(visibleBucketSummary.count)],
+          ["Share", formatRate(visibleBucketSummary.share)],
+          ["Strikes / pitch", formatRate(visibleBucketSummary.strikeRate)],
+          ["Whiffs / pitch", formatRate(visibleBucketSummary.whiffRate)],
+          ["Avg exit velo", formatContactNumber(visibleBucketSummary.averageExitVelocity, "mph")],
+        ] : undefined}
+        readout={keyboardPitch ? `Pitch ${inspection.index + 1} of ${inspection.length}. ${formatPitchType(keyboardPitch.pitch_type)}. ${describePitchLocation(keyboardPitch)}. ${formatPitchResult(keyboardPitch)}.${selectedPitch === keyboardPitch ? " Selected." : ""}` : ""} />
 
       {selectedBucket ? (
         <div className="pitch-detail-panel selection-panel">
@@ -907,7 +866,7 @@ function StrikeZoneChart({ pitches, sampleLabel }: StrikeZoneChartProps) {
           </div>
           <div>
             <span>Velocity</span>
-            <strong>{formatDetail(selectedPitch.release_speed)}</strong>
+            <strong>{formatContactNumber(selectedPitch.release_speed, "mph")}</strong>
           </div>
           <div>
             <span>Spin</span>
@@ -919,7 +878,7 @@ function StrikeZoneChart({ pitches, sampleLabel }: StrikeZoneChartProps) {
           </div>
           <div>
             <span>HB</span>
-            <strong>{formatBreak(selectedPitch.pfx_x)}</strong>
+            <strong>{formatBreak(selectedPitch.pfx_x === null ? null : -selectedPitch.pfx_x)}</strong>
           </div>
           <div>
             <span>Exit Velo</span>
