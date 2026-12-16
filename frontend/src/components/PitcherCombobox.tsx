@@ -1,6 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import type { CachedPitcher } from "../api";
 import { countLabel } from "../text";
+import { exactPitcherMatch, matchingPitchers, normalizePitcherQuery, resolvePitcher } from "../pitcherNames";
 
 const IMMEDIATE_SUGGESTION_LIMIT = 8;
 const LARGE_CACHE_MIN_QUERY_LENGTH = 2;
@@ -37,24 +38,19 @@ function PitcherCombobox({
   const menuRef = useRef<HTMLDivElement>(null);
   const activeOptionRef = useRef<HTMLButtonElement>(null);
   const [isOpen, setIsOpen] = useState(false);
-  const [activeIndex, setActiveIndex] = useState(0);
-  const normalizedValue = value.trim().toLowerCase();
+  const [activeIndex, setActiveIndex] = useState(-1);
+  const [selectionHint, setSelectionHint] = useState("");
+  const normalizedValue = normalizePitcherQuery(value);
   const requiresQuery = pitchers.length > IMMEDIATE_SUGGESTION_LIMIT;
   const hasEnoughQuery = !requiresQuery || normalizedValue.length >= LARGE_CACHE_MIN_QUERY_LENGTH;
   const options = useMemo(() => {
     if (!hasEnoughQuery) return [];
 
-    const rankedPitchers = [...pitchers].sort((a, b) => b.pitch_count - a.pitch_count);
-    const matches = normalizedValue
-      ? rankedPitchers.filter((pitcher) => {
-          const displayName = formatPersonName(pitcher.player_name).toLowerCase();
-          const rawName = pitcher.player_name.toLowerCase();
-          return displayName.includes(normalizedValue) || rawName.includes(normalizedValue);
-        })
-      : rankedPitchers;
-
-    return matches.slice(0, MAX_VISIBLE_OPTIONS);
-  }, [formatPersonName, hasEnoughQuery, normalizedValue, pitchers]);
+    return matchingPitchers(pitchers, normalizedValue).sort((a, b) =>
+      Number(exactPitcherMatch(b, normalizedValue)) - Number(exactPitcherMatch(a, normalizedValue)) ||
+      b.pitch_count - a.pitch_count,
+    ).slice(0, MAX_VISIBLE_OPTIONS);
+  }, [hasEnoughQuery, normalizedValue, pitchers]);
   const isExpanded = isOpen && !disabled;
   const activeOptionIndex = Math.min(activeIndex, Math.max(options.length - 1, 0));
   const activeOptionId = options[activeOptionIndex] ? `${listboxId}-option-${activeOptionIndex}` : undefined;
@@ -76,10 +72,12 @@ function PitcherCombobox({
   function selectPitcher(pitcher: CachedPitcher) {
     onSelect(pitcher);
     setIsOpen(false);
-    setActiveIndex(0);
+    setActiveIndex(-1);
+    setSelectionHint("");
   }
 
   function handleKeyDown(event: KeyboardEvent<HTMLInputElement>) {
+    if (event.nativeEvent.isComposing) return;
     if (!isOpen && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
       event.preventDefault();
       setIsOpen(true);
@@ -92,12 +90,15 @@ function PitcherCombobox({
       setActiveIndex(Math.min(activeOptionIndex + 1, Math.max(options.length - 1, 0)));
     } else if (event.key === "ArrowUp") {
       event.preventDefault();
-      setActiveIndex(Math.max(activeOptionIndex - 1, 0));
-    } else if (event.key === "Enter" && isOpen && options[activeOptionIndex]) {
+      setActiveIndex(activeOptionIndex <= 0 ? options.length - 1 : activeOptionIndex - 1);
+    } else if (event.key === "Enter" && isOpen) {
+      const match = options[activeOptionIndex] ?? (hasEnoughQuery ? resolvePitcher(pitchers, value) : null);
       event.preventDefault();
-      selectPitcher(options[activeOptionIndex]);
+      if (match) selectPitcher(match);
+      else if (options.length > 1) setSelectionHint("Choose one of the matching pitchers.");
     } else if (event.key === "Escape") {
       setIsOpen(false);
+      setActiveIndex(-1);
     }
   }
 
@@ -107,6 +108,8 @@ function PitcherCombobox({
       onBlur={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
           setIsOpen(false);
+          setActiveIndex(-1);
+          setSelectionHint("");
           onBlur?.();
         }
       }}
@@ -122,7 +125,8 @@ function PitcherCombobox({
         onChange={(event) => {
           onChange(event.target.value);
           setIsOpen(true);
-          setActiveIndex(0);
+          setActiveIndex(-1);
+          setSelectionHint("");
         }}
         onFocus={() => setIsOpen(true)}
         onKeyDown={handleKeyDown}
@@ -131,6 +135,9 @@ function PitcherCombobox({
         type="text"
         value={value}
       />
+      <span className="sr-only" aria-live="polite">
+        {isExpanded ? selectionHint || (!hasEnoughQuery ? queryHint : options.length ? countLabel(options.length, "suggestion") : "No pitchers matched.") : ""}
+      </span>
       {isExpanded ? (
         <div className="pitcher-combobox-menu" id={listboxId} ref={menuRef} role="listbox" tabIndex={-1}>
           {!hasEnoughQuery ? (

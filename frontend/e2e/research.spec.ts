@@ -17,6 +17,7 @@ test('presets stay within the chosen season and use adjacent UTC date ranges', a
     return Date.parse(date) / 86400000;
   }));
   await page.getByRole('button', { name: 'First vs second half of date range' }).click();
+  await expect(page.locator('.compare-period-preview')).toContainText('2025');
   const [start, mid, next, end] = await dates();
   expect(next - mid).toBe(1);
   expect(Math.abs((mid - start) - (end - next))).toBeLessThanOrEqual(1);
@@ -147,4 +148,23 @@ test('clear pitch display hides pitch-type views, and All restores them', async 
   await expect(page.locator('.compare-context')).toBeVisible();
   await controls.getByRole('button', { name: 'All', exact: true }).click();
   await expect(page.locator('.comparison-table')).toBeVisible();
+});
+
+test('phone comparison setup keeps presets compact and preserves dates when switching modes', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 850 });
+  await editComparison(page);
+  const periods = page.locator('.compare-step--periods');
+  await expect(periods.getByRole('button', { name: 'Presets' })).toHaveAttribute('aria-pressed', 'true');
+  const first = periods.locator('input[name=a_start]');
+  await expect(first).toBeHidden();
+  await periods.getByRole('button', { name: 'Custom dates' }).click();
+  await expect(first).toBeVisible();
+  await expect(first).toHaveValue('2024-04-01');
+  await first.fill('2024-04-03');
+  await periods.getByRole('button', { name: 'Presets' }).click();
+  await expect(periods.locator('.compare-period-preview')).toContainText('Apr 3');
+  await expect(first).toBeHidden();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
+  await page.locator('form.compare-workflow').getByRole('button', { name: 'Compare', exact: true }).click();
+  await expect(page.locator('.compare-result-header')).toContainText('Apr 3');
 });

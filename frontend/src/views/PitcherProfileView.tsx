@@ -16,6 +16,7 @@ import { velocityRank } from "../velocityReference";
 
 type PitcherProfileViewContext = Record<string, any> & {
   pitchers: CachedPitcher[];
+  profilePitcherId: string;
   profilePitcherName: string;
   profileSeason: string;
   profilePitchType: string;
@@ -269,7 +270,6 @@ function PitcherProfileView({ hidden, context }: PitcherProfileViewProps) {
     updateProfilePitcher,
     resolveAndLoadProfilePitcher,
     selectedProfilePitcher,
-    resolvableProfilePitcher,
     isProfileLoading,
     profileLoadedSeasonCount,
     profileLoadingSeasonCount,
@@ -287,7 +287,7 @@ function PitcherProfileView({ hidden, context }: PitcherProfileViewProps) {
     copyCurrentUrl,
     shareNotice,
   } = context;
-  const selectedPitcher = selectedProfilePitcher() ?? resolvableProfilePitcher();
+  const selectedPitcher = context.profilePitcherId ? selectedProfilePitcher() : undefined;
   const summaries = useMemo(
     () => profileSummaryPitchRows(profileSummary),
     [profileSummary],

@@ -16,11 +16,13 @@ Branch: `new-frontend`. The baseline checkpoint is `0dd755c`. Work is local; do 
 - Coverage matrix: added searchable year-by-year coverage for pitchers and clubs, with links to the exact research scope. Verified Cole's 2025 gap and Toronto's 2025 count, plus one-column year selection at 360 px. Reviewed 1280 px light and 360 px dark screenshots; increased name legibility and reduced mobile spacing. Dataset technical details are available in a disclosure.
 - Pitch Log: 50 rendered rows per page, direct page selection and a compact date/type/velocity/result preset. Sorting still operates on the full sample, CSV still exports all matches. Verified at 360 px and exercised with 500 pitches by browser test.
 - Trend charts: x coordinates now represent calendar distance, and keyboard inspection has a spoken readout. Profile line points use the same date lookup as their paths, including when a series has sparse measurements.
+- Compare setup: split Presets from Custom dates, keep an inline preview of the resolved windows, and put start/end on one row where they fit. Verified the 360 px dark and 1280 px light layouts, in addition to preset math, dates surviving the mode switch, and the empty-result recovery link.
+- Pitcher picker: index and autocomplete share accent-insensitive token matching. Explicit names in either order beat partial matches; ambiguous Enter does not select an arbitrary pitcher. Profile waits for a committed selection before showing a season header.
 
 ## Next audits
 
-- Look at comparison setup on phones, particularly repeated date inputs and common presets.
 - Reassess chart focus, navigation targets, and covered/uncovered transitions across the remaining views.
+- Improve repeat research: investigate returning to an exact result after changing views, and distinguish parsing success from data availability in Home's recent and saved questions.
 - Consolidate the styles touched by each pass; avoid unrelated CSS or backend changes.
 
 ## Verification checklist for each checkpoint

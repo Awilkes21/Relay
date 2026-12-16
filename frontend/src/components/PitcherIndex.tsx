@@ -1,5 +1,6 @@
 import { useId, useMemo, useState } from "react";
 import type { CachedPitcher } from "../api";
+import { displayPitcherName, matchingPitchers } from "../pitcherNames";
 
 type SortKey = "name" | "pitch_count" | "first_game_date" | "last_game_date";
 type Props = {
@@ -11,7 +12,7 @@ type Props = {
   onOpen: (pitcher: CachedPitcher, view: "profile" | "explorer" | "compare") => void;
 };
 const pinKey = "relay.pinnedPitchers";
-function displayName(value: string) { const parts = value.split(",").map((part) => part.trim()); return parts.length === 2 ? `${parts[1]} ${parts[0]}` : value; }
+const displayName = displayPitcherName;
 function readPins(): number[] {
   try {
     const value: unknown = JSON.parse(localStorage.getItem(pinKey) ?? "[]");
@@ -35,9 +36,7 @@ export default function PitcherIndex({ pitchers, loading, error, pins, onToggleP
   const [onlyPinned, setOnlyPinned] = useState(false);
   const [showCoverage, setShowCoverage] = useState(false);
   const [sort, setSort] = useState<{ key: SortKey; direction: 1 | -1 }>({ key: "name", direction: 1 });
-  const rows = useMemo(() => pitchers.filter((pitcher) => {
-    return displayName(pitcher.player_name).toLowerCase().includes(query.trim().toLowerCase()) && (!onlyPinned || pins.includes(pitcher.pitcher));
-  }).sort((a, b) => {
+  const rows = useMemo(() => matchingPitchers(pitchers, query).filter(pitcher => !onlyPinned || pins.includes(pitcher.pitcher)).sort((a, b) => {
     if (sort.key === "pitch_count") return (a.pitch_count - b.pitch_count) * sort.direction;
     const left = sort.key === "name" ? a.player_name : a[sort.key];
     const right = sort.key === "name" ? b.player_name : b[sort.key];

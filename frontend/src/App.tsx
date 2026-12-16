@@ -46,6 +46,7 @@ import Methodology from "./components/Methodology";
 import { formatPitchType, formatPitchTypeWithCode } from "./pitchTypes";
 import { countLabel, pitchSampleLabel } from "./text";
 import { teamName } from "./teams";
+import { displayPitcherName, exactPitcherMatch, resolvePitcher } from "./pitcherNames";
 import "./App.css";
 import "./workspace.css";
 
@@ -540,9 +541,7 @@ function formatBatter(pitch: PitchResult) {
 }
 
 function formatPersonName(value: string | null | undefined) {
-  if (!value) return "";
-  const parts = value.split(",").map((part) => part.trim()).filter(Boolean);
-  return parts.length === 2 ? `${parts[1]} ${parts[0]}` : value;
+  return displayPitcherName(value);
 }
 
 function searchFiltersPitcherName(filters: Pick<CompareFilters, "pitcher_name" | "pitcher_id">) {
@@ -1070,15 +1069,10 @@ function App() {
     pitcherId: string | undefined,
     pitcherName: string | undefined,
   ) {
-    const normalizedPitcherId = pitcherId?.trim() ?? "";
-    const normalizedPitcherName = pitcherName?.trim().toLowerCase() ?? "";
-    const displayName = formatPersonName(pitcher.player_name).toLowerCase();
-    return (
-      String(pitcher.pitcher) === normalizedPitcherId ||
-      (normalizedPitcherName.length > 0 &&
-        (pitcher.player_name.toLowerCase() === normalizedPitcherName ||
-          displayName === normalizedPitcherName))
-    );
+    const normalizedPitcherId = pitcherId?.trim();
+    return normalizedPitcherId
+      ? String(pitcher.pitcher) === normalizedPitcherId
+      : exactPitcherMatch(pitcher, pitcherName ?? "");
   }
 
   function selectedPitcherForFilters(
@@ -1400,36 +1394,7 @@ function App() {
   }
 
   function bestPitcherNameMatch(pitcherName: string) {
-    const query = pitcherName.trim().toLowerCase();
-    if (!query) return null;
-
-    const rankedMatches = [
-      pitchers.filter((pitcher) => formatPersonName(pitcher.player_name).toLowerCase() === query),
-      pitchers.filter((pitcher) =>
-        formatPersonName(pitcher.player_name)
-          .toLowerCase()
-          .split(/\s+/)
-          .some((token) => token === query),
-      ),
-      pitchers.filter((pitcher) =>
-        formatPersonName(pitcher.player_name)
-          .toLowerCase()
-          .split(/\s+/)
-          .some((token) => token.startsWith(query)),
-      ),
-      pitchers.filter((pitcher) => formatPersonName(pitcher.player_name).toLowerCase().includes(query)),
-    ];
-
-    for (const matches of rankedMatches) {
-      const uniqueMatches = Array.from(
-        new Map(matches.map((pitcher) => [pitcher.player_name, pitcher])).values(),
-      );
-      if (uniqueMatches.length === 1) {
-        return uniqueMatches[0];
-      }
-    }
-
-    return null;
+    return resolvePitcher(pitchers, pitcherName);
   }
 
   function completePitcherName<T extends Pick<PitchFilters, "pitcher_id" | "pitcher_name">>(
@@ -3107,6 +3072,10 @@ function App() {
   async function handleCompare(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const searchFilters = completePitcherName(compareFilters);
+    if (searchFilters.a_start > searchFilters.a_end || searchFilters.b_start > searchFilters.b_end) {
+      setCompareError("Start dates must be on or before end dates.");
+      return;
+    }
     await runCompareSearch(searchFilters);
   }
 
@@ -3972,6 +3941,7 @@ function App() {
         context={{
           pitcherError,
           pitchers,
+          profilePitcherId,
           profilePitcherName,
           profileSeason,
           profilePitchType,
@@ -3987,7 +3957,6 @@ function App() {
           completeProfilePitcher,
           resolveAndLoadProfilePitcher,
           selectedProfilePitcher,
-          resolvableProfilePitcher,
           isProfileLoading,
           profileLoadedSeasonCount,
           profileLoadingSeasonCount,

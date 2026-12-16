@@ -65,3 +65,23 @@ test('profile trends use calendar spacing and announce keyboard inspection', asy
   await chart.press('End');
   await expect(readout).toContainText('Sep 28, 2025');
 });
+
+test('pitcher search accepts comma-order names and requires a choice for multiple matches', async ({ page }) => {
+  await page.route('**/pitchers', async route => {
+    const response = await route.fetch();
+    const payload = await response.json();
+    const gausman = payload.results.find((pitcher: { pitcher: number }) => pitcher.pitcher === 592332);
+    payload.results.push({ ...gausman, player_name: 'Gausman, Alex', pitcher: 999999999 });
+    await route.fulfill({ response, json: payload });
+  });
+  await page.goto('/?view=profile');
+  const field = page.getByRole('combobox', { name: 'Pitcher' });
+  await field.fill('Gausman');
+  await expect(page.getByRole('option')).toHaveCount(2);
+  await field.press('Enter');
+  await expect(field).toHaveValue('Gausman');
+  await expect(page.locator('.profile-arsenal-row')).toHaveCount(0);
+  await field.fill('Gausman, Kev');
+  await field.press('Enter');
+  await expect(page.locator('.profile-hero h3')).toContainText('Kevin Gausman');
+});

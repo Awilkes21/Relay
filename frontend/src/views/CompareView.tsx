@@ -116,6 +116,7 @@ function CompareView({ hidden, context }: CompareViewProps) {
   const isFocusedResult = Boolean(focusedResultTarget);
   const activeFocusTarget = compareFocus?.target || focusedResultTarget;
   const [isSearchCollapsed, setIsSearchCollapsed] = useState(false);
+  const [periodMode, setPeriodMode] = useState<"presets" | "custom">("presets");
   const firstDateInput = useRef<HTMLInputElement>(null);
   const secondDateInput = useRef<HTMLInputElement>(null);
   const [collapsedSections, setCollapsedSections] = useState({
@@ -609,9 +610,13 @@ function CompareView({ hidden, context }: CompareViewProps) {
                 <span>3</span>
                 <div>
                   <h3>Choose Periods</h3>
-                  <p>Use presets for common splits, or pick one game or date range for each period.</p>
                 </div>
               </div>
+              <div className="research-segments compare-period-mode" role="group" aria-label="Comparison period mode">
+                <button type="button" aria-pressed={periodMode === "presets"} onClick={() => setPeriodMode("presets")}>Presets</button>
+                <button type="button" aria-pressed={periodMode === "custom"} onClick={() => setPeriodMode("custom")}>Custom dates</button>
+              </div>
+              <div hidden={periodMode !== "presets"}>
               <div className="compare-season">
                 <label className="filter-field">
                   <span>{secondPitcher ? "Shared season" : "Preset season"}</span>
@@ -663,7 +668,12 @@ function CompareView({ hidden, context }: CompareViewProps) {
                   First vs second half of date range
                 </button>
               </div>}
-              <div className="compare-period-layout">
+              <dl className="compare-period-preview">
+                <div><dt>{secondPitcher ? labelA : "Period 1"}</dt><dd>{compareFilters.a_start && compareFilters.a_end ? formatShortDateRange(compareFilters.a_start, compareFilters.a_end) : "No dates selected"}</dd></div>
+                <div><dt>{secondPitcher ? labelB : "Period 2"}</dt><dd>{compareFilters.b_start && compareFilters.b_end ? formatShortDateRange(compareFilters.b_start, compareFilters.b_end) : "No dates selected"}</dd></div>
+              </dl>
+              </div>
+              <div className="compare-period-layout" hidden={periodMode !== "custom"}>
                 {(["a", "b"] as const).map((periodKey) => {
                   const isSecond = periodKey === "b" && secondPitcher;
                   const owner = isSecond ? secondPitcher : compareDateRange;
@@ -688,7 +698,7 @@ function CompareView({ hidden, context }: CompareViewProps) {
                             {field.type === "select" ? (
                               <select
                                 aria-label={field.label}
-                                disabled={!compareDateRange}
+                                disabled={periodMode !== "custom" || !compareDateRange}
                                 name={field.name}
                                 value={compareFilters[field.name]}
                                 onChange={(event) =>
@@ -716,7 +726,6 @@ function CompareView({ hidden, context }: CompareViewProps) {
                               <input
                                 aria-label={field.label}
                                 ref={field.name === "a_start" ? firstDateInput : field.name === "b_start" ? secondDateInput : undefined}
-                                disabled={!compareDateRange}
                                 name={field.name}
                                 type={field.type}
                                 min={field.type === "date" ? owner?.first_game_date : undefined}
@@ -725,7 +734,8 @@ function CompareView({ hidden, context }: CompareViewProps) {
                                 onChange={(event) =>
                                   updateCompareFilter(field.name, event.target.value)
                                 }
-                                required={field.required}
+                                required={periodMode === "custom" && field.required}
+                                disabled={periodMode !== "custom" || !compareDateRange}
                               />
                             )}
                           </label>
@@ -795,6 +805,7 @@ function CompareView({ hidden, context }: CompareViewProps) {
                   <div className="section-heading-actions">
                     <button className="secondary-button" type="button" onClick={() => {
                       setIsSearchCollapsed(false);
+                      setPeriodMode("custom");
                       const input = comparison.period_a.metrics.pitch_count ? secondDateInput : firstDateInput;
                       window.requestAnimationFrame(() => input.current?.focus());
                     }}>Adjust dates</button>
