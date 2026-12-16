@@ -6,7 +6,7 @@ type SortKey = "name" | "pitch_count" | "first_game_date" | "last_game_date";
 type Props = {
   pitchers: CachedPitcher[];
   loading: boolean;
-  error: string | null;
+  unavailable?: boolean;
   pins: number[];
   onTogglePin: (id: number) => void;
   onOpen: (pitcher: CachedPitcher, view: "profile" | "explorer" | "compare") => void;
@@ -30,7 +30,7 @@ export function usePitcherPins() {
   return { pins, togglePin };
 }
 
-export default function PitcherIndex({ pitchers, loading, error, pins, onTogglePin, onOpen }: Props) {
+export default function PitcherIndex({ pitchers, loading, unavailable, pins, onTogglePin, onOpen }: Props) {
   const headingId = useId();
   const [query, setQuery] = useState("");
   const [onlyPinned, setOnlyPinned] = useState(false);
@@ -50,7 +50,7 @@ export default function PitcherIndex({ pitchers, loading, error, pins, onToggleP
   }
   return <section className="pitcher-index" aria-labelledby={headingId}>
     <div className="research-section-heading">
-      <div><h3 id={headingId}>Pitcher index</h3><span>{pitchers.length} pitchers / {pitchers.reduce((total, pitcher) => total + pitcher.pitch_count, 0).toLocaleString()} pitches in dataset</span></div>
+      <div><h3 id={headingId}>Pitcher index</h3>{!unavailable && (pitchers.length > 0 || !loading) ? <span>{pitchers.length} pitchers / {pitchers.reduce((total, pitcher) => total + pitcher.pitch_count, 0).toLocaleString()} pitches in dataset</span> : null}</div>
       <div className="index-controls">
         <div className="research-segments" aria-label="Pitcher list scope">
           <button aria-pressed={!onlyPinned} onClick={() => setOnlyPinned(false)} type="button">All pitchers</button>
@@ -62,7 +62,6 @@ export default function PitcherIndex({ pitchers, loading, error, pins, onToggleP
         <label className="index-coverage-toggle"><input type="checkbox" checked={showCoverage} onChange={(event) => setShowCoverage(event.target.checked)} />Coverage columns</label>
       </div>
     </div>
-    {error ? <p className="error-banner" role="alert">{error}</p> : null}
     <div className="table-wrap index-table-wrap">
       <table className={showCoverage ? "research-table index-table" : "research-table index-table index-table--compact"}>
         <caption className="sr-only">Cached pitcher coverage. Pitch counts represent available data, not performance rankings.</caption>
@@ -74,7 +73,7 @@ export default function PitcherIndex({ pitchers, loading, error, pins, onToggleP
           <td className="index-row-actions"><button aria-label={`Explore ${displayName(pitcher.player_name)}`} onClick={() => onOpen(pitcher, "explorer")} type="button">Explore</button><button aria-label={`Compare ${displayName(pitcher.player_name)}`} onClick={() => onOpen(pitcher, "compare")} type="button">Compare</button></td>
         </tr>)}</tbody>
       </table>
-      {!rows.length ? <div className="index-empty" role="status">{loading ? "Loading pitcher coverage..." : onlyPinned ? "No pinned pitchers match this search." : "No pitchers match this search."}</div> : null}
+      {!rows.length ? <div className="index-empty" role="status">{loading && !pitchers.length ? "Loading pitcher coverage..." : unavailable ? "Pitcher coverage could not be loaded." : !pitchers.length ? "No pitchers are cached." : onlyPinned ? "No pinned pitchers match this search." : "No pitchers match this search."}</div> : null}
     </div>
     <div className="table-footnote"><span>{rows.length} of {pitchers.length} pitchers</span><span>Statcast / Curated coverage, not complete MLB leaderboards</span></div>
   </section>;

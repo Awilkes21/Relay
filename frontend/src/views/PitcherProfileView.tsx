@@ -260,7 +260,6 @@ function buildOutcomeBucketContextFromRows({
 
 function PitcherProfileView({ hidden, context }: PitcherProfileViewProps) {
   const {
-    pitcherError,
     pitchers,
     profilePitcherName,
     profileSeason,
@@ -276,6 +275,7 @@ function PitcherProfileView({ hidden, context }: PitcherProfileViewProps) {
     profileLoadedSeasonCount,
     profileLoadingSeasonCount,
     profileError,
+    retryProfileSeason,
     profileSummary,
     profileTotalPitchCount,
     formatShortDate,
@@ -502,7 +502,6 @@ function PitcherProfileView({ hidden, context }: PitcherProfileViewProps) {
       </div>
 
       <section className="filter-panel profile-filter-panel">
-        {pitcherError ? <div className="inline-note">{pitcherError}</div> : null}
         <label className="filter-field profile-pitcher-field">
           <span>Pitcher</span>
           <PitcherCombobox
@@ -527,14 +526,17 @@ function PitcherProfileView({ hidden, context }: PitcherProfileViewProps) {
         </div>
       </section>
 
-      {profileError ? <div className="error-banner">{profileError}</div> : null}
+      {profileError ? <div className="explorer-panel-status error-banner">
+        <p role="status">{profileError}</p>
+        {retryProfileSeason ? <button className="secondary-button" type="button" onClick={retryProfileSeason}>Retry season</button> : null}
+      </div> : null}
       {profileCacheProgress ? <div className="inline-note profile-cache-progress">{profileCacheProgress}</div> : null}
 
       {selectedPitcher ? (
         <section className="profile-hero">
           <div className="profile-player-heading">
             <h3>{formatPersonName(selectedPitcher.player_name)}{activeSeason ? ` | ${activeSeason}` : ""}</h3>
-            <p>{isProfileLoading && !hasProfileData ? "Loading season..." : countLabel(profileTotalPitchCount, "pitch")}</p>
+            {isProfileLoading ? <p>Loading season...</p> : profileSummary ? <p>{countLabel(profileTotalPitchCount, "pitch")}</p> : null}
           </div>
           <div className="profile-hero-side">
             <div className="profile-season-switcher" aria-label="Profile season">

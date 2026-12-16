@@ -681,16 +681,18 @@ function App() {
   const [noResultsSuggestions, setNoResultsSuggestions] = useState<NoResultsSuggestion[]>([]);
   const [isSearching, setIsSearching] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
+  const [failedPitchSearch, setFailedPitchSearch] = useState<{ filters: PitchFilters; mode: HeatmapMode } | null>(null);
   const [pitchSort, setPitchSort] = useState<{
     key: PitchSortKey;
     direction: SortDirection;
   }>({ key: "game_date", direction: "desc" });
   const [pitchers, setPitchers] = useState<CachedPitcher[]>([]);
   const [pitcherError, setPitcherError] = useState<string | null>(null);
+  const [pitcherIndexReady, setPitcherIndexReady] = useState(false);
   const [cacheMetadata, setCacheMetadata] = useState<CacheMetadataResponse | null>(null);
   const [metadataError, setMetadataError] = useState<string | null>(null);
   const [coverageRevision, setCoverageRevision] = useState(0);
-  const [isDataRefreshing, setIsDataRefreshing] = useState(false);
+  const [isDataRefreshing, setIsDataRefreshing] = useState(true);
   const { pins, togglePin } = usePitcherPins();
   const [profilePitcherId, setProfilePitcherId] = useState(initialRoute.profilePitcherId);
   const [profilePitcherName, setProfilePitcherName] = useState(initialRoute.profilePitcherName);
@@ -705,6 +707,7 @@ function App() {
   const [profileLoadingSeasonCount, setProfileLoadingSeasonCount] = useState(0);
   const [isProfileLoading, setIsProfileLoading] = useState(false);
   const [profileError, setProfileError] = useState<string | null>(null);
+  const [failedProfileSeason, setFailedProfileSeason] = useState<string | null>(null);
   const [pitchOptions, setPitchOptions] = useState<PitchFilterOptions>(emptyPitchOptions);
   const [presetSeason, setPresetSeason] = useState("");
   const [pitchOptionsError, setPitchOptionsError] = useState<string | null>(null);
@@ -752,6 +755,8 @@ function App() {
   const [researchBookmarks, setResearchBookmarks] = useState(readResearchBookmarks);
   const [bookmarkNotice, setBookmarkNotice] = useState("");
   const profileLoadRequestId = useRef(0);
+  const profileSummaryRequest = useRef<AbortController | null>(null);
+  const cacheRequest = useRef<AbortController | null>(null);
   const pitchSearchRequest = useRef<AbortController | null>(null);
   const compareSearchRequestId = useRef(0);
   const compareSearchRequest = useRef<AbortController | null>(null);
@@ -903,6 +908,7 @@ function App() {
 
       if (route.activeView === "profile") {
         ++profileLoadRequestId.current;
+        profileSummaryRequest.current?.abort();
         setIsProfileLoading(false);
         setProfilePitcherId(route.profilePitcherId);
         setProfilePitcherName(route.profilePitcherName);
@@ -916,6 +922,7 @@ function App() {
         setProfileLoadedSeasonCount(0);
         setProfileLoadingSeasonCount(0);
         setProfileError(null);
+        setFailedProfileSeason(null);
       }
     }
 
@@ -924,13 +931,13 @@ function App() {
   }, []);
 
   useEffect(() => {
-    if (!pendingRoute || pitchers.length === 0) return;
+    if (!pendingRoute || !pitcherIndexReady) return;
     setPendingRoute(null);
     setLastAppliedQuery("");
     setExplorerFocus(null);
     setCompareFocus(null);
     loadLinkedResearch(pendingRoute);
-  }, [pendingRoute, pitchers]);
+  }, [pendingRoute, pitcherIndexReady]);
 
   function loadLinkedResearch(route: RouteState) {
     const missingPitcher = "The pitcher in this link is not in the current cache. Choose a cached pitcher.";
@@ -971,32 +978,35 @@ function App() {
   }, []);
 
   async function refreshCacheData() {
+    cacheRequest.current?.abort();
+    const controller = new AbortController();
+    cacheRequest.current = controller;
+    const { signal } = controller;
     setIsDataRefreshing(true);
-    const [pitcherResult, metadataResult] = await Promise.allSettled([
-      getPitchers(),
-      getCacheMetadata(),
+    await Promise.allSettled([
+      getPitchers(signal).then(result => {
+        if (signal.aborted) return;
+        if (!Array.isArray(result.results)) throw new Error("The pitcher index returned an unreadable response.");
+        setPitchers(result.results);
+        setPitcherIndexReady(true);
+        setPitcherError(null);
+      }).catch(error => {
+        if (!signal.aborted) setPitcherError(error instanceof Error ? error.message : "Cached pitchers failed to load.");
+      }),
+      getCacheMetadata(signal).then(metadata => {
+        if (signal.aborted) return;
+        setCacheMetadata(metadata);
+        setMetadataError(null);
+      }).catch(() => {
+        if (!signal.aborted) setMetadataError("Snapshot details could not be refreshed. Try refreshing coverage.");
+      }),
     ]);
-
-    if (pitcherResult.status === "fulfilled") {
-      setPitchers(pitcherResult.value.results);
-      setPitcherError(null);
-    } else {
-      setPitchers([]);
-      setPitcherError(pitcherResult.reason instanceof Error ? pitcherResult.reason.message : "Cached pitchers failed to load");
-    }
-
-    if (metadataResult.status === "fulfilled") {
-      setCacheMetadata(metadataResult.value);
-      setMetadataError(null);
-    } else {
-      setMetadataError("Snapshot details could not be refreshed. Try refreshing coverage.");
-    }
-
-    setIsDataRefreshing(false);
+    if (!signal.aborted) setIsDataRefreshing(false);
   }
 
   useEffect(() => {
     void refreshCacheData();
+    return () => cacheRequest.current?.abort();
   }, []);
 
   useEffect(() => {
@@ -1009,10 +1019,10 @@ function App() {
       setDidAutoRunRoute(true);
       return;
     }
-    if (pitchers.length === 0) return;
+    if (!pitcherIndexReady) return;
     setDidAutoRunRoute(true);
     if (navigationVersion.current === 0) loadLinkedResearch(initialRoute);
-  }, [didAutoRunRoute, initialRoute, pitchers]);
+  }, [didAutoRunRoute, initialRoute, pitcherIndexReady]);
 
   const explorerOptionPitcherId = activeView === "explorer" ? resolvableExplorerPitcher()?.pitcher : undefined;
   useEffect(() => {
@@ -1886,6 +1896,7 @@ function App() {
     setTotalResultCount(0);
     setIsSearching(false);
     setSearchError(null);
+    setFailedPitchSearch(null);
     setNoResultsDiagnostics([]);
     setNoResultsSuggestions([]);
   }
@@ -1898,29 +1909,37 @@ function App() {
       return null;
     }
 
-    resetExplorerResults();
+    const preserveResult = totalResultCount > 0 && appliedPitchFilters !== null;
+    if (!preserveResult) resetExplorerResults();
+    pitchSearchRequest.current?.abort();
     const controller = new AbortController();
     pitchSearchRequest.current = controller;
     const { signal } = controller;
     const queryFilters = pitcherIdQueryFilters(completedFilters);
     setFilters(completedFilters);
-    setAppliedPitchFilters(completedFilters);
-    setHeatmapMode(mode);
     setIsSearching(true);
+    setSearchError(null);
+    setFailedPitchSearch(null);
 
-    // Start all panels together, but commit each one as it arrives.
-    const panels = Promise.all([
+    const loadPanels = () => Promise.all([
       heatmapPanel.load(queryFilters, mode),
       qualityPanel.load(queryFilters),
       arsenalPanel.load(queryFilters),
     ]);
+    // For reruns, keep the current panels until the main search accepts the new scope.
+    const initialPanels = preserveResult ? null : loadPanels();
 
     try {
       const response = await searchPitches(queryFilters, signal);
       if (signal.aborted) return null;
+      setAppliedPitchFilters(completedFilters);
+      setHeatmapMode(mode);
       setResults(response.results);
       setResultCount(response.count);
       setTotalResultCount(response.total_count);
+      setNoResultsDiagnostics([]);
+      setNoResultsSuggestions([]);
+      const panels = initialPanels ?? loadPanels();
       let diagnostics: NoResultsDiagnostic[] = [];
       let suggestions: NoResultsSuggestion[] = [];
       if (response.total_count === 0) {
@@ -1951,7 +1970,15 @@ function App() {
         noResultsSuggestions: suggestions,
       };
     } catch (error) {
-      if (!signal.aborted) setSearchError(error instanceof Error ? error.message : "Search failed");
+      if (!signal.aborted) {
+        if (!preserveResult) {
+          arsenalPanel.reset();
+          heatmapPanel.reset();
+          qualityPanel.reset();
+        }
+        setSearchError(error instanceof Error ? error.message : "Search failed");
+        setFailedPitchSearch({ filters: completedFilters, mode });
+      }
       return null;
     } finally {
       if (!signal.aborted) setIsSearching(false);
@@ -2585,6 +2612,7 @@ function App() {
 
   function updateProfilePitcher(value: string) {
     ++profileLoadRequestId.current;
+    profileSummaryRequest.current?.abort();
     setIsProfileLoading(false);
     setProfilePitcherName(value);
     setProfilePitcherId("");
@@ -2596,6 +2624,7 @@ function App() {
     setProfileLoadedSeasonCount(0);
     setProfileLoadingSeasonCount(0);
     setProfileError(null);
+    setFailedProfileSeason(null);
   }
 
   function selectProfilePitcher(pitcher: CachedPitcher) {
@@ -2651,33 +2680,51 @@ function App() {
     setProfileSummary(nextSummary);
     setProfileTotalPitchCount(nextSummary?.pitch_count ?? 0);
     setProfileError(null);
-
-    if (nextSummary) return;
+    setFailedProfileSeason(null);
 
     const pitcher = resolvableProfilePitcher();
     if (!pitcher) return;
+    if (nextSummary) {
+      ++profileLoadRequestId.current;
+      profileSummaryRequest.current?.abort();
+      setIsProfileLoading(false);
+      setProfileLoadedSeasonCount(1);
+      setProfileLoadingSeasonCount(0);
+      return;
+    }
 
-    const requestId = profileLoadRequestId.current + 1;
-    profileLoadRequestId.current = requestId;
+    await fetchProfileSeason(pitcher, season);
+  }
+
+  async function fetchProfileSeason(pitcher: CachedPitcher, season: string): Promise<QueryOutcome | undefined> {
+    profileSummaryRequest.current?.abort();
+    const controller = new AbortController();
+    profileSummaryRequest.current = controller;
+    const requestId = ++profileLoadRequestId.current;
     setIsProfileLoading(true);
     setProfileLoadingSeasonCount(1);
     setProfileLoadedSeasonCount(0);
+    setProfileError(null);
+    setFailedProfileSeason(null);
 
     try {
       const response = await getProfileSummary({
         pitcher_id: String(pitcher.pitcher),
         pitcher_name: "",
         season,
-      });
-      if (profileLoadRequestId.current !== requestId) return;
+      }, controller.signal);
+      if (profileLoadRequestId.current !== requestId) return "not_loaded";
 
       setProfileSeasonSummaries((current) => ({ ...current, [season]: response }));
       setProfileSummary(response);
       setProfileTotalPitchCount(response.pitch_count);
       setProfileLoadedSeasonCount(1);
+      return response.pitch_count === 0 ? "no_matches" : undefined;
     } catch (error) {
-      if (profileLoadRequestId.current !== requestId) return;
+      if (profileLoadRequestId.current !== requestId) return "not_loaded";
       setProfileError(error instanceof Error ? error.message : "Profile season failed to load");
+      setFailedProfileSeason(season);
+      return "not_loaded";
     } finally {
       if (profileLoadRequestId.current === requestId) {
         setIsProfileLoading(false);
@@ -2695,60 +2742,23 @@ function App() {
     setProfilePitcherId(String(pitcher.pitcher));
     setProfilePitcherName(formatPersonName(pitcher.player_name));
     setProfileSeason(activeSeason);
-    if (!seasonOptions.includes(activeSeason)) {
-      ++profileLoadRequestId.current;
-      setIsProfileLoading(false);
-      setProfileError(activeSeason
-        ? `No cached games for ${formatPersonName(pitcher.player_name)} in ${activeSeason}. Choose another season.`
-        : "Choose a season before loading a profile.");
-      setProfileTotalPitchCount(0);
-      setProfileSummary(null);
-      setProfileSeasonSummaries({});
-      setProfileLoadedSeasonCount(0);
-      setProfileLoadingSeasonCount(0);
-      return activeSeason ? "no_matches" : "needs_input";
-    }
-
-    const requestId = profileLoadRequestId.current + 1;
-    profileLoadRequestId.current = requestId;
-
+    setFailedProfileSeason(null);
     setProfileTotalPitchCount(0);
     setProfileSummary(null);
     setProfileSeasonSummaries({});
     setProfileLoadedSeasonCount(0);
-    setProfileLoadingSeasonCount(1);
-    setIsProfileLoading(true);
-    setProfileError(null);
-
-    try {
-      const activeResponse = await getProfileSummary({
-        pitcher_id: String(pitcher.pitcher),
-        pitcher_name: "",
-        season: activeSeason,
-      });
-      if (profileLoadRequestId.current !== requestId) return "not_loaded";
-
-      setProfileSeasonSummaries({ [activeSeason]: activeResponse });
-      setProfileSummary(activeResponse);
-      setProfileTotalPitchCount(activeResponse.pitch_count);
-      setProfileSeason(activeSeason);
-      setProfileLoadedSeasonCount(1);
-      return activeResponse.pitch_count === 0 ? "no_matches" : undefined;
-    } catch (error) {
-      if (profileLoadRequestId.current !== requestId) return "not_loaded";
-      setProfileTotalPitchCount(0);
-      setProfileSummary(null);
-      setProfileSeasonSummaries({});
-      setProfileLoadedSeasonCount(0);
+    if (!seasonOptions.includes(activeSeason)) {
+      ++profileLoadRequestId.current;
+      profileSummaryRequest.current?.abort();
+      setIsProfileLoading(false);
+      setProfileError(activeSeason
+        ? `No cached games for ${formatPersonName(pitcher.player_name)} in ${activeSeason}. Choose another season.`
+        : "Choose a season before loading a profile.");
       setProfileLoadingSeasonCount(0);
-      setProfileError(error instanceof Error ? error.message : "Profile failed to load");
-      return "not_loaded";
-    } finally {
-      if (profileLoadRequestId.current === requestId) {
-        setIsProfileLoading(false);
-        setProfileLoadingSeasonCount(0);
-      }
+      return activeSeason ? "no_matches" : "needs_input";
     }
+
+    return fetchProfileSeason(pitcher, activeSeason);
   }
 
   function openProfileInExplorer() {
@@ -3745,6 +3755,15 @@ function App() {
         </div>
       </header>
       <div id="workspace-content" tabIndex={-1} />
+      {pitcherError ? <div className="cache-status explorer-panel-status">
+        <div role="status">
+          <strong>{pitcherIndexReady && pitchers.length ? "Showing last loaded pitcher index" : "Pitcher index unavailable"}</strong>
+          <p>{pitcherError}</p>
+        </div>
+        <button className="secondary-button" type="button" disabled={isDataRefreshing} onClick={() => void refreshCacheData()}>
+          {isDataRefreshing ? "Refreshing..." : "Retry pitcher index"}
+        </button>
+      </div> : null}
       <Suspense fallback={<div className="route-loading" role="status">Opening workspace...</div>}>
       <section className="home-section" hidden={activeView !== "home"} aria-labelledby="home-title">
         <div className="home-copy">
@@ -3885,7 +3904,7 @@ function App() {
             </ul>
           </section>
         ) : null}
-        <PitcherIndex pitchers={pitchers} loading={isDataRefreshing} error={pitcherError} pins={pins} onTogglePin={togglePin} onOpen={openIndexedPitcher} />
+        <PitcherIndex pitchers={pitchers} loading={isDataRefreshing} unavailable={Boolean(pitcherError) && !pitcherIndexReady} pins={pins} onTogglePin={togglePin} onOpen={openIndexedPitcher} />
       </section>
       <datalist id="pitch-descriptions">
         {pitchOptions.descriptions.map((description) => (
@@ -3914,7 +3933,7 @@ function App() {
           void refreshCacheData();
           setCoverageRevision(value => value + 1);
         }}
-        pitcherError={pitcherError}
+        pitcherIndexUnavailable={Boolean(pitcherError) && !pitcherIndexReady}
         pitchers={pitchers}
       /> : null}
 
@@ -3934,7 +3953,6 @@ function App() {
       {activeView === "profile" ? <PitcherProfileView
         hidden={activeView !== "profile"}
         context={{
-          pitcherError,
           pitchers,
           profilePitcherId,
           profilePitcherName,
@@ -3960,6 +3978,7 @@ function App() {
           profileLoadedSeasonCount,
           profileLoadingSeasonCount,
           profileError,
+          retryProfileSeason: failedProfileSeason ? () => void updateProfileSeason(failedProfileSeason) : undefined,
           profileSummary,
           profileTotalPitchCount,
           formatDate,
@@ -3980,7 +3999,6 @@ function App() {
         hidden={activeView !== "explorer"}
         context={{
           API_URL,
-          pitcherError,
           pitchOptionsError,
           filters,
           appliedFilters: appliedPitchFilters,
@@ -3999,7 +4017,10 @@ function App() {
           hasUnappliedChanges: Boolean(appliedPitchFilters && !samePitchFilters(filters, appliedPitchFilters)),
           discardPitchEdits: () => {
             if (appliedPitchFilters) setFilters(appliedPitchFilters);
+            setSearchError(null);
+            setFailedPitchSearch(null);
           },
+          retryPitchSearch: failedPitchSearch ? () => void runPitchSearch(failedPitchSearch.filters, failedPitchSearch.mode) : undefined,
           selectedExplorerPitcher,
           formatDate,
           formatPersonName,
@@ -4060,7 +4081,6 @@ function App() {
         context={{
           API_URL,
           handleCompare,
-          pitcherError,
           pitchers,
           compareDateRange,
           formatDate,

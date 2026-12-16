@@ -12,7 +12,7 @@ type DataViewProps = {
   pins: number[];
   onTogglePin: (id: number) => void;
   onRefresh: () => void;
-  pitcherError: string | null;
+  pitcherIndexUnavailable: boolean;
   pitchers: CachedPitcher[];
   onOpenPitcherSeason: (pitcher: CachedPitcher, season: string) => void;
   onOpenTeamSeason: (team: string, season: string) => void;
@@ -51,7 +51,7 @@ export default function DataView({
   pins,
   onTogglePin,
   onRefresh,
-  pitcherError,
+  pitcherIndexUnavailable,
   pitchers,
   onOpenPitcherSeason,
   onOpenTeamSeason,
@@ -83,7 +83,8 @@ export default function DataView({
         <div><dt>Seasons</dt><dd>{seasons.join(", ") || "-"}</dd></div>
       </dl>
 
-      <CoverageMatrix pitchers={pitchers} revision={coverageRevision} onPitcher={onOpenPitcherSeason} onTeam={onOpenTeamSeason} />
+      <CoverageMatrix pitchers={pitchers} pitchersUnavailable={pitcherIndexUnavailable} pitchersLoading={isRefreshing}
+        revision={coverageRevision} onPitcher={onOpenPitcherSeason} onTeam={onOpenTeamSeason} />
 
       <section className="coverage-quality" aria-labelledby="coverage-quality-title">
         <h3 id="coverage-quality-title">Field completeness</h3>
@@ -116,7 +117,7 @@ export default function DataView({
       <PitcherIndex
         pitchers={pitchers}
         loading={isRefreshing}
-        error={pitcherError ? "Data coverage could not be refreshed. Please try again." : null}
+        unavailable={pitcherIndexUnavailable}
         pins={pins}
         onTogglePin={onTogglePin}
         onOpen={onOpenPitcher}

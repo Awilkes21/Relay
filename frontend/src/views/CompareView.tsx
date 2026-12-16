@@ -67,7 +67,6 @@ function pitcherViewHB(value: number | null | undefined) {
 function CompareView({ hidden, context }: CompareViewProps) {
   const {
     handleCompare,
-    pitcherError,
     pitchers,
     compareDateRange,
     formatDate,
@@ -569,7 +568,6 @@ function CompareView({ hidden, context }: CompareViewProps) {
             hidden={isSearchCollapsed || isFocusedResult}
             onSubmit={handleCompare}
           >
-            {pitcherError ? <div className="inline-note">{pitcherError}</div> : null}
             {compareDateRange ? (
               <div className="inline-note">
                 Cached range: {formatDate(compareDateRange.first_game_date)} to{" "}

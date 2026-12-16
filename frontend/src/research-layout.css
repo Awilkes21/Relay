@@ -185,6 +185,9 @@ table thead th, .table-wrap table thead th.numeric {
 .team-controls .team-search { flex: 0 1 280px; min-width: min(180px, 100%); }
 .team-controls select { min-width: 90px; }
 .scope-team-link { color: var(--relay-primary); text-decoration: underline; text-underline-offset: 3px; }
+.cache-status.explorer-panel-status { margin-block: 12px 0; align-items: center; }
+.error-banner.explorer-panel-status { align-items: center; }
+.error-banner.explorer-panel-status p { margin: 0; color: inherit; }
 .compare-section-index { display: flex; flex-wrap: wrap; gap: 4px 12px; border-block: 1px solid var(--relay-border); margin: 14px 0; padding: 4px 0; }
 .compare-section-index .secondary-button { border-color: transparent; background: transparent; color: var(--relay-link); text-align: start; padding-inline: 7px; }
 .compare-section-index .secondary-button:hover { background: var(--relay-hover); text-decoration: underline; }

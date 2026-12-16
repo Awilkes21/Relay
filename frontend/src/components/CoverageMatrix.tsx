@@ -4,6 +4,8 @@ import { teamName } from "../teams";
 
 type Props = {
   pitchers: CachedPitcher[];
+  pitchersUnavailable: boolean;
+  pitchersLoading: boolean;
   revision: number;
   onPitcher: (pitcher: CachedPitcher, season: string) => void;
   onTeam: (team: string, season: string) => void;
@@ -11,7 +13,7 @@ type Props = {
 
 const displayName = (name: string) => name.includes(", ") ? name.split(", ").reverse().join(" ") : name;
 
-export default function CoverageMatrix({ pitchers, revision, onPitcher, onTeam }: Props) {
+export default function CoverageMatrix({ pitchers, pitchersUnavailable, pitchersLoading, revision, onPitcher, onTeam }: Props) {
   const [unit, setUnit] = useState<"pitchers" | "teams">("pitchers");
   const [teams, setTeams] = useState<TeamCoverage[] | null>(null);
   const [error, setError] = useState("");
@@ -90,6 +92,8 @@ export default function CoverageMatrix({ pitchers, revision, onPitcher, onTeam }
         </div>
       ) : unit === "teams" && !teams ? (
         <p role="status" className="inline-note">Loading team coverage...</p>
+      ) : unit === "pitchers" && pitchers.length === 0 && (pitchersLoading || pitchersUnavailable) ? (
+        <p role="status" className="inline-note">{pitchersLoading ? "Loading season coverage..." : "Pitcher coverage could not be loaded."}</p>
       ) : !years.length || !matching.length ? (
         <p role="status" className="inline-note">{query ? "No matches." : "Season coverage is unavailable for this cache."}</p>
       ) : (

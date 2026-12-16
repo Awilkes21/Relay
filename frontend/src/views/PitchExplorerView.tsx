@@ -62,7 +62,6 @@ function PanelStatus({ title, loading, error, retry }: {
 
 function PitchExplorerView({ hidden, context }: PitchExplorerViewProps) {
   const {
-    pitcherError,
     pitchOptionsError,
     appliedFilters,
     explorerTab,
@@ -377,7 +376,6 @@ function PitchExplorerView({ hidden, context }: PitchExplorerViewProps) {
           hidden={isSearchCollapsed}
           onSubmit={handleSearch}
         >
-          {pitcherError ? <div className="inline-note">{pitcherError}</div> : null}
           {pitchOptionsError ? <div className="inline-note">{pitchOptionsError}</div> : null}
           {selectedExplorerPitcher() ? (
             <div className="inline-note">
