@@ -1054,12 +1054,15 @@ function CompareView({ hidden, context }: CompareViewProps) {
               </div>
               ) : null}
               {shouldShowResult(["location_delta"]) ? (
-              <div className="focus-scroll-target" id="relay-delta-heatmap" tabIndex={-1} aria-label="Location share delta" role="region">
+              <div className="focus-scroll-target" id="relay-delta-heatmap" tabIndex={-1} aria-label="Location share delta" role="group">
                 <CompareDeltaHeatmap
                   periodA={compareHeatmapA?.mode === compareHeatmapMode ? compareHeatmapA : null}
                   periodB={compareHeatmapB?.mode === compareHeatmapMode ? compareHeatmapB : null}
                   isLoading={isCompareHeatmapLoading}
                   error={compareHeatmapError}
+                  periodALabel={labelA}
+                  periodBLabel={labelB}
+                  onSectionIndex={!isFocusedResult ? () => jumpToSection("relay-compare-section-index") : undefined}
                   onLoadHeatmaps={() => void loadCompareHeatmaps(resultCompareFilters, compareHeatmapMode)}
                   periodAStart={comparison.period_a.start}
                   periodAEnd={comparison.period_a.end}

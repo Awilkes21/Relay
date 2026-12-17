@@ -9,13 +9,15 @@ type Period = {
   pitcherHand?: string | null;
 };
 
-export default function PairedPitchHeatmaps({ first, second, mode, isLoading, onModeChange, scope }: {
+export default function PairedPitchHeatmaps({ first, second, mode, isLoading, onModeChange, scope, error, onRetry }: {
   first: Period;
   second: Period;
   mode: HeatmapMode;
   isLoading: boolean;
   onModeChange: (mode: HeatmapMode) => void;
   scope: string;
+  error?: string;
+  onRetry?: () => void;
 }) {
   const heatmapA = first.heatmap?.mode === mode ? first.heatmap : null;
   const heatmapB = second.heatmap?.mode === mode ? second.heatmap : null;
@@ -25,6 +27,10 @@ export default function PairedPitchHeatmaps({ first, second, mode, isLoading, on
 
   return (
     <div className="paired-heatmaps">
+      {error ? <div className="error-banner paired-heatmap-error">
+        <p role="status">{error}</p>
+        {onRetry ? <button className="secondary-button compact-action-button" onClick={onRetry} type="button">Retry Heatmaps</button> : null}
+      </div> : null}
       <div className="paired-heatmap-scope">{scope}</div>
       <div className="heatmap-tools">
         <HeatmapModeControls mode={mode} onChange={onModeChange} label="Mode for both heatmaps" />

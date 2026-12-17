@@ -352,13 +352,13 @@ function PitchExplorerView({ hidden, context }: PitchExplorerViewProps) {
                   onOpen={context.openTeamSeason}>{teamName(resultFilters.team, resultFilters.season)}</TeamLink>{" | "}
               </> : null}{collapsedSearchSummary()}</strong>
             </div>
-            <button
-              className="secondary-button"
-              onClick={() => setIsSearchCollapsed((current) => !current)}
-              type="button"
-            >
-              {isSearchCollapsed ? "Edit Search" : "Hide Search"}
-            </button>
+            <div className="explorer-scope-actions">
+              {appliedPitcher ? <button className="secondary-button compact-action-button" onClick={openExplorerPitcherProfile} type="button">Open Pitcher Profile</button> : null}
+              <button className="secondary-button compact-action-button" onClick={() => setIsSearchCollapsed((current) => !current)} type="button"
+                aria-expanded={!isSearchCollapsed} aria-controls="explorer-search-form">
+                {isSearchCollapsed ? "Edit Search" : "Hide Search"}
+              </button>
+            </div>
           </div>
         ) : null}
 
@@ -373,6 +373,7 @@ function PitchExplorerView({ hidden, context }: PitchExplorerViewProps) {
         ) : null}
 
         <form
+          id="explorer-search-form"
           className={isSearchCollapsed ? "filter-panel is-collapsed" : "filter-panel"}
           hidden={isSearchCollapsed}
           onSubmit={handleSearch}
@@ -462,14 +463,14 @@ function PitchExplorerView({ hidden, context }: PitchExplorerViewProps) {
             <button className="secondary-button" onClick={clearPitchFilters} type="button">
               Clear Filters
             </button>
-            <button
+            {!hasSearchResults ? <button
               className="secondary-button"
-              disabled={!resolvableExplorerPitcher()}
+              disabled={appliedFilters ? !appliedPitcher : !resolvableExplorerPitcher()}
               onClick={openExplorerPitcherProfile}
               type="button"
             >
               Open Pitcher Profile
-            </button>
+            </button> : null}
           </div>
         </form>
 

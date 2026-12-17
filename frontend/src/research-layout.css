@@ -186,6 +186,7 @@ table thead th, .table-wrap table thead th.numeric {
 .team-controls select { min-width: 90px; }
 .scope-team-link { color: var(--relay-primary); text-decoration: underline; text-underline-offset: 3px; }
 .cache-status.explorer-panel-status { margin-block: 12px 0; align-items: center; }
+.explorer-search-bar .explorer-scope-actions { display: flex; flex-wrap: wrap; column-gap: 6px; }
 .error-banner.explorer-panel-status { align-items: center; }
 .error-banner.explorer-panel-status p { margin: 0; color: inherit; }
 .compare-section-index { display: flex; flex-wrap: wrap; gap: 4px 12px; border-block: 1px solid var(--relay-border); margin: 14px 0; padding: 4px 0; }
@@ -314,6 +315,8 @@ table thead th, .table-wrap table thead th.numeric {
 .paired-heatmap-scope { color: var(--relay-muted); font-size: 13px; margin-bottom: 8px; }
 .paired-heatmaps .heatmap-mode-controls { gap: 4px; }
 .paired-heatmaps .heatmap-mode-button { border-radius: 5px; padding-inline: 7px; }
+.paired-heatmap-error { display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; margin-bottom: 10px; }
+.paired-heatmap-error p { flex: 1 1 245px; margin: 0; }
 .paired-heatmap-legend { font-weight: 500; text-transform: none; font-variant-numeric: tabular-nums; }
 .paired-heatmap-legend .heatmap-gradient { width: 68px; }
 .paired-heatmaps .comparison-panels { margin-top: 0; }

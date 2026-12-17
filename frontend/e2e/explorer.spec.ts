@@ -19,6 +19,27 @@ test('filter options are requested only for a pitcher in an active research form
 const explorer = '/?view=explorer&pitcher_name=Kevin+Gausman&season=2025';
 const log = explorer + '&tab=log';
 
+test('the applied Explorer scope opens the right profile and Back restores the exact tab', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.goto('/?view=explorer&pitcher_name=Kevin+Gausman&start_date=2024-04-01&end_date=2024-06-01&pitch_type=FS&tab=locations&mode=whiffs');
+  const bar = page.locator('.explorer-search-bar');
+  const profile = bar.getByRole('button', { name: 'Open Pitcher Profile' });
+  await expect(profile).toBeVisible();
+  await expect(page.getByRole('tab', { name: 'Locations' })).toHaveAttribute('aria-selected', 'true');
+  await bar.getByRole('button', { name: 'Edit Search' }).click();
+  await page.locator('input[name=end_date]').fill('2025-06-01');
+  await page.locator('input[name=start_date]').fill('2025-04-01');
+  await expect(page.getByText('Unapplied changes')).toBeVisible();
+  await profile.click();
+  await expect(page).toHaveURL(/view=profile.*season=2024.*pitch_type=FS/);
+  await expect(page.locator('.profile-arsenal-row.is-active')).toContainText('Splitter');
+  await page.goBack();
+  await expect(page).toHaveURL(/start_date=2024-04-01.*end_date=2024-06-01/);
+  await expect(page.getByRole('tab', { name: 'Locations' })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('button', { name: 'Whiffs', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
+});
+
 test('draft edits do not change the result, link, or export until applied', async ({ page, context }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   await page.goto(log);

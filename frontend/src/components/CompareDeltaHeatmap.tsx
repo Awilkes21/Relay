@@ -14,6 +14,9 @@ type CompareDeltaHeatmapProps = {
   isLoading: boolean;
   error?: string | null;
   onLoadHeatmaps?: () => void;
+  onSectionIndex?: () => void;
+  periodALabel?: string;
+  periodBLabel?: string;
   periodAEnd?: string;
   periodAStart?: string;
   periodBEnd?: string;
@@ -110,12 +113,13 @@ function buildDeltaCells(
 }
 
 function formatPercent(value: number) {
-  return `${(value * 100).toFixed(1)}%`;
+  return `${(value * 100).toFixed(2)}%`;
 }
 
 function formatPointDelta(value: number) {
-  const points = value * 100;
-  return `${points > 0 ? "+" : ""}${points.toFixed(1)} pts`;
+  const points = Math.abs(value * 100);
+  const sign = value > 0 ? "+" : value < 0 ? "-" : "";
+  return `${sign}${points > 0 && points < 0.01 ? "<0.01" : points.toFixed(2)} pp`;
 }
 
 function formatScope(pitchType?: string | null, batterHand?: string | null) {
@@ -133,25 +137,16 @@ function formatScope(pitchType?: string | null, batterHand?: string | null) {
   return parts.join(" | ");
 }
 
-function formatReadableDate(value?: string) {
-  if (!value) return "";
-  const date = new Date(`${value}T00:00:00`);
-
-  if (Number.isNaN(date.getTime())) {
-    return value;
-  }
-
-  return new Intl.DateTimeFormat("en-US", {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-  }).format(date);
-}
+const monthDay = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+const monthDayYear = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
 
 function formatPeriod(start?: string, end?: string) {
-  return start && end
-    ? `${formatReadableDate(start)} to ${formatReadableDate(end)}`
-    : "selected period";
+  if (!start || !end) return "";
+  const first = new Date(`${start}T00:00:00Z`);
+  const last = new Date(`${end}T00:00:00Z`);
+  if (!Number.isFinite(+first) || !Number.isFinite(+last)) return `${start} to ${end}`;
+  if (start === end) return monthDayYear.format(first);
+  return `${(first.getUTCFullYear() === last.getUTCFullYear() ? monthDay : monthDayYear).format(first)} to ${monthDayYear.format(last)}`;
 }
 
 
@@ -211,74 +206,13 @@ function drawDeltaCanvas(
   context.lineWidth = 1;
   context.strokeRect(padding, padding, plotWidth, plotHeight);
 
-  if (cells.length === 0 || maxAbsDelta <= 0) return;
-
-  const sampleWidth = Math.round(plotWidth);
-  const sampleHeight = Math.round(plotHeight);
-  const field = new Float32Array(sampleWidth * sampleHeight);
-  const binWidth = plotWidth / heatmap.x_bins;
-  const binHeight = plotHeight / heatmap.z_bins;
-  const sigma = Math.max(binWidth, binHeight) * 1.05;
-  const influenceRadius = sigma * 2.45;
-  const points = cells
-    .filter((cell) => Math.abs(cell.delta) > 0.0001)
-    .map((cell) => {
-      const geometry = cellGeometry(cell.cell, heatmap);
-      const support = Math.min(1, (cell.aCount + cell.bCount) / 8);
-      return {
-        x: geometry.x + geometry.width / 2,
-        y: geometry.y + geometry.height / 2,
-        weight: cell.delta * support,
-      };
-    });
-  let maxValue = 0;
-
-  for (let y = 0; y < sampleHeight; y += 1) {
-    const canvasY = padding + y + 0.5;
-    for (let x = 0; x < sampleWidth; x += 1) {
-      const canvasX = padding + x + 0.5;
-      let value = 0;
-
-      for (const point of points) {
-        const dx = canvasX - point.x;
-        const dy = canvasY - point.y;
-        if (Math.abs(dx) > influenceRadius || Math.abs(dy) > influenceRadius) continue;
-        value += point.weight * Math.exp(-(dx * dx + dy * dy) / (2 * sigma * sigma));
-      }
-
-      const index = y * sampleWidth + x;
-      field[index] = value;
-      maxValue = Math.max(maxValue, Math.abs(value));
-    }
+  for (const { cell, delta } of cells) {
+    const { x, y, width, height } = cellGeometry(cell, heatmap);
+    const fraction = maxAbsDelta ? (1 + delta / maxAbsDelta) / 2 : 0.5;
+    const snap = (position: number) => Math.round(position * pixelRatio) / pixelRatio;
+    context.fillStyle = `rgb(${colorAt(fraction).join(",")})`;
+    context.fillRect(snap(x), snap(y), snap(x + width) - snap(x), snap(y + height) - snap(y));
   }
-
-  if (maxValue <= 0) return;
-
-  const image = new ImageData(sampleWidth, sampleHeight);
-  for (let index = 0; index < field.length; index += 1) {
-    const normalized = field[index] / maxValue;
-    const magnitude = Math.abs(normalized);
-    const cutoff = 0.22;
-    const visibleValue = magnitude <= cutoff ? 0 : (magnitude - cutoff) / (1 - cutoff);
-    const color = colorAt((1 + Math.sign(normalized) * Math.pow(visibleValue, 0.72)) / 2);
-    const imageIndex = index * 4;
-
-    image.data[imageIndex] = color[0];
-    image.data[imageIndex + 1] = color[1];
-    image.data[imageIndex + 2] = color[2];
-    image.data[imageIndex + 3] =
-      visibleValue <= 0 ? 0 : Math.min(238, 44 + Math.pow(visibleValue, 0.72) * 194);
-  }
-
-  const fieldCanvas = document.createElement("canvas");
-  fieldCanvas.width = sampleWidth;
-  fieldCanvas.height = sampleHeight;
-  const fieldContext = fieldCanvas.getContext("2d");
-  if (!fieldContext) return;
-
-  fieldContext.putImageData(image, 0, 0);
-  context.imageSmoothingEnabled = false;
-  context.drawImage(fieldCanvas, padding, padding, plotWidth, plotHeight);
 }
 
 function CompareDeltaHeatmap({
@@ -291,6 +225,9 @@ function CompareDeltaHeatmap({
   periodBEnd,
   periodBStart,
   onLoadHeatmaps,
+  onSectionIndex,
+  periodALabel = "Period 1",
+  periodBLabel = "Period 2",
   pitcherHand,
   batterHand,
   pitchType,
@@ -298,11 +235,12 @@ function CompareDeltaHeatmap({
   const [isCollapsed, setIsCollapsed] = useState(false);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [hoveredCell, setHoveredCell] = useState<DeltaCell>();
+  const [selectedCell, setSelectedCell] = useState<DeltaCell>();
   const hasPeriodDates = Boolean(periodAStart && periodAEnd && periodBStart && periodBEnd);
   const isMissingHeatmaps = hasPeriodDates && (!periodA || !periodB);
   const hasEmptyPeriod = Boolean(periodA && periodB && (!periodA.total_count || !periodB.total_count));
   const emptyPeriodLabel = !periodA?.total_count && !periodB?.total_count ? "Neither period has any" :
-    !periodA?.total_count ? "Period 1 has none" : "Period 2 has none";
+              !periodA?.total_count ? `${periodALabel} has none` : `${periodBLabel} has none`;
   const baseHeatmap = periodA?.total_count && periodB?.total_count ? periodB : null;
   const sideLabels = horizontalSideLabels(pitcherHand);
   const deltaCells = useMemo(
@@ -310,13 +248,10 @@ function CompareDeltaHeatmap({
       .sort((a, b) => b.cell.z_bin - a.cell.z_bin || b.cell.x_bin - a.cell.x_bin) : []),
     [periodA, periodB],
   );
-  const inspection = useScatterInspection(deltaCells);
-  const readout = (hoveredCell && deltaCells.includes(hoveredCell) ? hoveredCell : undefined) ?? inspection.point;
+  const selected = selectedCell && deltaCells.includes(selectedCell) ? selectedCell : undefined;
+  const inspection = useScatterInspection(deltaCells, toggleCell);
+  const readout = (hoveredCell && deltaCells.includes(hoveredCell) ? hoveredCell : undefined) ?? inspection.point ?? selected;
   const selectedGeometry = readout && baseHeatmap ? cellGeometry(readout.cell, baseHeatmap) : null;
-  const maxAbsDelta = useMemo(
-    () => deltaCells.reduce((max, cell) => Math.max(max, Math.abs(cell.delta)), 0),
-    [deltaCells],
-  );
   const biggestIncrease = useMemo(
     () =>
       deltaCells.reduce<DeltaCell | null>(
@@ -333,11 +268,13 @@ function CompareDeltaHeatmap({
       ),
     [deltaCells],
   );
+  const maxAbsDelta = Math.max(Math.abs(biggestIncrease?.delta ?? 0), Math.abs(biggestDecrease?.delta ?? 0));
+  const extremes = [["Largest decrease", biggestDecrease], ["Largest increase", biggestIncrease]] as const;
 
   useEffect(() => {
     if (!canvasRef.current || !baseHeatmap) return;
     drawDeltaCanvas(canvasRef.current, baseHeatmap, deltaCells, maxAbsDelta);
-  }, [baseHeatmap, deltaCells, maxAbsDelta]);
+  }, [baseHeatmap, deltaCells, maxAbsDelta, isCollapsed]);
 
   useEffect(() => {
     let frameId: number | null = null;
@@ -371,7 +308,12 @@ function CompareDeltaHeatmap({
     };
   }, [baseHeatmap, deltaCells, maxAbsDelta]);
 
-  function updateHover(event: PointerEvent<SVGSVGElement>) {
+  function toggleCell(cell?: DeltaCell) {
+    setSelectedCell(current => current === cell ? undefined : cell);
+    if (cell) inspection.seek(cell);
+  }
+
+  function locationAt(event: Pick<PointerEvent<SVGSVGElement>, "currentTarget" | "clientX" | "clientY">) {
     if (!baseHeatmap) return;
 
     const rect = event.currentTarget.getBoundingClientRect();
@@ -379,30 +321,26 @@ function CompareDeltaHeatmap({
       x: ((event.clientX - rect.left) / rect.width) * width,
       y: ((event.clientY - rect.top) / rect.height) * height,
     };
-    const cell = deltaCells.find((cell) =>
+    return deltaCells.find((cell) =>
       cellContainsPoint(cell, baseHeatmap, point),
     );
-    setHoveredCell(cell);
   }
 
   return (
-    <section className="chart-panel delta-heatmap-panel" aria-labelledby={`${inspection.id}-title`}>
-      <div className="chart-heading collapsible-heading">
+    <section className="chart-panel delta-heatmap-panel" aria-labelledby={`${inspection.id}-title`} onKeyDown={event => {
+      if (event.key !== "Escape" || event.defaultPrevented || !selected) return;
+      event.preventDefault();
+      setSelectedCell(undefined);
+      setHoveredCell(undefined);
+    }}>
+      <div className="chart-heading collapsible-heading delta-heatmap-heading">
         <div>
           <h3 id={`${inspection.id}-title`}>Location Share Delta</h3>
-          <p>
-            Period 2 ({formatPeriod(periodBStart, periodBEnd)}) minus Period 1 (
-            {formatPeriod(periodAStart, periodAEnd)}) | {formatScope(pitchType, batterHand)} |
-            {periodB && periodB.mode !== "all" ? ` ${heatmapModeLabel(periodB.mode)} |` : null}
-            color scaled within this comparison
-          </p>
+          <p>{periodBLabel} minus {periodALabel} <span aria-hidden="true">|</span> {formatScope(pitchType, batterHand)}
+            {periodB && periodB.mode !== "all" ? ` | ${heatmapModeLabel(periodB.mode)}` : null}</p>
         </div>
         <div className="section-actions">
-          <span>
-            {isLoading
-              ? "Loading..."
-              : periodA && periodB ? `${countLabel(periodA.total_count, "located Period 1 pitch")} | ${countLabel(periodB.total_count, "located Period 2 pitch")}` : ""}
-          </span>
+          {onSectionIndex ? <button className="secondary-button compact-action-button" onClick={onSectionIndex} type="button">Section index</button> : null}
           <button
             aria-label={isCollapsed ? "Expand location share delta" : "Collapse location share delta"}
             aria-controls={`${inspection.id}-body`}
@@ -418,28 +356,33 @@ function CompareDeltaHeatmap({
       </div>
 
       <div className="chart-body" id={`${inspection.id}-body`} hidden={isCollapsed}>
+      {hasPeriodDates ? <dl className="delta-samples">
+        {[
+          [periodALabel, formatPeriod(periodAStart, periodAEnd), periodA?.total_count],
+          [periodBLabel, formatPeriod(periodBStart, periodBEnd), periodB?.total_count],
+        ].map(([name, dates, count], index) => <div key={index}>
+          <dt>{name}</dt><dd>{dates}{typeof count === "number" ? <span>{countLabel(count, "located pitch")}</span> : null}</dd>
+        </div>)}
+      </dl> : null}
       {baseHeatmap && error ? <div className="error-banner" role="status">{error} {onLoadHeatmaps ? (
         <button className="secondary-button compact-action-button" onClick={onLoadHeatmaps} type="button">Retry Heatmaps</button>
       ) : null}</div> : null}
-      {baseHeatmap ? <div className="delta-heatmap-tools">
-        <div className="delta-heatmap-legend" aria-label="Delta heatmap legend">
-          <span>Period 2 lower</span>
-          <div className="delta-heatmap-gradient" />
-          <span>Period 2 higher</span>
-        </div>
-        <div className="delta-heatmap-callouts">
-          <span>
-            Biggest increase{" "}
-            <strong>{biggestIncrease && biggestIncrease.delta > 0 ? formatPointDelta(biggestIncrease.delta) : "-"}</strong>
-          </span>
-          <span>
-            Biggest decrease{" "}
-            <strong>{biggestDecrease && biggestDecrease.delta < 0 ? formatPointDelta(biggestDecrease.delta) : "-"}</strong>
-          </span>
-        </div>
+      {!isCollapsed && baseHeatmap ? <div className="delta-heatmap-tools">
+        {maxAbsDelta ? <div className="delta-heatmap-legend" role="group" aria-label="Change in share of located pitches by bin, in percentage points">
+          <span>Share change by bin</span>
+          <div className="delta-heatmap-gradient" aria-hidden="true" />
+          <div className="delta-scale-ticks"><span>{formatPointDelta(-maxAbsDelta)}</span><span>0</span><span>{formatPointDelta(maxAbsDelta)}</span></div>
+        </div> : <p className="inline-note">No change in location share.</p>}
+        {maxAbsDelta ? <div className="delta-heatmap-callouts" role="group" aria-label="Largest bin changes">
+          {extremes.map(([label, cell], index) => {
+            if (!cell || (index === 0 ? cell.delta >= 0 : cell.delta <= 0)) return null;
+            return <button className="secondary-button compact-action-button" key={label} type="button"
+              onClick={() => toggleCell(cell)} aria-pressed={selected === cell}>{label} <strong>{formatPointDelta(cell.delta)}</strong></button>;
+          })}
+        </div> : null}
       </div> : null}
 
-      {baseHeatmap ? (
+      {isCollapsed ? null : baseHeatmap ? (
         <div className="delta-heatmap-frame">
           <div className="delta-heatmap-canvas-wrap">
             <canvas
@@ -454,7 +397,9 @@ function CompareDeltaHeatmap({
               className="delta-heatmap-overlay scatter-keyboard-plot"
               {...inspection.plotProps}
               onPointerLeave={() => setHoveredCell(undefined)}
-              onPointerMove={updateHover}
+              onPointerMove={event => { if (event.pointerType !== "touch") setHoveredCell(locationAt(event)); }}
+              onClick={event => { setHoveredCell(undefined); toggleCell(locationAt(event)); }}
+              onKeyDown={event => { setHoveredCell(undefined); inspection.plotProps.onKeyDown(event); }}
               role="img"
               viewBox={`0 0 ${width} ${height}`}
             >
@@ -514,14 +459,14 @@ function CompareDeltaHeatmap({
             ) : null}
           </div>
       )}
-      {baseHeatmap ? <ScatterInspection id={inspection.id} emptyLabel="Location readout" label={readout ? "Selected location" : undefined}
-        instructions="Arrow keys inspect occupied location bins in row order. Home and End jump to the first and last bin."
-        readout={inspection.point ? `Location ${inspection.index + 1} of ${inspection.length}. Period 1: ${countLabel(inspection.point.aCount, "pitch")}. Period 2: ${countLabel(inspection.point.bCount, "pitch")}. Change ${formatPointDelta(inspection.point.delta)}.` : ""}
-        details={readout ? [
-          ["Period 1", `${countLabel(readout.aCount, "pitch")} (${formatPercent(readout.aShare)})`],
-          ["Period 2", `${countLabel(readout.bCount, "pitch")} (${formatPercent(readout.bShare)})`],
-          ["Change", formatPointDelta(readout.delta)],
-        ] : undefined} /> : null}
+      {!isCollapsed && baseHeatmap && periodA && periodB ? <ScatterInspection id={inspection.id} emptyLabel="Location readout" label={readout ? (readout === selected ? "Pinned bin" : "Location bin") : undefined}
+        instructions="Arrow keys inspect occupied location bins in row order. Home and End jump to the first and last bin. Enter pins a bin. Escape clears the pin."
+        readout={readout && (inspection.point || readout === selected) ? `Location ${deltaCells.indexOf(readout) + 1} of ${inspection.length}. ${readout === selected ? "Pinned. " : ""}${periodALabel}: ${countLabel(readout.aCount, "pitch")}. ${periodBLabel}: ${countLabel(readout.bCount, "pitch")}. Change ${formatPointDelta(readout.delta)}.` : ""}
+        details={[
+          [periodALabel, readout ? `${readout.aCount} / ${periodA.total_count.toLocaleString("en-US")} (${formatPercent(readout.aShare)})` : "-"],
+          [periodBLabel, readout ? `${readout.bCount} / ${periodB.total_count.toLocaleString("en-US")} (${formatPercent(readout.bShare)})` : "-"],
+          ["Change", readout ? formatPointDelta(readout.delta) : "-"],
+        ]} /> : null}
       </div>
     </section>
   );

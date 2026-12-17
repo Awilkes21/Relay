@@ -110,6 +110,11 @@ type HomeAnswer = {
   compare?: CompareAnswerSnapshot;
   profile?: ProfileAnswerSnapshot;
 };
+
+type HomeHeatmapRequest = {
+  mode: HeatmapMode;
+  error?: string;
+};
 type StoredQuery = {
   id: string;
   query: string;
@@ -750,7 +755,7 @@ function App() {
   const [compareFocus, setCompareFocus] = useState<QueryFocusTarget | null>(null);
   const [homeAnswers, setHomeAnswers] = useState<HomeAnswer[]>([]);
   const [collapsedHomeAnswers, setCollapsedHomeAnswers] = useState<Record<string, boolean>>({});
-  const [homeHeatmapLoading, setHomeHeatmapLoading] = useState<Record<string, boolean>>({});
+  const [homeHeatmapRequests, setHomeHeatmapRequests] = useState<Record<string, HomeHeatmapRequest>>({});
   const homeMapRequests = useRef(new Map<string, AbortController>());
   const [didAutoRunRoute, setDidAutoRunRoute] = useState(false);
   const [shareNotice, setShareNotice] = useState("");
@@ -1789,6 +1794,7 @@ function App() {
   function removeHomeAnswer(answerId: string) {
     homeMapRequests.current.get(answerId)?.abort();
     homeMapRequests.current.delete(answerId);
+    clearHomeHeatmapRequest(answerId);
     setHomeAnswers((current) => current.filter((answer) => answer.id !== answerId));
     setCollapsedHomeAnswers((current) => {
       const next = { ...current };
@@ -1810,16 +1816,38 @@ function App() {
     );
   }
 
-  async function updateHomeExplorerHeatmap(answer: HomeAnswer, mode: HeatmapMode) {
-    if (!answer.explorer) return;
+  function clearHomeHeatmapRequest(id: string) {
+    setHomeHeatmapRequests(current => {
+      if (!current[id]) return current;
+      const next = { ...current };
+      delete next[id];
+      return next;
+    });
+  }
 
-    homeMapRequests.current.get(answer.id)?.abort();
+  async function runHomeHeatmapRequest(id: string, mode: HeatmapMode, load: (signal: AbortSignal) => Promise<void>) {
+    homeMapRequests.current.get(id)?.abort();
     const controller = new AbortController();
-    homeMapRequests.current.set(answer.id, controller);
+    homeMapRequests.current.set(id, controller);
     const { signal } = controller;
-    setHomeHeatmapLoading((current) => ({ ...current, [answer.id]: true }));
+    setHomeHeatmapRequests(current => ({ ...current, [id]: { mode } }));
     try {
-      const heatmapResponse = await getPitchHeatmap(pitcherIdQueryFilters(answer.explorer.filters), mode, signal);
+      await load(signal);
+      if (!signal.aborted) clearHomeHeatmapRequest(id);
+    } catch (error) {
+      if (!signal.aborted) setHomeHeatmapRequests(current => ({
+        ...current, [id]: { mode, error: error instanceof Error ? error.message : "Heatmap couldn't be loaded. Try again." },
+      }));
+    } finally {
+      if (!signal.aborted) homeMapRequests.current.delete(id);
+    }
+  }
+
+  async function updateHomeExplorerHeatmap(answer: HomeAnswer, mode: HeatmapMode) {
+    const snapshot = answer.explorer;
+    if (!snapshot) return;
+    await runHomeHeatmapRequest(answer.id, mode, async signal => {
+      const heatmapResponse = await getPitchHeatmap(pitcherIdQueryFilters(snapshot.filters), mode, signal);
       if (signal.aborted) return;
       updateHomeAnswer(answer.id, (currentAnswer) =>
         currentAnswer.explorer
@@ -1833,26 +1861,14 @@ function App() {
             }
           : currentAnswer,
       );
-    } catch (error) {
-      if (!signal.aborted) setAskNotice(error instanceof Error ? error.message : "Heatmap failed");
-    } finally {
-      if (!signal.aborted) {
-        homeMapRequests.current.delete(answer.id);
-        setHomeHeatmapLoading((current) => ({ ...current, [answer.id]: false }));
-      }
-    }
+    });
   }
 
   async function updateHomeCompareHeatmaps(answer: HomeAnswer, mode: HeatmapMode) {
     const snapshot = answer.compare;
     if (!snapshot) return;
 
-    homeMapRequests.current.get(answer.id)?.abort();
-    const controller = new AbortController();
-    homeMapRequests.current.set(answer.id, controller);
-    const { signal } = controller;
-    setHomeHeatmapLoading((current) => ({ ...current, [answer.id]: true }));
-    try {
+    await runHomeHeatmapRequest(answer.id, mode, async signal => {
       const [periodA, periodB] = await Promise.all([
         getPitchHeatmap(comparePeriodPitchFilters(snapshot.filters, "a"), mode, signal),
         getPitchHeatmap(comparePeriodPitchFilters(snapshot.filters, "b"), mode, signal),
@@ -1871,14 +1887,7 @@ function App() {
             }
           : currentAnswer,
       );
-    } catch (error) {
-      if (!signal.aborted) setAskNotice(error instanceof Error ? error.message : "Compare heatmaps failed");
-    } finally {
-      if (!signal.aborted) {
-        homeMapRequests.current.delete(answer.id);
-        setHomeHeatmapLoading((current) => ({ ...current, [answer.id]: false }));
-      }
-    }
+    });
   }
 
   function resetExplorerResults() {
@@ -2829,18 +2838,19 @@ function App() {
   }
 
   function openExplorerPitcherProfile() {
-    const pitcher = resolvableExplorerPitcher();
+    const scope = appliedPitchFilters ?? filters;
+    const pitcher = appliedPitchFilters ? selectedPitcherForFilters(scope) : resolvableExplorerPitcher();
     if (!pitcher) {
       setSearchError("Choose a cached pitcher before opening a profile.");
       return;
     }
-    const pitchType = typeof filters.pitch_type === "string" && !filters.pitch_type.includes(",")
-      ? filters.pitch_type
-      : "";
+    const pitchTypes = splitPitchTypes(scope.pitch_type);
+    const startYear = scope.start_date?.slice(0, 4);
+    const endYear = scope.end_date?.slice(0, 4);
     openPitcherProfileFromContext({
       pitcher,
-      season: filters.season ?? "",
-      pitchType,
+      season: scope.season || scope.single_game?.slice(0, 4) || (startYear === endYear ? startYear : ""),
+      pitchType: pitchTypes.length === 1 ? pitchTypes[0] : "",
     });
   }
 
@@ -3373,6 +3383,7 @@ function App() {
     }
 
     if (answer.target === "heatmap") {
+      const request = homeHeatmapRequests[answer.id];
       return (
         <>
           {snapshot.heatmapMode === "hard_contact"
@@ -3381,7 +3392,9 @@ function App() {
           <PitchHeatmap
             heatmap={snapshot.heatmap}
             mode={snapshot.heatmapMode}
-            isLoading={Boolean(homeHeatmapLoading[answer.id])}
+            isLoading={Boolean(request && !request.error)}
+            error={request?.error}
+            onRetry={request?.error ? () => void updateHomeExplorerHeatmap(answer, request.mode) : undefined}
             onModeChange={(mode) => updateHomeExplorerHeatmap(answer, mode)}
             pitcherHand={snapshot.results.find((pitch) => pitch.p_throws)?.p_throws}
             collapsible={false}
@@ -3495,15 +3508,25 @@ function App() {
       );
     }
     const hasSnapshotHeatmaps = Boolean(snapshot.heatmapA && snapshot.heatmapB);
-    const isSnapshotHeatmapLoading = Boolean(homeHeatmapLoading[answer.id]);
+    const request = homeHeatmapRequests[answer.id];
+    const isSnapshotHeatmapLoading = Boolean(request && !request.error);
+    const firstPitcher = formatPersonName(pitchers.find(p => p.pitcher === comparison.pitcher_id)?.player_name)
+      || searchFiltersPitcherName(snapshot.filters);
+    const secondPitcher = snapshot.filters.b_pitcher_id
+      ? formatPersonName(pitchers.find(p => String(p.pitcher) === snapshot.filters.b_pitcher_id)?.player_name)
+      : "";
+    const periodALabel = secondPitcher ? firstPitcher : "Period 1";
+    const periodBLabel = secondPitcher || "Period 2";
+    const retryMode = request?.mode ?? snapshot.heatmapMode;
+    const requestHeatmaps = () => void updateHomeCompareHeatmaps(answer, retryMode);
     const loadHomeHeatmapsButton = (
       <button
         className="secondary-button"
         disabled={isSnapshotHeatmapLoading}
-        onClick={() => updateHomeCompareHeatmaps(answer, snapshot.heatmapMode)}
+        onClick={requestHeatmaps}
         type="button"
       >
-        {isSnapshotHeatmapLoading ? "Loading Heatmaps" : "Load Heatmaps"}
+        {isSnapshotHeatmapLoading ? "Loading Heatmaps" : request?.error ? "Retry Heatmaps" : "Load Heatmaps"}
       </button>
     );
 
@@ -3512,8 +3535,8 @@ function App() {
         <CompareMovementChart
           comparison={comparison}
           visiblePitchTypes={snapshot.visiblePitchTypes}
-          periodALabel={`Period 1 (${formatShortDateRange(comparison.period_a.start, comparison.period_a.end)})`}
-          periodBLabel={`Period 2 (${formatShortDateRange(comparison.period_b.start, comparison.period_b.end)})`}
+          periodALabel={`${periodALabel} (${formatShortDateRange(comparison.period_a.start, comparison.period_a.end)})`}
+          periodBLabel={`${periodBLabel} (${formatShortDateRange(comparison.period_b.start, comparison.period_b.end)})`}
         />
       );
     }
@@ -3522,7 +3545,7 @@ function App() {
       if (!hasSnapshotHeatmaps) {
         return (
           <div className="empty-state bordered-empty">
-            <p>Comparison heatmaps are loaded on demand.</p>
+            <p role="status">{request?.error || (isSnapshotHeatmapLoading ? "Loading comparison heatmaps..." : "Period heatmaps not loaded.")}</p>
             {loadHomeHeatmapsButton}
           </div>
         );
@@ -3530,40 +3553,37 @@ function App() {
 
       return (
         <PairedPitchHeatmaps
-          first={{ heatmap: snapshot.heatmapA, title: "Period 1 Heatmap", dates: formatShortDateRange(comparison.period_a.start, comparison.period_a.end), pitcherHand: comparison.period_a.metrics.pitcher_hand }}
-          second={{ heatmap: snapshot.heatmapB, title: "Period 2 Heatmap", dates: formatShortDateRange(comparison.period_b.start, comparison.period_b.end), pitcherHand: comparison.period_b.metrics.pitcher_hand }}
+          first={{ heatmap: snapshot.heatmapA, title: `${periodALabel} Heatmap`, dates: formatShortDateRange(comparison.period_a.start, comparison.period_a.end), pitcherHand: comparison.period_a.metrics.pitcher_hand }}
+          second={{ heatmap: snapshot.heatmapB, title: `${periodBLabel} Heatmap`, dates: formatShortDateRange(comparison.period_b.start, comparison.period_b.end), pitcherHand: comparison.period_b.metrics.pitcher_hand }}
           mode={snapshot.heatmapMode}
           isLoading={isSnapshotHeatmapLoading}
+          error={request?.error}
+          onRetry={requestHeatmaps}
           onModeChange={(mode) => updateHomeCompareHeatmaps(answer, mode)}
           scope={[
-            searchFiltersPitcherName(snapshot.filters),
+            !secondPitcher && firstPitcher,
             snapshot.filters.pitch_type ? snapshot.filters.pitch_type.split(",").map(formatPitchType).join(", ") : "All pitches",
             snapshot.filters.batter_hand === "L" ? "vs left-handed batters" : snapshot.filters.batter_hand === "R" ? "vs right-handed batters" : "All batters",
-          ].join(" | ")}
+          ].filter(Boolean).join(" | ")}
         />
       );
     }
 
     if (answer.target === "location_delta") {
-      if (!hasSnapshotHeatmaps) {
-        return (
-          <div className="empty-state bordered-empty">
-            <p>Location share deltas are loaded on demand.</p>
-            {loadHomeHeatmapsButton}
-          </div>
-        );
-      }
-
       return (
         <CompareDeltaHeatmap
           periodA={snapshot.heatmapA}
           periodB={snapshot.heatmapB}
           isLoading={isSnapshotHeatmapLoading}
+          error={request?.error}
+          onLoadHeatmaps={requestHeatmaps}
+          periodALabel={periodALabel}
+          periodBLabel={periodBLabel}
           periodAStart={comparison.period_a.start}
           periodAEnd={comparison.period_a.end}
           periodBStart={comparison.period_b.start}
           periodBEnd={comparison.period_b.end}
-          pitcherHand={comparison.pitcher_hand}
+          pitcherHand={comparison.period_a.metrics.pitcher_hand === comparison.period_b.metrics.pitcher_hand ? comparison.pitcher_hand : null}
           pitchType={snapshot.filters.pitch_type}
           batterHand={snapshot.filters.batter_hand}
         />

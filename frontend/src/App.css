@@ -2783,41 +2783,58 @@ button:disabled {
   font-size: 13px;
 }
 
+.delta-heatmap-heading { align-items: flex-start; gap: 8px 12px; }
+.delta-heatmap-heading .section-actions { flex-shrink: 0; }
+
+.delta-samples {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 16px;
+  margin: 8px 0 0;
+  padding: 8px 0;
+  border-block: 1px solid var(--relay-border);
+  font-size: 12px;
+}
+.delta-samples dt { font-weight: 650; }
+.delta-samples dd { margin: 2px 0 0; color: var(--relay-muted); }
+.delta-samples dd span { display: block; }
+
 .delta-heatmap-tools {
   display: flex;
-  align-items: center;
+  align-items: flex-end;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 18px;
-  margin: 12px 0 4px;
+  gap: 8px 16px;
+  margin: 10px 0 0;
 }
 
-.delta-heatmap-legend,
+.delta-heatmap-legend {
+  flex: 1 1 146px;
+  min-width: 125px;
+  max-width: 200px;
+  display: grid;
+  gap: 3px;
+  color: var(--relay-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.delta-scale-ticks { display: flex; justify-content: space-between; }
+
 .delta-heatmap-callouts {
   display: flex;
-  align-items: center;
-  gap: 10px;
-  color: var(--relay-muted);
-  font-size: 12px;
-  font-weight: 800;
-  text-transform: uppercase;
-}
-
-.delta-heatmap-callouts {
   flex-wrap: wrap;
-  justify-content: flex-end;
-  text-transform: none;
+  gap: 4px;
 }
-
-.delta-heatmap-callouts strong {
-  color: var(--relay-text);
+.delta-heatmap-callouts .compact-action-button { font-size: 11px; white-space: normal; text-align: start; }
+.delta-heatmap-callouts [aria-pressed="true"] {
+  border-color: var(--relay-primary);
+  color: var(--relay-primary);
+  background: var(--relay-primary-soft);
 }
 
 .delta-heatmap-gradient {
-  flex: 0 0 auto;
-  width: 170px;
-  height: 10px;
-  border-radius: 999px;
+  width: 100%;
+  height: 8px;
   background: linear-gradient(90deg, #365f96 0%, #eef2f6 48%, #f1e2df 58%, #be3036 100%);
   box-shadow: inset 0 0 0 1px rgba(21, 27, 38, 0.08);
 }
@@ -2829,7 +2846,7 @@ button:disabled {
 .delta-heatmap-frame {
   position: relative;
   display: grid;
-  min-height: 420px;
+  min-height: 0;
   place-items: center;
 }
 
@@ -2866,7 +2883,8 @@ button:disabled {
 }
 
 .delta-heatmap-empty { min-height: 0; padding: 16px 0; }
-.delta-heatmap-panel .scatter-readout dl { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.delta-heatmap-panel .scatter-readout { min-height: 46px; }
+.delta-heatmap-panel .scatter-readout dl { grid-template-columns: repeat(2, minmax(0, 1.2fr)) minmax(0, 0.8fr); }
 
 .summary-row {
   display: flex;

@@ -59,7 +59,7 @@ test('paired comparison heatmaps have independent regions and keyboard selection
     const ids = [...document.querySelectorAll('[id]')].map(element => element.id);
     return ids.filter((id, index) => ids.indexOf(id) !== index);
   })).toEqual([]);
-  await page.getByRole('button', { name: 'Section index' }).click();
+  await page.getByRole('group', { name: 'Period Heatmaps', exact: true }).getByRole('button', { name: 'Section index' }).click();
   await expect(page.getByRole('group', { name: 'Jump to comparison section' })).toBeFocused();
 });
 
@@ -272,6 +272,78 @@ test('location delta bins support keyboard inspection without covering the plot'
   await expect(panel.locator('.scatter-keyboard-readout')).toContainText('Location 2 of');
   await expect(panel.locator('.scatter-readout')).toContainText(/Period 1.*Period 2.*Change/);
   await expect(plot.locator('.scatter-inspection-ring')).toHaveCount(1);
+  await plot.press('Enter');
+  await expect(panel.locator('.scatter-readout')).toContainText('Pinned bin');
+  await plot.press('Escape');
+  await expect(panel.locator('.scatter-readout')).not.toContainText('Pinned bin');
+});
+
+test('location delta color and pinned counts agree with the matched bins', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  const response = page.waitForResponse(r => new URL(r.url()).pathname === '/compare/pitcher');
+  await page.goto(compare + '&section=location_delta');
+  const data = (await (await response).json()).chart_data.heatmaps;
+  type Cell = { x_bin: number; z_bin: number; count: number };
+  const a: Cell[] = data.period_a.cells;
+  const b: Cell[] = data.period_b.cells;
+  const totalA: number = data.period_a.total_count;
+  const totalB: number = data.period_b.total_count;
+  const matching = (cells: Cell[], cell: Cell) => cells.find(x => x.x_bin === cell.x_bin && x.z_bin === cell.z_bin)?.count ?? 0;
+  const largest = [...a, ...b].map(cell => {
+    const countA = matching(a, cell);
+    const countB = matching(b, cell);
+    return { countA, countB, delta: countB / totalB - countA / totalA };
+  }).sort((first, second) => second.delta - first.delta)[0];
+  const panel = page.getByRole('region', { name: 'Location Share Delta', exact: true });
+  const increase = panel.getByRole('button', { name: /Largest increase/ });
+  const decrease = panel.getByRole('button', { name: /Largest decrease/ });
+  const readout = panel.locator('.scatter-readout');
+  await increase.press('Enter');
+  await expect(increase).toHaveAttribute('aria-pressed', 'true');
+  await expect(readout).toContainText(`${largest.countA} / ${totalA.toLocaleString('en-US')} (${(largest.countA / totalA * 100).toFixed(2)}%)`);
+  await expect(readout).toContainText(`${largest.countB} / ${totalB.toLocaleString('en-US')} (${(largest.countB / totalB * 100).toFixed(2)}%)`);
+  await expect(readout).toContainText(`+${(largest.delta * 100).toFixed(2)} pp`);
+  const colorAtSelected = () => panel.evaluate(el => {
+    const canvas = el.querySelector('canvas')!;
+    const marker = el.querySelector<SVGRectElement>('.scatter-inspection-ring')!.getBBox();
+    const x = (marker.x + marker.width / 2) * canvas.width / 640;
+    const y = (marker.y + marker.height / 2) * canvas.height / 460;
+    const [r, , b] = canvas.getContext('2d')!.getImageData(x, y, 1, 1).data;
+    return r - b;
+  });
+  expect(await colorAtSelected()).toBeGreaterThan(0);
+  await decrease.click();
+  expect(await colorAtSelected()).toBeLessThan(0);
+  await decrease.press('Escape');
+  await expect(readout).not.toContainText('Pinned bin');
+  await panel.getByRole('button', { name: 'Section index' }).click();
+  await expect(page.getByRole('group', { name: 'Jump to comparison section' })).toBeFocused();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
+});
+
+test('identical location shares show no change and remain inspectable by touch', async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 360, height: 800 }, hasTouch: true, isMobile: true });
+  try {
+    const page = await context.newPage();
+    await page.route('**/compare/pitcher?*', async route => {
+      const response = await route.fetch();
+      const result = await response.json();
+      const map = result.chart_data.heatmaps.period_a;
+      result.chart_data.heatmaps.period_b = map;
+      await route.fulfill({ response, json: result });
+    });
+    await page.goto(compare + '&section=location_delta');
+    const panel = page.locator('.delta-heatmap-panel');
+    const plot = panel.getByRole('img');
+    await expect(panel.getByText('No change in location share.')).toBeVisible();
+    await expect(panel.getByRole('button', { name: /Largest/ })).toHaveCount(0);
+    await plot.focus();
+    const marker = await plot.locator('.scatter-inspection-ring').boundingBox();
+    const bounds = await plot.boundingBox();
+    await plot.tap({ position: { x: marker!.x + marker!.width / 2 - bounds!.x, y: marker!.y + marker!.height / 2 - bounds!.y } });
+    await expect(panel.locator('.scatter-readout')).toContainText('Pinned bin');
+    await expect(panel.locator('.scatter-readout')).toContainText('0.00 pp');
+  } finally { await context.close(); }
 });
 
 test('location delta does not compare a located sample with an unmeasurable period', async ({ page }) => {

@@ -12,6 +12,7 @@ type PitchHeatmapProps = {
   isLoading: boolean;
   error?: string | null;
   onModeChange?: (mode: HeatmapMode) => void;
+  onRetry?: () => void;
   preparedField?: DensityField | null;
   sharedPeak?: number;
   pitcherHand?: string | null;
@@ -366,6 +367,7 @@ function PitchHeatmap({
   isLoading,
   error,
   onModeChange,
+  onRetry,
   preparedField,
   sharedPeak,
   pitcherHand,
@@ -559,7 +561,7 @@ function PitchHeatmap({
             {isLoading
               ? "Loading..."
               : error
-                ? "Unavailable"
+                ? heatmap ? `${countLabel(heatmap.total_count, "located pitch")} | ${modeLabel.toLowerCase()}` : "Unavailable"
                 : heatmap
                   ? `${countLabel(heatmap.total_count, "located pitch")}${onModeChange ? ` | ${modeLabel.toLowerCase()}` : ""}`
                   : "Not loaded"}
@@ -696,7 +698,7 @@ function PitchHeatmap({
         {error ? (
           <div className="explorer-panel-status">
             <p role="status">{error}</p>
-            {onModeChange ? <button className="secondary-button" type="button" onClick={() => onModeChange(mode)}>Retry pitch heatmap</button> : null}
+            {onModeChange ? <button className="secondary-button" type="button" onClick={onRetry ?? (() => onModeChange(mode))}>Retry pitch heatmap</button> : null}
           </div>
         ) : !isLoading && cells.length === 0 ? (
           <p className="chart-empty">No located pitches for this heatmap.</p>

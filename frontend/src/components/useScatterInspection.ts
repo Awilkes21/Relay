@@ -27,6 +27,10 @@ export function useScatterInspection<T>(points: T[], toggle?: (point: T) => void
 
   return {
     id, point, index: current, length: points.length,
+    seek: (point: T) => {
+      const next = points.indexOf(point);
+      if (next >= 0) setIndex(next);
+    },
     plotProps: {
       tabIndex: points.length ? 0 : undefined,
       "aria-describedby": points.length ? `${id}-instructions` : undefined,

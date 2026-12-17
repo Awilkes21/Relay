@@ -21,6 +21,76 @@ test('Ask Relay executes the question without a second apply action', async ({ p
   await expect(page.locator('.profile-arsenal-row.is-active')).toContainText('Splitter');
 });
 
+test('Ask heatmap recovery stays with its answer and retries the requested mode', async ({ page }) => {
+  const firstQuestion = 'Kevin Gausman splitter heatmap 2025';
+  const secondQuestion = 'Dylan Cease knuckle curve heatmap 2025';
+  let fail = true;
+  const requests: URLSearchParams[] = [];
+  await page.route('**/pitches/heatmap?*', async route => {
+    const params = new URL(route.request().url()).searchParams;
+    if (params.get('mode') === 'whiffs') {
+      requests.push(params);
+      if (fail) return route.fulfill({ status: 503, json: { detail: 'Temporary failure' } });
+    }
+    return route.continue();
+  });
+  await page.goto('/');
+  const input = page.getByRole('textbox', { name: 'What do you want to see?' });
+  for (const query of [firstQuestion, secondQuestion]) {
+    await input.fill(query);
+    await input.press('Enter');
+    await expect(page.locator('.home-answer-card').filter({ hasText: query }).locator('canvas')).toHaveCount(1);
+  }
+  const first = page.locator('.home-answer-card').filter({ hasText: firstQuestion });
+  const second = page.locator('.home-answer-card').filter({ hasText: secondQuestion });
+  const secondPlot = second.getByRole('img', { name: 'Pitch location heatmap' });
+  await secondPlot.press('Enter');
+  const secondSelection = second.getByRole('region', { name: 'Selected heatmap area' });
+  await expect(secondSelection).toBeVisible();
+  await first.getByRole('button', { name: 'Whiffs', exact: true }).click();
+  const retry = first.getByRole('button', { name: 'Retry pitch heatmap' });
+  await expect(retry).toBeVisible();
+  await expect(first.locator('canvas')).toHaveCount(1);
+  await expect(secondSelection).toBeVisible();
+  await expect(second.getByRole('button', { name: 'Retry pitch heatmap' })).toHaveCount(0);
+  await expect(page.locator('.ask-relay-panel')).not.toContainText('temporarily unavailable');
+  await first.getByRole('button', { name: 'Collapse answer' }).click();
+  await first.getByRole('button', { name: 'Expand answer' }).click();
+  fail = false;
+  await retry.click();
+  await expect(first.getByRole('button', { name: 'Whiffs', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(retry).toHaveCount(0);
+  expect(requests.map(params => [params.get('pitch_type'), params.get('season')])).toEqual([['FS', '2025'], ['FS', '2025']]);
+});
+
+test('a paired Ask heatmap retries both samples and keeps its mode when opened in Compare', async ({ page }) => {
+  let fail = true;
+  await page.route('**/pitches/heatmap?*', route => {
+    const params = new URL(route.request().url()).searchParams;
+    return fail && params.get('mode') === 'whiffs'
+      ? route.fulfill({ status: 503, json: { detail: 'Temporary failure' } })
+      : route.continue();
+  });
+  await page.goto('/');
+  const input = page.getByRole('textbox', { name: 'What do you want to see?' });
+  await input.fill('Compare Tarik Skubal 2024 vs 2025 period heatmap');
+  await input.press('Enter');
+  const answer = page.locator('.home-answer-card');
+  await expect(answer.locator('canvas')).toHaveCount(2);
+  await expect(answer.locator('.paired-heatmap-scope')).toContainText('Tarik Skubal');
+  await answer.getByRole('button', { name: 'Whiffs', exact: true }).click();
+  const retry = answer.getByRole('button', { name: 'Retry Heatmaps' });
+  await expect(retry).toBeVisible();
+  await expect(answer.locator('canvas')).toHaveCount(2);
+  fail = false;
+  await retry.click();
+  await expect(answer.getByRole('button', { name: 'Whiffs', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await answer.getByRole('button', { name: 'Open Full Compare' }).click();
+  await expect(page).toHaveURL(/mode=whiffs/);
+  await expect(page).toHaveURL(/section=period_heatmaps/);
+  await expect(page.locator('#relay-period-heatmaps')).toBeFocused();
+});
+
 test('an ambiguous question stays editable and is not saved as a successful search', async ({ page }) => {
   await page.goto('/');
   const input = page.getByRole('textbox', { name: 'What do you want to see?' });
