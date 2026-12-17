@@ -199,6 +199,9 @@ table thead th, .table-wrap table thead th.numeric {
 .comparison-table--compact tbody th, .comparison-table--full tbody th { position: static; text-transform: none; }
 .comparison-table--compact tr > :not(:first-child) { text-align: right; }
 .comparison-table--compact td > small { display: block; color: var(--relay-muted); font-size: 11px; }
+.comparison-table--compact .delta-sort-button { display: inline-flex; align-items: baseline; justify-content: flex-end; gap: 3px; padding: 0; white-space: normal; text-align: inherit; }
+.delta-sort-mark { color: var(--relay-muted); flex: none; }
+.comparison-table--compact th[aria-sort] .delta-sort-mark { color: var(--relay-primary); }
 .comparison-table .is-selected th, .comparison-table .is-selected td { box-shadow: inset 0 -2px var(--relay-primary); }
 .compare-pitch-link { min-height: 30px; }
 .period-metric-panel { min-width: 0; border: 0; background: transparent; padding: 5px 0 0; }
@@ -220,6 +223,7 @@ table thead th, .table-wrap table thead th.numeric {
 
 @media (max-width: 560px) {
   .comparison-table--compact :is(th, td) { padding-inline: 4px; white-space: normal; }
+  .comparison-table--compact .delta-sort-button { font-size: 11px; }
   .comparison-table--compact .compare-pitch-link { font-size: 12px; line-height: 1.25; }
   .period-metric-panel .mini-table :is(th, td) { padding-inline: 4px; }
   .drilldown-metrics .mini-table :is(th, td) { padding-inline: 4px; }

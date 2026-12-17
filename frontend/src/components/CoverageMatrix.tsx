@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { getTeamCoverage, type CachedPitcher, type TeamCoverage } from "../api";
 import { teamName } from "../teams";
+import { displayPitcherName } from "../pitcherNames";
 
 type Props = {
   pitchers: CachedPitcher[];
@@ -11,11 +12,10 @@ type Props = {
   onTeam: (team: string, season: string) => void;
 };
 
-const displayName = (name: string) => name.includes(", ") ? name.split(", ").reverse().join(" ") : name;
-
 export default function CoverageMatrix({ pitchers, pitchersUnavailable, pitchersLoading, revision, onPitcher, onTeam }: Props) {
   const [unit, setUnit] = useState<"pitchers" | "teams">("pitchers");
-  const [teams, setTeams] = useState<TeamCoverage[] | null>(null);
+  const [teamCoverage, setTeamCoverage] = useState<Awaited<ReturnType<typeof getTeamCoverage>> | null>(null);
+  const teams: TeamCoverage[] | null = teamCoverage?.results ?? null;
   const [error, setError] = useState("");
   const [attempt, setAttempt] = useState(0);
   const [query, setQuery] = useState("");
@@ -24,7 +24,7 @@ export default function CoverageMatrix({ pitchers, pitchersUnavailable, pitchers
     const controller = new AbortController();
     setError("");
     getTeamCoverage(controller.signal).then(coverage => {
-      if (!controller.signal.aborted) setTeams(coverage.results);
+      if (!controller.signal.aborted) setTeamCoverage(coverage);
     }).catch((failure: Error) => {
       if (!controller.signal.aborted) setError(failure.message);
     });
@@ -34,7 +34,7 @@ export default function CoverageMatrix({ pitchers, pitchersUnavailable, pitchers
   const rows = useMemo(() => {
     if (unit === "pitchers") return pitchers.map(pitcher => ({
       id: String(pitcher.pitcher),
-      name: displayName(pitcher.player_name),
+      name: displayPitcherName(pitcher.player_name),
       years: new Map((pitcher.seasons ?? []).map(year => [year, null as number | null])),
       open: (year: number) => onPitcher(pitcher, String(year)),
     }));
@@ -85,13 +85,16 @@ export default function CoverageMatrix({ pitchers, pitchersUnavailable, pitchers
           ) : null}
         </div>
       </div>
-      {unit === "teams" && error && !teams ? (
+      {unit === "teams" && error ? (
         <div className="team-error" role="status">
-          <p>{error}</p>
+          <p>{teams?.length ? `Showing last loaded team coverage. ${error}` : error}</p>
           <button className="secondary-button" type="button" onClick={() => setAttempt(value => value + 1)}>Retry team coverage</button>
         </div>
-      ) : unit === "teams" && !teams ? (
-        <p role="status" className="inline-note">Loading team coverage...</p>
+      ) : null}
+      {unit === "teams" && !teams ? (
+        !error ? <p role="status" className="inline-note">Loading team coverage...</p> : null
+      ) : unit === "teams" && teamCoverage?.missing_fields?.length ? (
+        <p role="status" className="inline-note">This cache does not contain the fields needed for team coverage.</p>
       ) : unit === "pitchers" && pitchers.length === 0 && (pitchersLoading || pitchersUnavailable) ? (
         <p role="status" className="inline-note">{pitchersLoading ? "Loading season coverage..." : "Pitcher coverage could not be loaded."}</p>
       ) : !years.length || !matching.length ? (

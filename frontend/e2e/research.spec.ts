@@ -52,9 +52,18 @@ test('phone pitch changes fit in Mix and Shape without dropping full metrics', a
   expect(await fits()).toBe(true);
   const mixCsv = await exportMetrics();
   expect(mixCsv).toContain('period_2_minus_period_1_pitcher_view_hb_delta_inches');
+  const usage = table.getByRole('columnheader', { name: 'Usage (pp)', exact: true });
+  await usage.getByRole('button').click();
+  await expect(usage).toHaveAttribute('aria-sort', 'descending');
+  await expect(table.getByRole('rowheader').first()).toHaveText('Sinker');
+  await usage.getByRole('button').click();
+  await expect(table.getByRole('rowheader').first()).toHaveText('Four-Seam Fastball');
   await modes.getByRole('button', { name: 'Shape', exact: true }).click();
   await expect(table.getByRole('columnheader', { name: 'IVB (in)' })).toBeVisible();
   expect(await fits()).toBe(true);
+  await modes.getByRole('button', { name: 'Mix', exact: true }).click();
+  await expect(usage).toHaveAttribute('aria-sort', 'ascending');
+  await modes.getByRole('button', { name: 'Shape', exact: true }).click();
   await table.getByRole('button', { name: 'Changeup', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Changeup Pitch Drilldown' })).toBeVisible();
   await modes.getByRole('button', { name: 'All metrics' }).click();

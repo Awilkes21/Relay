@@ -38,7 +38,9 @@ function SortMark({ descending }: { descending: boolean }) {
 }
 
 export default function TeamView({ scope, onScopeChange, copyLink, shareNotice, onOpenPitcher, pitchersReady, makeBookmark }: Props) {
-  const [coverage, setCoverage] = useState<TeamCoverage[] | null>(null);
+  const [coverageResponse, setCoverageResponse] = useState<Awaited<ReturnType<typeof getTeamCoverage>> | null>(null);
+  const coverage: TeamCoverage[] | null = coverageResponse?.results ?? null;
+  const missingTeamFields = Boolean(coverageResponse?.missing_fields?.length);
   const [profile, setProfile] = useState<TeamProfile | null>(null);
   const [coverageError, setCoverageError] = useState("");
   const [profileError, setProfileError] = useState("");
@@ -72,7 +74,7 @@ export default function TeamView({ scope, onScopeChange, copyLink, shareNotice, 
     const controller = new AbortController();
     setCoverageError("");
     getTeamCoverage(controller.signal).then(data => {
-      if (!controller.signal.aborted) setCoverage(data.results);
+      if (!controller.signal.aborted) setCoverageResponse(data);
     }).catch((error: Error) => {
       if (!controller.signal.aborted) setCoverageError(error.message);
     });
@@ -127,7 +129,8 @@ export default function TeamView({ scope, onScopeChange, copyLink, shareNotice, 
         <p>{coverageError}</p>
         <button type="button" className="secondary-button" onClick={() => retryCoverage(n => n + 1)}>Retry coverage</button>
       </div> : !coverage ? <LoadingSkeleton label="Loading team coverage" metricCount={3} /> : null}
-      {coverage ? (
+      {missingTeamFields ? <p className="empty-state" role="status">This cache does not contain the fields needed for team coverage.</p> : null}
+      {coverage && !missingTeamFields ? (
         <div className="team-controls">
           {scope.team ? <TeamLink className="scope-team-link" scope={{ team: "", season }} onOpen={openClub}>All teams</TeamLink> : null}
           <label className="filter-field">
@@ -142,7 +145,7 @@ export default function TeamView({ scope, onScopeChange, copyLink, shareNotice, 
           </label> : null}
         </div>
       ) : null}
-      {coverage && !scope.team ? (
+      {coverage && !missingTeamFields && !scope.team ? (
         <>
           {rows.length ? (
             <div className="table-wrap team-table-wrap">
@@ -170,7 +173,7 @@ export default function TeamView({ scope, onScopeChange, copyLink, shareNotice, 
           <p className="team-source-note">Only cached pitchers are represented. Games count appearances in the cache, not the full schedule.</p>
         </>
       ) : null}
-      {coverage && missing ? <p className="empty-state" role="status">No cached pitches for this club and season.</p> : null}
+      {coverage && missing && !missingTeamFields ? <p className="empty-state" role="status">No cached pitches for this club and season.</p> : null}
       {coverage && scope.team && !missing && !currentProfile && (
         profileError ? <div className="team-error" role="status">
           <p>{profileError}</p>

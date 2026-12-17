@@ -48,9 +48,14 @@ export default function PitcherIndex({ pitchers, loading, unavailable, pins, onT
       <button className="table-sort-button" onClick={() => setSort({ key, direction: active && sort.direction === 1 ? -1 : 1 })} type="button">{label}<span aria-hidden="true">{active ? sort.direction === 1 ? " ↑" : " ↓" : " ↕"}</span></button>
     </th>;
   }
+  if (!pitchers.length) return <section className="pitcher-index" aria-labelledby={headingId}>
+    <div className="research-section-heading"><h3 id={headingId}>Pitcher index</h3></div>
+    <p className="index-empty" role="status">{loading ? "Loading pitcher coverage..." : unavailable ? "Pitcher coverage could not be loaded." : "No pitchers are cached."}</p>
+  </section>;
+
   return <section className="pitcher-index" aria-labelledby={headingId}>
     <div className="research-section-heading">
-      <div><h3 id={headingId}>Pitcher index</h3>{!unavailable && (pitchers.length > 0 || !loading) ? <span>{pitchers.length} pitchers / {pitchers.reduce((total, pitcher) => total + pitcher.pitch_count, 0).toLocaleString()} pitches in dataset</span> : null}</div>
+      <div><h3 id={headingId}>Pitcher index</h3><span>{pitchers.length} pitchers / {pitchers.reduce((total, pitcher) => total + pitcher.pitch_count, 0).toLocaleString()} pitches in dataset</span></div>
       <div className="index-controls">
         <div className="research-segments" aria-label="Pitcher list scope">
           <button aria-pressed={!onlyPinned} onClick={() => setOnlyPinned(false)} type="button">All pitchers</button>
@@ -73,7 +78,7 @@ export default function PitcherIndex({ pitchers, loading, unavailable, pins, onT
           <td className="index-row-actions"><button aria-label={`Explore ${displayName(pitcher.player_name)}`} onClick={() => onOpen(pitcher, "explorer")} type="button">Explore</button><button aria-label={`Compare ${displayName(pitcher.player_name)}`} onClick={() => onOpen(pitcher, "compare")} type="button">Compare</button></td>
         </tr>)}</tbody>
       </table>
-      {!rows.length ? <div className="index-empty" role="status">{loading && !pitchers.length ? "Loading pitcher coverage..." : unavailable ? "Pitcher coverage could not be loaded." : !pitchers.length ? "No pitchers are cached." : onlyPinned ? "No pinned pitchers match this search." : "No pitchers match this search."}</div> : null}
+      {!rows.length ? <div className="index-empty" role="status">{onlyPinned ? "No pinned pitchers match this search." : "No pitchers match this search."}</div> : null}
     </div>
     <div className="table-footnote"><span>{rows.length} of {pitchers.length} pitchers</span><span>Statcast / Curated coverage, not complete MLB leaderboards</span></div>
   </section>;

@@ -36,12 +36,13 @@ Latest local preview: `http://127.0.0.1:8037/` (production build against the bun
 - Compare separates draft edits from the last applied comparison. Copy Link, saved comparisons, result labels, refreshes, and drilldowns use the applied scope. Failed runs preserve the previous result, and Discard restores the applied inputs. Verified retry, new-tab scope and applied date changes end to end.
 - Pitch changes and both period tables offer compact Mix and Shape views plus All metrics. Removed duplicate season totals from period breakdowns. Pitch names open a keyboard-accessible drilldown, and CSV output does not change with the selected table mode. Reviewed the new tables in light desktop and dark mobile and verified signed horizontal break against the API.
 - Compare drilldown calculates its metrics from the full period aggregates as before, but now requests raw rows only on expanding Pitch Samples, with 25 rows per side. The sample has independent loading, retry and empty states with no placeholder rows. Replaced eight metric cards with one table and contained raw table overflow at 360 px. For 2025 Skubal changeups in the April 1-June 1 window, one raw response shrank from 18.0 KB to 2.0 KB gzipped while its total remained 311 pitches.
+- Recoverable loading: retain the last successful pitcher index and snapshot on refresh failure, retry a failed profile season without showing a false zero, and keep Explorer's applied rows and URL if a rerun fails. Distinguish a missing cache, an empty index, and missing club fields, without displaying backend paths. Exercised network and HTTP failure paths and reviewed the profile retry UI at 360 px dark and 1280 px light.
+- Compact Compare tables sort by usage or measured change. Mix and Shape remember their own sort direction, and display sorting does not reorder the CSV. Reviewed both themes and confirmed the signed values and direction against the Skubal comparison.
 
 ## Next audits
 
-- Review pitch-change metric summaries and determine whether key columns would benefit from sorting or whether the existing stable pitch order is more useful.
-- Review server-rendered load failures with the app offline or the cache absent; stale views should preserve any data already available and present a clear recovery action.
 - Audit residual duplicate IDs in repeated chart instances.
+- Review whether users can tell that copied URLs capture applied scope but omit view-only controls such as table sort, and decide which display choices merit sharing.
 - Consolidate the styles touched by each pass; avoid unrelated CSS or backend changes.
 
 ## Verification checklist for each checkpoint

@@ -141,7 +141,7 @@ test("malformed and unknown error bodies use safe status-based fallbacks", async
 
 test("known missing-data and validation details are mapped to safe messages", async (t) => {
   for (const [status, detail, expected] of [
-    [404, "Statcast parquet file not found: C:\\private\\cache.parquet", "No cached Statcast data found. Run ingestion first."],
+    [404, "Statcast parquet file not found: C:\\private\\cache.parquet", "The Statcast cache is unavailable. Try again once the dataset is available."],
     [422, "min_velocity must be less than or equal to max_velocity", "Minimum velocity must not exceed maximum velocity."],
     [422, "a_start must be before or equal to a_end", "Period A must start on or before its end date."],
     [422, "b_start must be before or equal to b_end", "Period B must start on or before its end date."],

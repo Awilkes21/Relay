@@ -82,6 +82,7 @@ function PitchExplorerView({ hidden, context }: PitchExplorerViewProps) {
     openExplorerPitcherProfile,
     handleSearch,
     searchError,
+    retryPitchSearch,
     totalResultCount,
     resultCount,
     results,
@@ -472,7 +473,10 @@ function PitchExplorerView({ hidden, context }: PitchExplorerViewProps) {
           </div>
         </form>
 
-        {searchError ? <div className="error-banner">{searchError}</div> : null}
+        {searchError ? <div className="error-banner explorer-panel-status">
+          <p role="status">{searchError}</p>
+          {retryPitchSearch ? <button className="secondary-button" type="button" onClick={retryPitchSearch}>Retry search</button> : null}
+        </div> : null}
 
         {!isSearching && appliedFilters && !hasSearchResults && !searchError ? (
           <>

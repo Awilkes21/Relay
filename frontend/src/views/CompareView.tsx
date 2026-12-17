@@ -8,7 +8,7 @@ import PitcherCombobox from "../components/PitcherCombobox";
 import { formatPitchType, formatPitchTypeWithCode } from "../pitchTypes";
 import { countLabel } from "../text";
 import { COMPARISON_NAME_LIMIT } from "../savedComparisons";
-import type { PeriodMetrics, PitchResult, SavedComparison } from "../api";
+import type { PeriodMetrics, PitcherCompareResponse, PitchResult, SavedComparison } from "../api";
 import { COMPARE_SAMPLE_LIMIT } from "../comparisonPeriods";
 
 type CompareViewContext = Record<string, any> & {
@@ -51,6 +51,21 @@ const periodColumns = [
 ] as const;
 
 type TableMode = "mix" | "shape" | "full";
+type DeltaSortKey = "pitch" | "usage_a" | "usage_b" | "usage_delta" | "velocity" | "hb" | "ivb" | "spin" | "arm";
+type DeltaSort = { key: DeltaSortKey; descending: boolean };
+
+function pitchSortValue(comparison: PitcherCompareResponse, key: Exclude<DeltaSortKey, "pitch">, type: string) {
+  switch (key) {
+    case "usage_a": return comparison.period_a.metrics.pitch_usage[type]?.rate;
+    case "usage_b": return comparison.period_b.metrics.pitch_usage[type]?.rate;
+    case "usage_delta": return comparison.deltas.pitch_usage[type]?.rate;
+    case "velocity": return comparison.deltas.average_velocity[type];
+    case "hb": return pitcherViewHB(comparison.deltas.average_horizontal_break[type]);
+    case "ivb": return comparison.deltas.average_induced_vertical_break[type];
+    case "spin": return comparison.deltas.average_spin_rate[type];
+    case "arm": return comparison.deltas.average_arm_angle[type];
+  }
+}
 
 function TableModes({ label, value, onChange }: { label: string; value: TableMode; onChange: (mode: TableMode) => void }) {
   return <div className="compare-table-modes" role="group" aria-label={label}>
@@ -149,6 +164,9 @@ function CompareView({ hidden, context }: CompareViewProps) {
   const [isSearchCollapsed, setIsSearchCollapsed] = useState(false);
   const [periodMode, setPeriodMode] = useState<"presets" | "custom">("presets");
   const [pitchTableMode, setPitchTableMode] = useState<TableMode>("mix");
+  const [deltaSorts, setDeltaSorts] = useState<Record<"mix" | "shape", DeltaSort>>({
+    mix: { key: "pitch", descending: false }, shape: { key: "pitch", descending: false },
+  });
   const [periodTableMode, setPeriodTableMode] = useState<TableMode>("mix");
   const firstDateInput = useRef<HTMLInputElement>(null);
   const secondDateInput = useRef<HTMLInputElement>(null);
@@ -347,6 +365,28 @@ function CompareView({ hidden, context }: CompareViewProps) {
       title={formatPitchType(pitchType)}>
       {formatPitchType(pitchType)}
     </button>;
+  }
+
+  const compactMode = pitchTableMode === "full" ? "mix" : pitchTableMode;
+  const deltaSort = deltaSorts[compactMode];
+  const sortedDeltaPitches = comparison && pitchTableMode !== "full" ? [...visiblePitchTypes].sort((a, b) => {
+    const byName = formatPitchType(a).localeCompare(formatPitchType(b));
+    if (deltaSort.key === "pitch") return deltaSort.descending ? -byName : byName;
+    const first = pitchSortValue(comparison, deltaSort.key, a);
+    const second = pitchSortValue(comparison, deltaSort.key, b);
+    if (first == null || second == null) return Number(first == null) - Number(second == null) || byName;
+    return (deltaSort.descending ? second - first : first - second) || byName;
+  }) : visiblePitchTypes;
+
+  function deltaHeader(key: DeltaSortKey, label: string) {
+    const active = deltaSort.key === key;
+    return <th scope="col" aria-sort={active ? deltaSort.descending ? "descending" : "ascending" : undefined}>
+      <button className="table-sort-button delta-sort-button" type="button" onClick={() => setDeltaSorts(current => ({
+        ...current, [compactMode]: { key, descending: active ? !deltaSort.descending : key !== "pitch" },
+      }))}>
+        <span>{label}</span><span className="delta-sort-mark" aria-hidden="true">{active ? deltaSort.descending ? "\u2193" : "\u2191" : "\u2195"}</span>
+      </button>
+    </th>;
   }
 
   function renderPeriodTable(side: "a" | "b", metrics: PeriodMetrics, label: string) {
@@ -1168,14 +1208,14 @@ function CompareView({ hidden, context }: CompareViewProps) {
                   <table className="comparison-table comparison-table--compact">
                     <caption>Changes are Period 2 minus Period 1.{pitchTableMode === "mix" ? " * 1-9 pitches." : " Means may use fewer pitches."}</caption>
                     <thead><tr>
-                      <th scope="col">Pitch</th>
+                      {deltaHeader("pitch", "Pitch")}
                       {pitchTableMode === "mix" ? <>
-                        <th scope="col">P1 usage</th><th scope="col">P2 usage</th><th scope="col">Usage (pp)</th><th scope="col">Velo (mph)</th>
+                        {deltaHeader("usage_a", "P1 usage")}{deltaHeader("usage_b", "P2 usage")}{deltaHeader("usage_delta", "Usage (pp)")}{deltaHeader("velocity", "Velo (mph)")}
                       </> : <>
-                        <th scope="col">HB (in)</th><th scope="col">IVB (in)</th><th scope="col">Spin (rpm)</th><th scope="col">Arm (deg)</th>
+                        {deltaHeader("hb", "HB (in)")}{deltaHeader("ivb", "IVB (in)")}{deltaHeader("spin", "Spin (rpm)")}{deltaHeader("arm", "Arm (deg)")}
                       </>}
                     </tr></thead>
-                    <tbody>{visiblePitchTypes.map(pitchType => (
+                    <tbody>{sortedDeltaPitches.map(pitchType => (
                       <tr key={pitchType} className={drilldownPitchType === pitchType ? "is-selected" : undefined}>
                         <th scope="row">{pitchDrilldownButton(pitchType)}</th>
                         {pitchTableMode === "mix" ? <>

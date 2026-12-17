@@ -414,7 +414,7 @@ async function responseError(response: Response, fallback: string, signal?: Abor
     const body: unknown = await response.json();
     if (body && typeof body === "object" && "detail" in body && typeof body.detail === "string") {
       if (response.status === 404 && body.detail.startsWith("Statcast parquet file not found:")) {
-        return "No cached Statcast data found. Run ingestion first.";
+        return "The Statcast cache is unavailable. Try again once the dataset is available.";
       }
       if (response.status === 422 && Object.hasOwn(validationMessages, body.detail)) {
         return validationMessages[body.detail];

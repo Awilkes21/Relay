@@ -769,6 +769,7 @@ function App() {
 
   function navigateToView(view: ActiveView, restore = false) {
     ++navigationVersion.current;
+    if (!restore) setPendingRoute(null);
     if (!restore && view !== previousView.current) {
       window.scrollTo({ top: 0, behavior: "instant" });
       document.getElementById("workspace-content")?.focus({ preventScroll: true });
@@ -1906,6 +1907,7 @@ function App() {
     const pitcher = selectedPitcherForFilters(completedFilters);
     if (!pitcher) {
       setSearchError("Choose a cached pitcher before searching.");
+      setFailedPitchSearch(null);
       return null;
     }
 
@@ -3757,7 +3759,7 @@ function App() {
       <div id="workspace-content" tabIndex={-1} />
       {pitcherError ? <div className="cache-status explorer-panel-status">
         <div role="status">
-          <strong>{pitcherIndexReady && pitchers.length ? "Showing last loaded pitcher index" : "Pitcher index unavailable"}</strong>
+          <strong>{pitcherIndexReady ? "Showing last loaded pitcher index" : "Pitcher index unavailable"}</strong>
           <p>{pitcherError}</p>
         </div>
         <button className="secondary-button" type="button" disabled={isDataRefreshing} onClick={() => void refreshCacheData()}>
