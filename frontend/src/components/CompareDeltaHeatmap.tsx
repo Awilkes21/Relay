@@ -6,11 +6,13 @@ import ScatterInspection from "./ScatterInspection";
 import { useScatterInspection } from "./useScatterInspection";
 import { formatPitchType } from "../pitchTypes";
 import { countLabel } from "../text";
+import { heatmapModeLabel } from "./PitchHeatmap";
 
 type CompareDeltaHeatmapProps = {
   periodA: PitchHeatmapResponse | null;
   periodB: PitchHeatmapResponse | null;
   isLoading: boolean;
+  error?: string | null;
   onLoadHeatmaps?: () => void;
   periodAEnd?: string;
   periodAStart?: string;
@@ -283,6 +285,7 @@ function CompareDeltaHeatmap({
   periodA,
   periodB,
   isLoading,
+  error,
   periodAEnd,
   periodAStart,
   periodBEnd,
@@ -390,6 +393,7 @@ function CompareDeltaHeatmap({
           <p>
             Period 2 ({formatPeriod(periodBStart, periodBEnd)}) minus Period 1 (
             {formatPeriod(periodAStart, periodAEnd)}) | {formatScope(pitchType, batterHand)} |
+            {periodB && periodB.mode !== "all" ? ` ${heatmapModeLabel(periodB.mode)} |` : null}
             color scaled within this comparison
           </p>
         </div>
@@ -397,7 +401,7 @@ function CompareDeltaHeatmap({
           <span>
             {isLoading
               ? "Loading..."
-              : `${countLabel(periodA?.total_count ?? 0, "located Period 1 pitch")} | ${countLabel(periodB?.total_count ?? 0, "located Period 2 pitch")}`}
+              : periodA && periodB ? `${countLabel(periodA.total_count, "located Period 1 pitch")} | ${countLabel(periodB.total_count, "located Period 2 pitch")}` : ""}
           </span>
           <button
             aria-label={isCollapsed ? "Expand location share delta" : "Collapse location share delta"}
@@ -414,6 +418,9 @@ function CompareDeltaHeatmap({
       </div>
 
       <div className="chart-body" id={`${inspection.id}-body`} hidden={isCollapsed}>
+      {baseHeatmap && error ? <div className="error-banner" role="status">{error} {onLoadHeatmaps ? (
+        <button className="secondary-button compact-action-button" onClick={onLoadHeatmaps} type="button">Retry Heatmaps</button>
+      ) : null}</div> : null}
       {baseHeatmap ? <div className="delta-heatmap-tools">
         <div className="delta-heatmap-legend" aria-label="Delta heatmap legend">
           <span>Period 2 lower</span>
@@ -496,13 +503,13 @@ function CompareDeltaHeatmap({
       ) : (
           <div className="empty-state delta-heatmap-empty" role="status">
             <p>
-              {isLoading ? "Loading period heatmaps..." :
+              {isLoading ? "Loading period heatmaps..." : error ? error :
                 hasEmptyPeriod ? `Location share needs located pitches in both periods. ${emptyPeriodLabel} for this scope.` :
                 isMissingHeatmaps ? "Load period heatmaps to see location deltas." : "Run a comparison to see location deltas."}
             </p>
-            {!isLoading && isMissingHeatmaps && onLoadHeatmaps ? (
+            {!isLoading && (isMissingHeatmaps || error) && onLoadHeatmaps ? (
               <button className="secondary-button compact-action-button" onClick={onLoadHeatmaps} type="button">
-                Load Heatmaps
+                {error ? "Retry Heatmaps" : "Load Heatmaps"}
               </button>
             ) : null}
           </div>

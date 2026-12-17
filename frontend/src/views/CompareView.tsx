@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import CompareDeltaHeatmap from "../components/CompareDeltaHeatmap";
 import CompareMovementChart from "../components/CompareMovementChart";
-import PitchHeatmap from "../components/PitchHeatmap";
+import PairedPitchHeatmaps from "../components/PairedPitchHeatmaps";
 import Icon from "../components/Icon";
 import LoadingSkeleton from "../components/LoadingSkeleton";
 import PitcherCombobox from "../components/PitcherCombobox";
@@ -140,6 +140,7 @@ function CompareView({ hidden, context }: CompareViewProps) {
     compareHeatmapB,
     compareHeatmapMode,
     isCompareHeatmapLoading,
+    compareHeatmapError,
     loadCompareHeatmaps,
     updateCompareHeatmapMode,
     formatRate,
@@ -166,7 +167,7 @@ function CompareView({ hidden, context }: CompareViewProps) {
     focusedResultTarget
   } = context;
   const isFocusedResult = Boolean(focusedResultTarget);
-  const activeFocusTarget = compareFocus?.target || focusedResultTarget;
+  const activeFocusTarget = compareFocus?.target === compareSection ? compareSection : focusedResultTarget;
   const [isSearchCollapsed, setIsSearchCollapsed] = useState(false);
   const [periodMode, setPeriodMode] = useState<"presets" | "custom">("presets");
   const [pitchTableMode, setPitchTableMode] = useState<TableMode>("mix");
@@ -899,7 +900,7 @@ function CompareView({ hidden, context }: CompareViewProps) {
 
           {!isComparing && comparison ? (
             <>
-              {!isFocusedResult && hasBothSamples ? <div className="compare-section-index" role="group" aria-label="Jump to comparison section">
+              {!isFocusedResult && hasBothSamples ? <div className="compare-section-index focus-scroll-target" id="relay-compare-section-index" tabIndex={-1} role="group" aria-label="Jump to comparison section">
                 {sectionKeys.map(section => {
                   const item = comparisonSections[section];
                   return "needsPitch" in item && !visiblePitchTypes.length ? null :
@@ -1055,9 +1056,10 @@ function CompareView({ hidden, context }: CompareViewProps) {
               {shouldShowResult(["location_delta"]) ? (
               <div className="focus-scroll-target" id="relay-delta-heatmap" tabIndex={-1} aria-label="Location share delta" role="region">
                 <CompareDeltaHeatmap
-                  periodA={compareHeatmapA}
-                  periodB={compareHeatmapB}
+                  periodA={compareHeatmapA?.mode === compareHeatmapMode ? compareHeatmapA : null}
+                  periodB={compareHeatmapB?.mode === compareHeatmapMode ? compareHeatmapB : null}
                   isLoading={isCompareHeatmapLoading}
+                  error={compareHeatmapError}
                   onLoadHeatmaps={() => void loadCompareHeatmaps(resultCompareFilters, compareHeatmapMode)}
                   periodAStart={comparison.period_a.start}
                   periodAEnd={comparison.period_a.end}
@@ -1075,6 +1077,7 @@ function CompareView({ hidden, context }: CompareViewProps) {
               <div className="results-header focus-scroll-target" id="relay-period-heatmaps" tabIndex={-1} role="group" aria-labelledby="period-heatmaps-heading">
                 <h3 id="period-heatmaps-heading">Period Heatmaps</h3>
                 <div className="results-header-actions">
+                  {!isFocusedResult ? <button className="secondary-button compact-action-button" type="button" onClick={() => jumpToSection("relay-compare-section-index")}>Section index</button> : null}
                   <button
                     className="secondary-button compact-action-button"
                     disabled={isCompareHeatmapLoading}
@@ -1083,7 +1086,9 @@ function CompareView({ hidden, context }: CompareViewProps) {
                   >
                     {isCompareHeatmapLoading
                       ? "Loading"
-                      : hasCompareHeatmaps
+                        : compareHeatmapError
+                          ? "Retry Heatmaps"
+                          : hasCompareHeatmaps
                         ? "Refresh Heatmaps"
                         : "Load Heatmaps"}
                   </button>
@@ -1101,25 +1106,16 @@ function CompareView({ hidden, context }: CompareViewProps) {
               </div>
               ) : null}
 
-              {shouldShowResult(["heatmap", "period_heatmaps"]) ? (
-              <div className="comparison-panels" hidden={collapsedSections.periodHeatmaps}>
-                <PitchHeatmap
-                  collapsible={false}
-                  heatmap={compareHeatmapA}
+              {shouldShowResult(["heatmap", "period_heatmaps"]) && !collapsedSections.periodHeatmaps ? (
+              <div>
+                {compareHeatmapError ? <p className="error-banner" role="status">{compareHeatmapError}</p> : null}
+                <PairedPitchHeatmaps
+                  first={{ heatmap: compareHeatmapA, title: `${labelA} Heatmap`, dates: formatShortDateRange(comparison.period_a.start, comparison.period_a.end), pitcherHand: comparison.period_a.metrics.pitcher_hand }}
+                  second={{ heatmap: compareHeatmapB, title: `${labelB} Heatmap`, dates: formatShortDateRange(comparison.period_b.start, comparison.period_b.end), pitcherHand: comparison.period_b.metrics.pitcher_hand }}
                   mode={compareHeatmapMode}
                   isLoading={isCompareHeatmapLoading}
                   onModeChange={updateCompareHeatmapMode}
-                  pitcherHand={comparison.period_a.metrics.pitcher_hand}
-                  title={labelA + " Heatmap"}
-                />
-                <PitchHeatmap
-                  collapsible={false}
-                  heatmap={compareHeatmapB}
-                  mode={compareHeatmapMode}
-                  isLoading={isCompareHeatmapLoading}
-                  onModeChange={updateCompareHeatmapMode}
-                  pitcherHand={comparison.period_b.metrics.pitcher_hand}
-                  title={labelB + " Heatmap"}
+                  scope={[!resultSecondPitcher && comparisonNameLabel(), comparePitchScopeLabel(), batterSideLabel(resultCompareFilters.batter_hand)].filter(Boolean).join(" | ")}
                 />
               </div>
               ) : null}

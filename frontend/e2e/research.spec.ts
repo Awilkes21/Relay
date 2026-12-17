@@ -59,6 +59,68 @@ test('paired comparison heatmaps have independent regions and keyboard selection
     const ids = [...document.querySelectorAll('[id]')].map(element => element.id);
     return ids.filter((id, index) => ids.indexOf(id) !== index);
   })).toEqual([]);
+  await page.getByRole('button', { name: 'Section index' }).click();
+  await expect(page.getByRole('group', { name: 'Jump to comparison section' })).toBeFocused();
+});
+
+test('paired heatmaps render equal distributions consistently at different sample sizes', async ({ page }) => {
+  let baseCount = 0;
+  await page.route('**/compare/pitcher?*', async route => {
+    const response = await route.fetch();
+    const result = await response.json();
+    const first = result.chart_data.heatmaps.period_a;
+    baseCount = first.total_count;
+    const second = { ...first, total_count: first.total_count * 2, max_count: first.max_count * 2,
+      cells: first.cells.map((cell: { count: number }) => ({ ...cell, count: cell.count * 2 })) };
+    result.chart_data.heatmaps.period_b = second;
+    await route.fulfill({ response, json: result });
+  });
+  await page.goto(compare + '&section=period_heatmaps');
+  const scale = page.getByRole('group', { name: 'Shared color scale for both periods' });
+  await expect(scale).toContainText(/Smoothed share0%[1-9]/);
+  expect(baseCount).toBeGreaterThan(0);
+  for (const [name, count] of [['Period 1 Heatmap', baseCount], ['Period 2 Heatmap', baseCount * 2]] as const) {
+    await expect(page.getByRole('region', { name })).toContainText(`${count.toLocaleString('en-US')} located pitches`);
+  }
+  await expect.poll(() => page.locator('.paired-heatmaps canvas').evaluateAll(nodes => {
+    if (nodes.length !== 2) return false;
+    const [first, second] = nodes as HTMLCanvasElement[];
+    const context = first.getContext('2d');
+    if (!context) return false;
+    const center = context.getImageData(first.width / 2, first.height / 2, 1, 1).data;
+    const edge = context.getImageData(first.width / 8, first.height / 2, 1, 1).data;
+    return center[3] === 255 && center[0] !== edge[0] && first.toDataURL() === second.toDataURL();
+  })).toBe(true);
+});
+
+test('paired mode submits one request per period and retries a shared failure in place', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  const whiffRequests: string[] = [];
+  let fail = true;
+  await page.route('**/pitches/heatmap?*', async route => {
+    const query = new URL(route.request().url()).searchParams;
+    if (query.get('mode') !== 'whiffs') return route.continue();
+    whiffRequests.push(query.get('start_date') ?? '');
+    if (fail && query.get('start_date') === '2025-04-01') return route.fulfill({ status: 503, json: { detail: 'Unavailable' } });
+    return route.continue();
+  });
+  await page.goto(compare + '&section=period_heatmaps');
+  const modes = page.getByRole('group', { name: 'Mode for both heatmaps' });
+  await expect(modes).toHaveCount(1);
+  expect(await modes.getByRole('button').evaluateAll(buttons => new Set(buttons.map(button => button.getBoundingClientRect().top)).size)).toBe(1);
+  await modes.getByRole('button', { name: 'Whiffs' }).click();
+  const header = page.getByRole('group', { name: 'Period Heatmaps', exact: true });
+  const retry = header.getByRole('button', { name: 'Retry Heatmaps' });
+  await expect(retry).toBeVisible();
+  await expect.poll(() => whiffRequests.length).toBe(2);
+  await expect(page.locator('.compare-context')).toBeVisible();
+  await expect(page.locator('.paired-heatmaps canvas')).toHaveCount(0);
+  fail = false;
+  await retry.click();
+  await expect(page.locator('.paired-heatmaps canvas')).toHaveCount(2);
+  await expect(modes.getByRole('button', { name: 'Whiffs' })).toHaveAttribute('aria-pressed', 'true');
+  expect(whiffRequests.sort()).toEqual(['2024-04-01', '2024-04-01', '2025-04-01', '2025-04-01']);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
 });
 
 test('draft comparison dates do not replace results or links until a successful run', async ({ page, context }) => {

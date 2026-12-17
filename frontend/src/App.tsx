@@ -36,6 +36,7 @@ const DataView = lazy(() => import("./views/DataView"));
 const TeamView = lazy(() => import("./views/TeamView"));
 const MovementChart = lazy(() => import("./components/MovementChart"));
 const PitchHeatmap = lazy(() => import("./components/PitchHeatmap"));
+const PairedPitchHeatmaps = lazy(() => import("./components/PairedPitchHeatmaps"));
 const StrikeZoneChart = lazy(() => import("./components/StrikeZoneChart"));
 const CompareMovementChart = lazy(() => import("./components/CompareMovementChart"));
 const CompareDeltaHeatmap = lazy(() => import("./components/CompareDeltaHeatmap"));
@@ -727,6 +728,7 @@ function App() {
   const [compareHeatmapB, setCompareHeatmapB] = useState<PitchHeatmapResponse | null>(null);
   const [compareHeatmapMode, setCompareHeatmapMode] = useState<HeatmapMode>(initialRoute.compareHeatmapMode);
   const [isCompareHeatmapLoading, setIsCompareHeatmapLoading] = useState(false);
+  const [compareHeatmapError, setCompareHeatmapError] = useState<string | null>(null);
   const [drilldownPitchType, setDrilldownPitchType] = useState<string | null>(null);
   const [drilldownA, setDrilldownA] = useState<PitchResult[]>([]);
   const [drilldownB, setDrilldownB] = useState<PitchResult[]>([]);
@@ -2051,6 +2053,7 @@ function App() {
       if (requestId !== compareSearchRequestId.current) return null;
       compareMapRequest.current?.abort();
       setIsCompareHeatmapLoading(false);
+      setCompareHeatmapError(null);
       resetDrilldown();
       setAppliedCompareFilters(searchFilters);
       setCompareHeatmapMode(mode);
@@ -2331,6 +2334,7 @@ function App() {
     setCompareError(null);
     setCompareHeatmapA(null);
     setCompareHeatmapB(null);
+    setCompareHeatmapError(null);
     setComparisonName("");
     setComparisonSaveNotice("");
   }
@@ -3070,7 +3074,7 @@ function App() {
     compareMapRequest.current = new AbortController();
     const { signal } = compareMapRequest.current;
     setIsCompareHeatmapLoading(true);
-    setCompareError(null);
+    setCompareHeatmapError(null);
     try {
       const [periodA, periodB] = await Promise.all([
         getPitchHeatmap(comparePeriodPitchFilters(filters, "a"), mode, signal),
@@ -3081,9 +3085,7 @@ function App() {
       setCompareHeatmapB(periodB);
     } catch (error) {
       if (signal.aborted) return;
-      setCompareHeatmapA(null);
-      setCompareHeatmapB(null);
-      setCompareError(error instanceof Error ? error.message : "Compare heatmaps failed");
+      setCompareHeatmapError(error instanceof Error ? error.message : "Compare heatmaps failed");
     } finally {
       if (!signal.aborted) setIsCompareHeatmapLoading(false);
     }
@@ -3527,28 +3529,18 @@ function App() {
       }
 
       return (
-        <div className="comparison-panels">
-          <PitchHeatmap
-            collapsible={false}
-            heatmap={snapshot.heatmapA}
-            mode={snapshot.heatmapMode}
-            isLoading={isSnapshotHeatmapLoading}
-            onModeChange={(mode) => updateHomeCompareHeatmaps(answer, mode)}
-            pitcherHand={comparison.pitcher_hand}
-            subtitle={formatDateRange(comparison.period_a.start, comparison.period_a.end)}
-            title="Period 1 Heatmap"
-          />
-          <PitchHeatmap
-            collapsible={false}
-            heatmap={snapshot.heatmapB}
-            mode={snapshot.heatmapMode}
-            isLoading={isSnapshotHeatmapLoading}
-            onModeChange={(mode) => updateHomeCompareHeatmaps(answer, mode)}
-            pitcherHand={comparison.pitcher_hand}
-            subtitle={formatDateRange(comparison.period_b.start, comparison.period_b.end)}
-            title="Period 2 Heatmap"
-          />
-        </div>
+        <PairedPitchHeatmaps
+          first={{ heatmap: snapshot.heatmapA, title: "Period 1 Heatmap", dates: formatShortDateRange(comparison.period_a.start, comparison.period_a.end), pitcherHand: comparison.period_a.metrics.pitcher_hand }}
+          second={{ heatmap: snapshot.heatmapB, title: "Period 2 Heatmap", dates: formatShortDateRange(comparison.period_b.start, comparison.period_b.end), pitcherHand: comparison.period_b.metrics.pitcher_hand }}
+          mode={snapshot.heatmapMode}
+          isLoading={isSnapshotHeatmapLoading}
+          onModeChange={(mode) => updateHomeCompareHeatmaps(answer, mode)}
+          scope={[
+            searchFiltersPitcherName(snapshot.filters),
+            snapshot.filters.pitch_type ? snapshot.filters.pitch_type.split(",").map(formatPitchType).join(", ") : "All pitches",
+            snapshot.filters.batter_hand === "L" ? "vs left-handed batters" : snapshot.filters.batter_hand === "R" ? "vs right-handed batters" : "All batters",
+          ].join(" | ")}
+        />
       );
     }
 
@@ -4152,6 +4144,7 @@ function App() {
           compareHeatmapB,
           compareHeatmapMode,
           isCompareHeatmapLoading,
+          compareHeatmapError,
           loadCompareHeatmaps,
           updateCompareHeatmapMode,
           formatDateRange,

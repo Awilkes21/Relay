@@ -1,5 +1,5 @@
 import { canvasScale } from "../chartScale";
-import { useEffect, useId, useRef, useState, type PointerEvent } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type PointerEvent } from "react";
 import type { HeatmapMode, PitchHeatmapResponse } from "../api";
 import { formatPitchType } from "../pitchTypes";
 import { countLabel } from "../text";
@@ -11,7 +11,9 @@ type PitchHeatmapProps = {
   mode: HeatmapMode;
   isLoading: boolean;
   error?: string | null;
-  onModeChange: (mode: HeatmapMode) => void;
+  onModeChange?: (mode: HeatmapMode) => void;
+  preparedField?: DensityField | null;
+  sharedPeak?: number;
   pitcherHand?: string | null;
   subtitle?: string;
   title?: string;
@@ -46,6 +48,10 @@ const heatmapModes: Array<{ value: HeatmapMode; label: string }> = [
   { value: "in_zone", label: "In Zone" },
 ];
 
+export function heatmapModeLabel(mode: HeatmapMode) {
+  return heatmapModes.find(item => item.value === mode)?.label ?? "All Pitches";
+}
+
 const width = 560;
 const height = 460;
 const padding = 46;
@@ -55,6 +61,63 @@ const zoneTop = 3.5;
 const zoneBottom = 1.5;
 const zoneMiddle = (zoneTop + zoneBottom) / 2;
 const resizeHitWidth = 9;
+const sampleWidth = 260;
+const sampleHeight = 210;
+const plotWidth = width - padding * 2;
+const plotHeight = height - padding * 2;
+
+type DensityField = { values: Float32Array; peak: number };
+
+export function prepareHeatmap(heatmap: PitchHeatmapResponse | null): DensityField | null {
+  if (!heatmap?.total_count || !heatmap.cells.length) return null;
+  const values = new Float32Array(sampleWidth * sampleHeight);
+  const binWidth = plotWidth / heatmap.x_bins;
+  const binHeight = plotHeight / heatmap.z_bins;
+  const sigma = Math.max(binWidth, binHeight) * (heatmap.mode === "hard_contact" || heatmap.mode === "whiffs" ? 1.25 : 1.45);
+  const influence = sigma * 2.8;
+  const stepX = plotWidth / (sampleWidth - 1);
+  const stepY = plotHeight / (sampleHeight - 1);
+
+  for (const cell of heatmap.cells) {
+    const { centerX, centerY } = cellGeometry(cell, heatmap);
+    const x = centerX - padding;
+    const y = centerY - padding;
+    const xStart = Math.max(0, Math.ceil((x - influence) / stepX));
+    const xEnd = Math.min(sampleWidth - 1, Math.floor((x + influence) / stepX));
+    const yStart = Math.max(0, Math.ceil((y - influence) / stepY));
+    const yEnd = Math.min(sampleHeight - 1, Math.floor((y + influence) / stepY));
+    const horizontal = Array.from({ length: xEnd - xStart + 1 }, (_, i) =>
+      Math.exp(-((x - (i + xStart) * stepX) ** 2) / (2 * sigma * sigma)),
+    );
+    for (let row = yStart; row <= yEnd; row += 1) {
+      const weight = (cell.count / heatmap.total_count) * Math.exp(-((y - row * stepY) ** 2) / (2 * sigma * sigma));
+      for (let col = xStart; col <= xEnd; col += 1) {
+        values[row * sampleWidth + col] += weight * horizontal[col - xStart];
+      }
+    }
+  }
+
+  let peak = 0;
+  for (const value of values) peak = Math.max(peak, value);
+  return { values, peak };
+}
+
+export function HeatmapModeControls({ mode, onChange, label = "Heatmap mode" }: {
+  mode: HeatmapMode;
+  onChange: (mode: HeatmapMode) => void;
+  label?: string;
+}) {
+  return (
+    <div className="heatmap-mode-controls" role="group" aria-label={label}>
+      {heatmapModes.map(item => (
+        <button aria-pressed={mode === item.value} className={`heatmap-mode-button${mode === item.value ? " is-active" : ""}`}
+          key={item.value} onClick={() => { if (item.value !== mode) onChange(item.value); }} type="button">
+          {item.label}
+        </button>
+      ))}
+    </div>
+  );
+}
 
 function scaleX(value: number, heatmap: PitchHeatmapResponse) {
   const { x_min: xMin, x_max: xMax } = heatmap.domain;
@@ -121,14 +184,14 @@ function clamp(value: number, min: number, max: number) {
 function drawHeatmapCanvas(
   canvas: HTMLCanvasElement,
   heatmap: PitchHeatmapResponse,
-  mode: HeatmapMode,
+  field: DensityField | null,
+  sharedPeak?: number,
 ) {
   const context = canvas.getContext("2d");
   if (!context) return;
 
   const pixelRatio = window.devicePixelRatio || 1;
-  const plotWidth = width - padding * 2;
-  const plotHeight = height - padding * 2;
+  const mode = heatmap.mode;
   canvas.width = width * pixelRatio;
   canvas.height = height * pixelRatio;
   context.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
@@ -149,53 +212,19 @@ function drawHeatmapCanvas(
   context.lineWidth = 1;
   context.strokeRect(padding, padding, plotWidth, plotHeight);
 
-  if (heatmap.cells.length === 0) return;
-
-  const sampleWidth = 260;
-  const sampleHeight = 210;
-  const field = new Float32Array(sampleWidth * sampleHeight);
-  const binWidth = plotWidth / heatmap.x_bins;
-  const binHeight = plotHeight / heatmap.z_bins;
-  const baseSigma = Math.max(binWidth, binHeight);
-  const sigma = baseSigma * (mode === "hard_contact" || mode === "whiffs" ? 1.25 : 1.45);
-  const influenceRadius = sigma * 2.8;
-  const points = heatmap.cells.map((cell) => {
-    const geometry = cellGeometry(cell, heatmap);
-    return { x: geometry.centerX, y: geometry.centerY, weight: cell.count };
-  });
-  let maxValue = 0;
-
-  for (let y = 0; y < sampleHeight; y += 1) {
-    const canvasY = padding + (y / (sampleHeight - 1)) * plotHeight;
-    for (let x = 0; x < sampleWidth; x += 1) {
-      const canvasX = padding + (x / (sampleWidth - 1)) * plotWidth;
-      let value = 0;
-
-      for (const point of points) {
-        const dx = canvasX - point.x;
-        const dy = canvasY - point.y;
-        if (Math.abs(dx) > influenceRadius || Math.abs(dy) > influenceRadius) continue;
-        value += point.weight * Math.exp(-(dx * dx + dy * dy) / (2 * sigma * sigma));
-      }
-
-      const index = y * sampleWidth + x;
-      field[index] = value;
-      maxValue = Math.max(maxValue, value);
-    }
-  }
-
-  if (maxValue <= 0) return;
+  const maxValue = sharedPeak ?? field?.peak ?? 0;
+  if (!field || maxValue <= 0) return;
 
   const image = new ImageData(sampleWidth, sampleHeight);
-  for (let index = 0; index < field.length; index += 1) {
-    const normalized = field[index] / maxValue;
-    const cutoff = mode === "hard_contact" || mode === "whiffs" ? 0.09 : 0.065;
+  const cutoff = sharedPeak !== undefined ? 0 : mode === "hard_contact" || mode === "whiffs" ? 0.09 : 0.065;
+  for (let index = 0; index < field.values.length; index += 1) {
+    const normalized = field.values[index] / maxValue;
     const visibleValue = normalized <= cutoff ? 0 : (normalized - cutoff) / (1 - cutoff);
     const color = colorAt(Math.pow(visibleValue, 0.72));
     const alpha =
-      visibleValue <= 0
-        ? 0
-        : Math.min(232, 18 + Math.pow(visibleValue, 0.92) * 210);
+      sharedPeak !== undefined
+        ? Math.round(Math.pow(visibleValue, 0.92) * 228)
+        : visibleValue <= 0 ? 0 : Math.min(232, 18 + Math.pow(visibleValue, 0.92) * 210);
     const imageIndex = index * 4;
 
     image.data[imageIndex] = color[0];
@@ -337,14 +366,17 @@ function PitchHeatmap({
   isLoading,
   error,
   onModeChange,
+  preparedField,
+  sharedPeak,
   pitcherHand,
   subtitle,
   title = "Pitch Heatmap",
 }: PitchHeatmapProps) {
   const titleId = useId();
   const heatmap = response?.mode === mode ? response : null;
+  const field = useMemo(() => preparedField === undefined ? prepareHeatmap(heatmap) : preparedField, [heatmap, preparedField]);
   const cells = heatmap?.cells ?? [];
-  const modeLabel = heatmapModes.find((item) => item.value === mode)?.label ?? "All Pitches";
+  const modeLabel = heatmapModeLabel(mode);
   const sideLabels = horizontalSideLabels(pitcherHand);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const overlayRef = useRef<SVGSVGElement | null>(null);
@@ -368,8 +400,8 @@ function PitchHeatmap({
 
   useEffect(() => {
     if (!canvasRef.current || !heatmap) return;
-    drawHeatmapCanvas(canvasRef.current, heatmap, mode);
-  }, [heatmap, mode]);
+    drawHeatmapCanvas(canvasRef.current, heatmap, field, sharedPeak);
+  }, [heatmap, field, sharedPeak]);
 
   useEffect(() => {
     let frameId: number | null = null;
@@ -386,7 +418,7 @@ function PitchHeatmap({
       frameId = window.requestAnimationFrame(() => {
         timeoutId = window.setTimeout(() => {
           if (!canvasRef.current || !heatmap) return;
-          drawHeatmapCanvas(canvasRef.current, heatmap, mode);
+          drawHeatmapCanvas(canvasRef.current, heatmap, field, sharedPeak);
         }, 0);
       });
     }
@@ -401,7 +433,7 @@ function PitchHeatmap({
         window.clearTimeout(timeoutId);
       }
     };
-  }, [heatmap, mode]);
+  }, [heatmap, field, sharedPeak]);
 
   function pointerPoint(event: PointerEvent<SVGElement>) {
     const svg =
@@ -528,7 +560,9 @@ function PitchHeatmap({
               ? "Loading..."
               : error
                 ? "Unavailable"
-                : `${countLabel(heatmap?.total_count ?? 0, "located pitch")} | ${modeLabel.toLowerCase()}`}
+                : heatmap
+                  ? `${countLabel(heatmap.total_count, "located pitch")}${onModeChange ? ` | ${modeLabel.toLowerCase()}` : ""}`
+                  : "Not loaded"}
           </span>
           {collapsible ? (
             <button
@@ -547,30 +581,14 @@ function PitchHeatmap({
       </div>
 
       <div className="chart-body" id={`${titleId}-body`} hidden={collapsible && isCollapsed}>
-      <div className="heatmap-tools">
-        <div className="heatmap-mode-controls" aria-label="Heatmap mode">
-          {heatmapModes.map((item) => (
-            <button
-              aria-pressed={mode === item.value}
-              className={
-                mode === item.value
-                  ? "heatmap-mode-button is-active"
-                  : "heatmap-mode-button"
-              }
-              key={item.value}
-              onClick={() => onModeChange(item.value)}
-              type="button"
-            >
-              {item.label}
-            </button>
-          ))}
-        </div>
+      {onModeChange ? <div className="heatmap-tools">
+        <HeatmapModeControls mode={mode} onChange={onModeChange} />
         <div className="heatmap-legend" aria-label="Heatmap intensity legend">
           <span>Less</span>
           <div className="heatmap-gradient" />
           <span>More</span>
         </div>
-      </div>
+      </div> : null}
 
       <div className="strike-zone-frame">
         {heatmap ? (
@@ -678,7 +696,7 @@ function PitchHeatmap({
         {error ? (
           <div className="explorer-panel-status">
             <p role="status">{error}</p>
-            <button className="secondary-button" type="button" onClick={() => onModeChange(mode)}>Retry pitch heatmap</button>
+            {onModeChange ? <button className="secondary-button" type="button" onClick={() => onModeChange(mode)}>Retry pitch heatmap</button> : null}
           </div>
         ) : !isLoading && cells.length === 0 ? (
           <p className="chart-empty">No located pitches for this heatmap.</p>

@@ -40,11 +40,12 @@ Latest local preview: `http://127.0.0.1:8037/` (production build against the bun
 - Compact Compare tables sort by usage or measured change. Mix and Shape remember their own sort direction, and display sorting does not reorder the CSV. Reviewed both themes and confirmed the signed values and direction against the Skubal comparison.
 - Copied, bookmarked and saved comparisons restore the opened section and visible pitch types, including an intentionally empty pitch display. Display choices do not change the applied API filters. Old saved matchups still open, and sort order stays local. Verified with a fresh browser tab and reviewed 1280 px light and 360 px dark links to Period Heatmaps.
 - Escape now clears only the focused scatter plot or heatmap and returns focus to its plot. Paired maps have separate region and disclosure IDs; dismissing the comparison pitch drilldown returns focus to the pitch control. Verified by keyboard in real-data comparisons.
+- Compare and Ask Relay use one mode selector and a shared, sample-normalized density scale for paired heatmaps. Matchup scope, period dates and located counts remain visible; deep links offer a return to the section index. A browser fixture doubles the second sample and verifies that its canvas remains identical. The optimized renderer only accumulates each bin's local contribution, reuses the density field on theme change, and does not paint collapsed paired maps. A mode request failure is retriable in Compare without discarding the applied analysis. Reviewed real Skubal whiff maps (128 and 187 located pitches) at 1280 px light and 360 px dark.
 
 ## Next audits
 
-- Give paired heatmaps one shared mode control and a color scale that supports comparing location distributions without conflating sample size and density. Keep the analysis scope visible when entering from a deep link.
-- Check remaining repeated charts and provide a quick return to the comparison controls from deep-linked sections.
+- Audit Location Share Delta against the paired maps: verify smoothing, sample support, bin-level readouts and how the legend explains their relationship.
+- Review recovery and research navigation for repeated Ask Relay chart cards; extend return-to-index controls to other deep-linked comparison sections where they help.
 - Consolidate the styles touched by each pass; avoid unrelated CSS or backend changes.
 
 ## Verification checklist for each checkpoint
