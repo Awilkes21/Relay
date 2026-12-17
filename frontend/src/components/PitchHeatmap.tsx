@@ -403,19 +403,6 @@ function PitchHeatmap({
     };
   }, [heatmap, mode]);
 
-  useEffect(() => {
-    function clearSelection(event: KeyboardEvent) {
-      if (event.key === "Escape") {
-        setSelectionCircle(null);
-        setDraftCircle(null);
-        setBrushInteraction(null);
-      }
-    }
-
-    window.addEventListener("keydown", clearSelection);
-    return () => window.removeEventListener("keydown", clearSelection);
-  }, []);
-
   function pointerPoint(event: PointerEvent<SVGElement>) {
     const svg =
       event.currentTarget instanceof SVGSVGElement
@@ -523,7 +510,13 @@ function PitchHeatmap({
   }
 
   return (
-    <section className="chart-panel" aria-labelledby={titleId}>
+    <section className="chart-panel" aria-labelledby={titleId} onKeyDown={event => {
+      if (event.key !== "Escape" || event.defaultPrevented || (!selectionCircle && !brushInteraction)) return;
+      event.preventDefault();
+      setSelectionCircle(null);
+      cancelSelection();
+      overlayRef.current?.focus({ preventScroll: true });
+    }}>
       <div className="chart-heading collapsible-heading">
         <div>
           <h3 id={titleId}>{title}</h3>
@@ -540,6 +533,8 @@ function PitchHeatmap({
           {collapsible ? (
             <button
               aria-label={isCollapsed ? `Expand ${title}` : `Collapse ${title}`}
+              aria-controls={`${titleId}-body`}
+              aria-expanded={!isCollapsed}
               className="disclosure-button"
               onClick={() => setIsCollapsed((current) => !current)}
               title={isCollapsed ? "Expand" : "Collapse"}
@@ -551,7 +546,7 @@ function PitchHeatmap({
         </div>
       </div>
 
-      <div className="chart-body" hidden={collapsible && isCollapsed}>
+      <div className="chart-body" id={`${titleId}-body`} hidden={collapsible && isCollapsed}>
       <div className="heatmap-tools">
         <div className="heatmap-mode-controls" aria-label="Heatmap mode">
           {heatmapModes.map((item) => (
@@ -593,9 +588,8 @@ function PitchHeatmap({
               aria-describedby={cells.length ? `${titleId}-brush-instructions` : undefined}
               tabIndex={cells.length ? 0 : undefined}
               onKeyDown={(event) => {
-                if (!cells.length || event.altKey || event.ctrlKey || event.metaKey || !["Enter", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "+", "-", "Escape"].includes(event.key)) return;
+                if (!cells.length || event.altKey || event.ctrlKey || event.metaKey || !["Enter", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "+", "-"].includes(event.key)) return;
                 event.preventDefault();
-                if (event.key === "Escape") { setSelectionCircle(null); return; }
                 const circle = selectionCircle ?? { cx: width / 2, cy: height / 2, r: 55 };
                 const r = Math.min((height - padding * 2) / 2,
                   Math.max(minBrushRadius(heatmap), circle.r + (event.key === "+" ? 5 : event.key === "-" ? -5 : 0)));

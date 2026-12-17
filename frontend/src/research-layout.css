@@ -191,6 +191,7 @@ table thead th, .table-wrap table thead th.numeric {
 .compare-section-index { display: flex; flex-wrap: wrap; gap: 4px 12px; border-block: 1px solid var(--relay-border); margin: 14px 0; padding: 4px 0; }
 .compare-section-index .secondary-button { border-color: transparent; background: transparent; color: var(--relay-link); text-align: start; padding-inline: 7px; }
 .compare-section-index .secondary-button:hover { background: var(--relay-hover); text-decoration: underline; }
+.compare-section-index .secondary-button[aria-current="location"] { color: var(--relay-primary); border-bottom-color: currentColor; }
 .compare-table-modes { display: flex; gap: 3px; margin: 8px 0; }
 .compare-table-modes button { min-height: 34px; border: 1px solid var(--relay-border); border-radius: 4px; background: var(--relay-surface); color: var(--relay-text); padding: 4px 10px; font-size: 12px; }
 .compare-table-modes button[aria-pressed="true"] { border-color: var(--relay-primary); background: var(--relay-primary-soft); color: var(--relay-primary); }

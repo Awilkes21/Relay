@@ -10,6 +10,7 @@ import { countLabel } from "../text";
 import { COMPARISON_NAME_LIMIT } from "../savedComparisons";
 import type { PeriodMetrics, PitcherCompareResponse, PitchResult, SavedComparison } from "../api";
 import { COMPARE_SAMPLE_LIMIT } from "../comparisonPeriods";
+import { compareSectionForTarget, type CompareSection } from "../routes";
 
 type CompareViewContext = Record<string, any> & {
   activeCompareFilterList: any[];
@@ -25,6 +26,8 @@ type CompareViewContext = Record<string, any> & {
   pitchTypes: string[];
   savedComparisons: SavedComparison[];
   visiblePitchTypes: string[];
+  compareSection: CompareSection;
+  selectCompareSection: (section: CompareSection) => void;
 };
 
 type CompareViewProps = {
@@ -35,14 +38,15 @@ type CompareViewProps = {
 const strikeEventsDefinition = "Called and swinging strikes, fouls, foul bunts, foul tips and balls in play / all pitches. Excludes missed bunts.";
 const whiffsDefinition = "Swinging strikes, including blocked strikes, and missed bunts / all pitches, not swings.";
 
-const comparisonSections = [
-  ["Summary", "relay-compare-summary"],
-  ["Movement", "relay-compare-movement"],
-  ["Location delta", "relay-delta-heatmap"],
-  ["Heatmaps", "relay-period-heatmaps", "periodHeatmaps"],
-  ["Pitch changes", "relay-comparison-table", "diffTable"],
-  ["Period tables", "relay-period-tables", "periodTables"],
-] as const;
+const comparisonSections = {
+  summary: { label: "Summary", id: "relay-compare-summary" },
+  movement: { label: "Movement", id: "relay-compare-movement", needsPitch: true },
+  location_delta: { label: "Location delta", id: "relay-delta-heatmap" },
+  period_heatmaps: { label: "Heatmaps", id: "relay-period-heatmaps", disclosure: "periodHeatmaps" },
+  comparison_table: { label: "Pitch changes", id: "relay-comparison-table", needsPitch: true, disclosure: "diffTable" },
+  period_tables: { label: "Period tables", id: "relay-period-tables", needsPitch: true, disclosure: "periodTables" },
+} as const satisfies Record<CompareSection, { label: string; id: string; needsPitch?: true; disclosure?: "periodHeatmaps" | "diffTable" | "periodTables" }>;
+const sectionKeys = Object.keys(comparisonSections) as CompareSection[];
 
 const periodColumns = [
   ["Velo (mph)", "average_velocity", 1], ["Spin (rpm)", "average_spin_rate", 0],
@@ -156,6 +160,8 @@ function CompareView({ hidden, context }: CompareViewProps) {
     copyCurrentUrl,
     shareNotice,
     compareFocus,
+    compareSection,
+    selectCompareSection,
     lastAppliedQuery,
     focusedResultTarget
   } = context;
@@ -196,37 +202,17 @@ function CompareView({ hidden, context }: CompareViewProps) {
   }, [hasCompareHeatmaps]);
 
   useEffect(() => {
-    if (!activeFocusTarget || hidden) return;
-
-    const targetMap: Record<string, { id: string; section?: keyof typeof collapsedSections }> = {
-      summary: { id: "relay-compare-summary" },
-      movement: { id: "relay-compare-movement" },
-      movement_diff: { id: "relay-compare-movement" },
-      heatmap: { id: "relay-period-heatmaps", section: "periodHeatmaps" },
-      period_heatmaps: { id: "relay-period-heatmaps", section: "periodHeatmaps" },
-      location_delta: { id: "relay-delta-heatmap" },
-      table: { id: "relay-comparison-table", section: "diffTable" },
-      comparison_table: { id: "relay-comparison-table", section: "diffTable" },
-      period_tables: { id: "relay-period-tables", section: "periodTables" },
-      drilldown: { id: "relay-drilldown" },
-    };
-    const target = targetMap[activeFocusTarget];
-    if (!target) return;
-
-    if (target.section) {
-      setCollapsedSections((current) => ({
-        ...current,
-        [target.section as keyof typeof collapsedSections]: false,
-      }));
-    }
-
-    window.requestAnimationFrame(() => {
-      document.getElementById(target.id)?.scrollIntoView({
-        behavior: "smooth",
-        block: "start",
-      });
+    if (!activeFocusTarget || hidden || isComparing || !comparison) return;
+    const target = comparisonSections[compareSectionForTarget(activeFocusTarget)];
+    const disclosure = "disclosure" in target ? target.disclosure : undefined;
+    if (disclosure) setCollapsedSections(current => ({ ...current, [disclosure]: false }));
+    const frame = window.requestAnimationFrame(() => {
+      const section = document.getElementById(target.id);
+      section?.focus({ preventScroll: true });
+      section?.scrollIntoView({ behavior: "instant", block: "start" });
     });
-  }, [activeFocusTarget, compareFocus, hidden]);
+    return () => window.cancelAnimationFrame(frame);
+  }, [activeFocusTarget, compareFocus, hidden, isComparing, comparison]);
 
   useEffect(() => {
     const wantsHeatmaps =
@@ -271,8 +257,7 @@ function CompareView({ hidden, context }: CompareViewProps) {
     }));
   }
 
-  function jumpToSection(id: string, section?: keyof typeof collapsedSections) {
-    if (section) setCollapsedSections(current => ({ ...current, [section]: false }));
+  function jumpToSection(id: string) {
     window.requestAnimationFrame(() => {
       const target = document.getElementById(id);
       target?.focus({ preventScroll: true });
@@ -365,6 +350,12 @@ function CompareView({ hidden, context }: CompareViewProps) {
       title={formatPitchType(pitchType)}>
       {formatPitchType(pitchType)}
     </button>;
+  }
+
+  function closePitchDrilldown() {
+    const link = document.querySelector<HTMLButtonElement>(".compare-pitch-link[aria-expanded='true']");
+    resetDrilldown();
+    link?.focus();
   }
 
   const compactMode = pitchTableMode === "full" ? "mix" : pitchTableMode;
@@ -499,7 +490,7 @@ function CompareView({ hidden, context }: CompareViewProps) {
             </div>
             <div className="section-heading-actions">
               {shareNotice ? <span>{shareNotice}</span> : null}
-              <button className="secondary-button compact-action-button" onClick={copyCurrentUrl} type="button">
+              <button className="secondary-button compact-action-button" onClick={copyCurrentUrl} type="button" title="Copy applied comparison, section, and pitch display">
                 Copy Link
               </button>
             </div>
@@ -909,10 +900,13 @@ function CompareView({ hidden, context }: CompareViewProps) {
           {!isComparing && comparison ? (
             <>
               {!isFocusedResult && hasBothSamples ? <div className="compare-section-index" role="group" aria-label="Jump to comparison section">
-                {comparisonSections.map(([label, id, section]) => (
-                  ["relay-compare-movement", "relay-period-tables", "relay-comparison-table"].includes(id) && !visiblePitchTypes.length ? null :
-                    <button className="secondary-button" type="button" key={id} onClick={() => jumpToSection(id, section)}>{label}</button>
-                ))}
+                {sectionKeys.map(section => {
+                  const item = comparisonSections[section];
+                  return "needsPitch" in item && !visiblePitchTypes.length ? null :
+                    <button className="secondary-button" type="button" key={section}
+                      aria-current={compareSection === section ? "location" : undefined}
+                      onClick={() => selectCompareSection(section)}>{item.label}</button>;
+                })}
               </div> : null}
               {!hasBothSamples ? (
                 <div className="compare-empty-note" role="status">
@@ -1377,7 +1371,12 @@ function CompareView({ hidden, context }: CompareViewProps) {
               </div>
               ) : null}
               {drilldownPitchType && visiblePitchTypes.includes(drilldownPitchType) && shouldShowResult(["drilldown"]) ? (
-                <section className="compare-drilldown focus-scroll-target" id="relay-drilldown" tabIndex={-1} aria-labelledby="compare-drilldown-heading">
+                <section className="compare-drilldown focus-scroll-target" id="relay-drilldown" tabIndex={-1} aria-labelledby="compare-drilldown-heading"
+                  onKeyDown={event => {
+                    if (event.key !== "Escape" || event.defaultPrevented) return;
+                    event.preventDefault();
+                    closePitchDrilldown();
+                  }}>
                   <div className="chart-heading">
                     <div>
                       <h3 id="compare-drilldown-heading">{formatPitchType(drilldownPitchType)} Pitch Drilldown</h3>
@@ -1387,11 +1386,7 @@ function CompareView({ hidden, context }: CompareViewProps) {
                       className="icon-action-button"
                       aria-label="Clear pitch drilldown"
                       title="Clear pitch drilldown"
-                      onClick={() => {
-                        const link = document.querySelector<HTMLButtonElement>(".compare-pitch-link[aria-expanded='true']");
-                        resetDrilldown();
-                        link?.focus();
-                      }}
+                      onClick={closePitchDrilldown}
                       type="button"
                     >
                       <Icon name="x" />

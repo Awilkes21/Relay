@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { useScatterInspection } from "./useScatterInspection";
 import type { PitcherCompareResponse } from "../api";
 import { formatPitchType, pitchColor } from "../pitchTypes";
@@ -278,17 +278,6 @@ function CompareMovementChart({
     chartMode === "overlay" ? overlayRadius : sideRadius,
   );
 
-  useEffect(() => {
-    function clearSelection(event: KeyboardEvent) {
-      if (event.key === "Escape") {
-        setSelectedPitchType(null);
-      }
-    }
-
-    window.addEventListener("keydown", clearSelection);
-    return () => window.removeEventListener("keydown", clearSelection);
-  }, []);
-
   function pointX(point: MovementPoint, period: "A" | "B" = point.period) {
     const center = chartMode === "overlay" ? overlayCenterX : sideCenters[period];
     const radius = chartMode === "overlay" ? overlayRadius : sideRadius;
@@ -452,7 +441,12 @@ function CompareMovementChart({
   }
 
   return (
-    <section className="chart-panel" aria-labelledby={`${inspection.id}-title`}>
+    <section className="chart-panel" aria-labelledby={`${inspection.id}-title`} onKeyDown={event => {
+      if (event.key !== "Escape" || event.defaultPrevented || !selectedPitchType) return;
+      event.preventDefault();
+      setSelectedPitchType(null);
+      document.getElementById(`${inspection.id}-plot`)?.focus({ preventScroll: true });
+    }}>
       <div className="chart-heading collapsible-heading">
         <h3 id={`${inspection.id}-title`}>Movement Diff</h3>
         <div className="section-actions">

@@ -38,11 +38,13 @@ Latest local preview: `http://127.0.0.1:8037/` (production build against the bun
 - Compare drilldown calculates its metrics from the full period aggregates as before, but now requests raw rows only on expanding Pitch Samples, with 25 rows per side. The sample has independent loading, retry and empty states with no placeholder rows. Replaced eight metric cards with one table and contained raw table overflow at 360 px. For 2025 Skubal changeups in the April 1-June 1 window, one raw response shrank from 18.0 KB to 2.0 KB gzipped while its total remained 311 pitches.
 - Recoverable loading: retain the last successful pitcher index and snapshot on refresh failure, retry a failed profile season without showing a false zero, and keep Explorer's applied rows and URL if a rerun fails. Distinguish a missing cache, an empty index, and missing club fields, without displaying backend paths. Exercised network and HTTP failure paths and reviewed the profile retry UI at 360 px dark and 1280 px light.
 - Compact Compare tables sort by usage or measured change. Mix and Shape remember their own sort direction, and display sorting does not reorder the CSV. Reviewed both themes and confirmed the signed values and direction against the Skubal comparison.
+- Copied, bookmarked and saved comparisons restore the opened section and visible pitch types, including an intentionally empty pitch display. Display choices do not change the applied API filters. Old saved matchups still open, and sort order stays local. Verified with a fresh browser tab and reviewed 1280 px light and 360 px dark links to Period Heatmaps.
+- Escape now clears only the focused scatter plot or heatmap and returns focus to its plot. Paired maps have separate region and disclosure IDs; dismissing the comparison pitch drilldown returns focus to the pitch control. Verified by keyboard in real-data comparisons.
 
 ## Next audits
 
-- Audit residual duplicate IDs in repeated chart instances.
-- Review whether users can tell that copied URLs capture applied scope but omit view-only controls such as table sort, and decide which display choices merit sharing.
+- Give paired heatmaps one shared mode control and a color scale that supports comparing location distributions without conflating sample size and density. Keep the analysis scope visible when entering from a deep link.
+- Check remaining repeated charts and provide a quick return to the comparison controls from deep-linked sections.
 - Consolidate the styles touched by each pass; avoid unrelated CSS or backend changes.
 
 ## Verification checklist for each checkpoint

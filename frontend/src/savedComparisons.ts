@@ -1,5 +1,5 @@
 import type { HeatmapMode, SavedComparison } from "./api";
-import { initialCompareFilters } from "./routes";
+import { compareSectionForTarget, initialCompareFilters, readComparePitchDisplay } from "./routes";
 
 const KEY = "relay.savedComparisons";
 export const COMPARISON_NAME_LIMIT = 80;
@@ -24,6 +24,10 @@ export function readSavedComparisons(): SavedComparison[] {
         name: entry.name.trim().slice(0, COMPARISON_NAME_LIMIT),
         filters,
         heatmap_mode: mode,
+        presentation: entry.presentation && typeof entry.presentation === "object" ? {
+          section: compareSectionForTarget(typeof entry.presentation.section === "string" ? entry.presentation.section : null),
+          pitchTypes: readComparePitchDisplay(entry.presentation.pitchTypes),
+        } : undefined,
         created_at: typeof entry.created_at === "string" ? entry.created_at : "",
       }];
     });

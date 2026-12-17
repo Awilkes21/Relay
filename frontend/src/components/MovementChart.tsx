@@ -143,17 +143,6 @@ function MovementChart({ pitches, sampleLabel }: MovementChartProps) {
     setHoveredPitch(null);
   }, [pitches]);
 
-  useEffect(() => {
-    function clearSelection(event: KeyboardEvent) {
-      if (event.key === "Escape") {
-        setSelectedPitch(null);
-      }
-    }
-
-    window.addEventListener("keydown", clearSelection);
-    return () => window.removeEventListener("keydown", clearSelection);
-  }, []);
-
   function movementPoint(pitch: PlottedMovementPitch) {
     return {
       x: scaleX(pitch.horizontalBreak, domainMax),
@@ -165,6 +154,12 @@ function MovementChart({ pitches, sampleLabel }: MovementChartProps) {
     <section
       className={isExpanded ? "chart-panel chart-panel--expanded" : "chart-panel"}
       aria-labelledby={`${inspection.id}-title`}
+      onKeyDown={event => {
+        if (event.key !== "Escape" || event.defaultPrevented || !selectedPitch) return;
+        event.preventDefault();
+        setSelectedPitch(null);
+        document.getElementById(`${inspection.id}-plot`)?.focus({ preventScroll: true });
+      }}
     >
       <div className="chart-heading collapsible-heading">
         <div>
@@ -221,6 +216,7 @@ function MovementChart({ pitches, sampleLabel }: MovementChartProps) {
       <div className="strike-zone-frame">
         <svg
           aria-label="Pitch movement scatter plot"
+          id={`${inspection.id}-plot`}
           className="strike-zone-chart scatter-keyboard-plot"
           role="img"
           {...inspection.plotProps}

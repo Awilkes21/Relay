@@ -4,6 +4,24 @@ export type ActiveView = "home" | "data" | "profile" | "explorer" | "compare" | 
 export type TeamScope = { team: string; season: string };
 export type ProfileAnalysis = "Shape" | "Outcomes" | "Tracking";
 export type ExplorerTab = "overview" | "locations" | "movement" | "log";
+export type CompareSection = "summary" | "movement" | "location_delta" | "period_heatmaps" | "comparison_table" | "period_tables";
+export type ComparePresentation = { section: CompareSection; pitchTypes: string[] | null };
+export const defaultComparePresentation: ComparePresentation = { section: "summary", pitchTypes: null };
+
+export function compareSectionForTarget(target: string | null): CompareSection {
+  switch (target) {
+    case "movement_diff": case "movement": return "movement";
+    case "heatmap": case "period_heatmaps": return "period_heatmaps";
+    case "table": case "comparison_table": return "comparison_table";
+    case "location_delta": case "period_tables": return target;
+    default: return "summary";
+  }
+}
+
+export function readComparePitchDisplay(values: unknown): string[] | null {
+  if (!Array.isArray(values) || !values.every(code => typeof code === "string" && /^[A-Z0-9]{1,6}$/.test(code))) return null;
+  return [...new Set<string>(values)].slice(0, 40).sort();
+}
 
 export function explorerTabForTarget(target: string): ExplorerTab {
   if (target === "heatmap" || target === "strike_zone") return "locations";
@@ -55,6 +73,7 @@ export type RouteState = {
   explorerTab: ExplorerTab;
   teamScope: TeamScope;
   compareFilters: CompareFilters;
+  comparePresentation: ComparePresentation;
   profilePitcherId: string;
   profilePitcherName: string;
   profileSeason: string;
@@ -139,6 +158,10 @@ export function readRouteState(): RouteState {
     explorerTab: tab === "locations" || tab === "movement" || tab === "log" ? tab : "overview",
     teamScope: { team: params.get("team") ?? "", season: params.get("season") ?? "" },
     compareFilters: compareRoute.filters,
+    comparePresentation: {
+      section: compareSectionForTarget(params.get("section")),
+      pitchTypes: params.get("show_pitches") === "none" ? [] : readComparePitchDisplay(params.get("show_pitches")?.split(",")),
+    },
     profilePitcherId: params.get("pitcher_id") ?? "",
     profilePitcherName: params.get("pitcher_name") ?? "",
     profileSeason: params.get("season") ?? "",
@@ -181,6 +204,7 @@ export function routeUrl(
   profileBucket: "game" | "month",
   explorerTab: ExplorerTab = "overview",
   teamScope?: TeamScope,
+  comparePresentation = defaultComparePresentation,
 ) {
   const params = new URLSearchParams();
   if (activeView !== "home") params.set("view", activeView);
@@ -194,6 +218,10 @@ export function routeUrl(
   if (activeView === "compare") {
     appendFilterParams(params, compareFilters, initialCompareFilters);
     if (compareHeatmapMode !== "all") params.set("mode", compareHeatmapMode);
+    if (comparePresentation.section !== "summary") params.set("section", comparePresentation.section);
+    if (comparePresentation.pitchTypes !== null) {
+      params.set("show_pitches", comparePresentation.pitchTypes.length ? comparePresentation.pitchTypes.join(",") : "none");
+    }
   }
 
   if (activeView === "teams" && teamScope) {

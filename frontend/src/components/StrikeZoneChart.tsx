@@ -449,18 +449,6 @@ function StrikeZoneChart({ pitches, sampleLabel }: StrikeZoneChartProps) {
     setDensityMode(plottedPitches.length > 150 ? "on" : "off");
   }, [pitches]);
 
-  useEffect(() => {
-    function clearSelection(event: KeyboardEvent) {
-      if (event.key === "Escape") {
-        setSelectedPitch(null);
-        setSelectedBucket(null);
-      }
-    }
-
-    window.addEventListener("keydown", clearSelection);
-    return () => window.removeEventListener("keydown", clearSelection);
-  }, []);
-
   function pitchPoint(pitch: PlottedPitch) {
     return {
       x: scaleX(pitcherViewX(pitch.plate_x), domain),
@@ -519,6 +507,13 @@ function StrikeZoneChart({ pitches, sampleLabel }: StrikeZoneChartProps) {
     <section
       className={isExpanded ? "chart-panel chart-panel--expanded" : "chart-panel"}
       aria-labelledby={`${inspection.id}-title`}
+      onKeyDown={event => {
+        if (event.key !== "Escape" || event.defaultPrevented || (!selectedPitch && !selectedBucket)) return;
+        event.preventDefault();
+        setSelectedPitch(null);
+        setSelectedBucket(null);
+        document.getElementById(`${inspection.id}-plot`)?.focus({ preventScroll: true });
+      }}
     >
       <div className="chart-heading collapsible-heading">
         <div>
@@ -616,6 +611,7 @@ function StrikeZoneChart({ pitches, sampleLabel }: StrikeZoneChartProps) {
       <div className="strike-zone-frame">
         <svg
           aria-label="Strike zone pitch location scatter plot"
+          id={`${inspection.id}-plot`}
           className="strike-zone-chart scatter-keyboard-plot"
           role="img"
           {...inspection.plotProps}

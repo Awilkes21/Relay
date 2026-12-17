@@ -4,6 +4,63 @@ import { readFile } from 'node:fs/promises';
 const compare = '/?view=compare&pitcher_name=Tarik+Skubal&a_start=2024-04-01&a_end=2024-06-01&b_start=2025-04-01&b_end=2025-06-01';
 const matchup = compare.replace('a_start=2024-04-01&a_end=2024-06-01', 'a_start=2025-04-01&a_end=2025-09-01') + '&b_pitcher_id=592332';
 
+test('a copied comparison restores the section and pitch display without changing the search scope', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.goto(compare);
+  const display = page.locator('.display-pitch-filter-row');
+  await display.getByRole('button', { name: 'Clear', exact: true }).click();
+  await display.getByRole('button', { name: 'Changeup', exact: true }).click();
+  await page.getByRole('group', { name: 'Jump to comparison section' }).getByRole('button', { name: 'Pitch changes' }).click();
+  await page.getByRole('button', { name: 'Copy Link' }).click();
+  await expect(page.getByText('Link copied')).toBeVisible();
+  const url = new URL(await page.evaluate(() => navigator.clipboard.readText()));
+  expect(url.searchParams.get('section')).toBe('comparison_table');
+  expect(url.searchParams.get('show_pitches')).toBe('CH');
+  expect(url.searchParams.has('pitch_type')).toBe(false);
+  const newTab = await context.newPage();
+  try {
+    const sent = newTab.waitForRequest(r => new URL(r.url()).pathname === '/compare/pitcher');
+    await newTab.goto(url.href);
+    const api = new URL((await sent).url());
+    expect(api.searchParams.has('show_pitches')).toBe(false);
+    expect(api.searchParams.has('section')).toBe(false);
+    await expect(newTab.locator('#relay-comparison-table')).toBeFocused();
+    await expect(newTab.locator('.comparison-table tbody tr')).toHaveCount(1);
+    await expect(newTab.locator('.comparison-table tbody th')).toHaveText('Changeup');
+  } finally {
+    await newTab.close();
+  }
+  await display.getByRole('button', { name: 'Clear', exact: true }).click();
+  await page.reload();
+  await expect(page).toHaveURL(/show_pitches=none/);
+  await expect(page.getByText('No pitch types selected.')).toBeVisible();
+  await expect(page.locator('.comparison-table')).toHaveCount(0);
+});
+
+test('paired comparison heatmaps have independent regions and keyboard selection', async ({ page }) => {
+  await page.goto(compare + '&section=period_heatmaps');
+  const first = page.getByRole('region', { name: 'Period 1 Heatmap' });
+  const second = page.getByRole('region', { name: 'Period 2 Heatmap' });
+  for (const chart of [first, second]) {
+    const plot = chart.getByRole('img', { name: 'Pitch location heatmap' });
+    await plot.press('Enter');
+    const instructions = await plot.getAttribute('aria-describedby');
+    expect(instructions).toBeTruthy();
+    expect(await chart.evaluate((element, id) => [...element.querySelectorAll('[id]')].some(node => node.id === id), instructions)).toBe(true);
+    await expect(chart.getByRole('region', { name: 'Selected heatmap area' })).toBeVisible();
+  }
+  const close = second.getByRole('button', { name: 'Clear selection' });
+  await close.press('Escape');
+  await expect(second.getByRole('img', { name: 'Pitch location heatmap' })).toBeFocused();
+  await expect(second.getByRole('region', { name: 'Selected heatmap area' })).toHaveCount(0);
+  await expect(first.getByRole('region', { name: 'Selected heatmap area' })).toBeVisible();
+  expect(await page.evaluate(() => {
+    const ids = [...document.querySelectorAll('[id]')].map(element => element.id);
+    return ids.filter((id, index) => ids.indexOf(id) !== index);
+  })).toEqual([]);
+});
+
 test('draft comparison dates do not replace results or links until a successful run', async ({ page, context }) => {
   await page.goto(matchup);
   await expect(page.locator('.compare-context')).toContainText('Kevin Gausman');
@@ -265,6 +322,10 @@ test('opening an indexed player below the fold resets scroll and transfers focus
 
 test('saved matchups open from a blank workspace with their mode and can be removed', async ({ page }) => {
   await page.goto(matchup + '&mode=whiffs');
+  const display = page.locator('.display-pitch-filter-row');
+  await display.getByRole('button', { name: 'Clear', exact: true }).click();
+  await display.getByRole('button', { name: 'Changeup', exact: true }).click();
+  await page.getByRole('group', { name: 'Jump to comparison section' }).getByRole('button', { name: 'Period tables' }).click();
   await page.locator('.matchup-save summary').click();
   const name = page.getByRole('textbox', { name: 'Comparison name' });
   await name.fill('Lefty vs righty');
@@ -280,6 +341,9 @@ test('saved matchups open from a blank workspace with their mode and can be remo
   expect(response.chart_data.heatmap_mode).toBe('whiffs');
   expect(response.period_b.pitcher_id).toBe(592332);
   await expect(page).toHaveURL(/mode=whiffs/);
+  await expect(page).toHaveURL(/section=period_tables&show_pitches=CH/);
+  await expect(page.locator('#relay-period-tables')).toBeFocused();
+  await expect(page.getByRole('region', { name: 'Kevin Gausman pitch metrics' }).getByRole('rowheader')).toHaveText('Changeup');
   await page.getByRole('button', { name: 'Open Kevin Gausman profile' }).click();
   await expect(page.locator('.profile-hero h3')).toHaveText('Kevin Gausman | 2025');
   await page.goBack();

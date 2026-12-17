@@ -373,6 +373,7 @@ export type SavedComparison = {
   name: string;
   filters: CompareFilters;
   heatmap_mode: HeatmapMode;
+  presentation?: import("./routes").ComparePresentation;
   created_at: string;
 };
 

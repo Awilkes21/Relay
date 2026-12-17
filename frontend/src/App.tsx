@@ -53,7 +53,7 @@ import { displayPitcherName, exactPitcherMatch, resolvePitcher } from "./pitcher
 import "./App.css";
 import "./workspace.css";
 
-import { initialFilters, initialCompareFilters, routeUrl, readRouteState, explorerTabForTarget, type ActiveView, type ExplorerTab, type ProfileAnalysis, type RouteState } from "./routes";
+import { initialFilters, initialCompareFilters, routeUrl, readRouteState, explorerTabForTarget, compareSectionForTarget, defaultComparePresentation, type ComparePresentation, type ActiveView, type ExplorerTab, type ProfileAnalysis, type RouteState } from "./routes";
 import { availableSeasons, COMPARE_SAMPLE_LIMIT, compareFiltersWithPreset, compareFiltersWithSeasonYears, swapComparePeriods, type ComparePreset } from "./comparisonPeriods";
 import { COMPARISON_NAME_LIMIT, readSavedComparisons, writeSavedComparisons } from "./savedComparisons";
 
@@ -722,7 +722,7 @@ function App() {
   );
   const [isComparing, setIsComparing] = useState(false);
   const [compareError, setCompareError] = useState<string | null>(null);
-  const [comparePitchTypes, setComparePitchTypes] = useState<string[]>([]);
+  const [comparePresentation, setComparePresentation] = useState(initialRoute.comparePresentation);
   const [compareHeatmapA, setCompareHeatmapA] = useState<PitchHeatmapResponse | null>(null);
   const [compareHeatmapB, setCompareHeatmapB] = useState<PitchHeatmapResponse | null>(null);
   const [compareHeatmapMode, setCompareHeatmapMode] = useState<HeatmapMode>(initialRoute.compareHeatmapMode);
@@ -864,6 +864,7 @@ function App() {
       profileBucket,
       explorerTab,
       teamScope,
+      comparePresentation,
     );
   }
 
@@ -881,7 +882,7 @@ function App() {
     }
     previousView.current = activeView;
     restoringHistory.current = false;
-  }, [activeView, appliedPitchFilters, appliedCompareFilters, profilePitcherId, profilePitcherName, profileSeason, profilePitchType, heatmapMode, compareHeatmapMode, profileAnalysis, profileBucket, explorerTab, teamScope]);
+  }, [activeView, appliedPitchFilters, appliedCompareFilters, profilePitcherId, profilePitcherName, profileSeason, profilePitchType, heatmapMode, compareHeatmapMode, profileAnalysis, profileBucket, explorerTab, teamScope, comparePresentation]);
 
   useEffect(() => {
     function applyRouteFromHistory() {
@@ -902,6 +903,7 @@ function App() {
       if (route.activeView === "compare") {
         setCompareHeatmapMode(route.compareHeatmapMode);
         invalidateComparison();
+        setComparePresentation(route.comparePresentation);
         setCompareFilters(route.compareFilters);
         setAppliedCompareFilters(route.hasCompareFilters ? route.compareFilters : null);
         setPresetSeason(route.compareFilters.b_end.slice(0, 4));
@@ -962,21 +964,10 @@ function App() {
       else if (scope.b_pitcher_id && !pitchers.some(({ pitcher }) => String(pitcher) === scope.b_pitcher_id)) {
         setCompareError("The second pitcher in this link is not in the current cache. Choose another pitcher.");
       } else if (scope.a_start && scope.a_end && scope.b_start && scope.b_end) {
-        void runCompareSearch(scope, route.compareHeatmapMode);
+        void runCompareSearch(scope, route.compareHeatmapMode, route.comparePresentation);
       }
     }
   }
-
-  useEffect(() => {
-    function clearSelection(event: KeyboardEvent) {
-      if (event.key === "Escape") {
-        resetDrilldown();
-      }
-    }
-
-    window.addEventListener("keydown", clearSelection);
-    return () => window.removeEventListener("keydown", clearSelection);
-  }, []);
 
   async function refreshCacheData() {
     cacheRequest.current?.abort();
@@ -1776,9 +1767,10 @@ function App() {
   }
 
   function triggerCompareFocus(target: string) {
-    if (target) {
-      setCompareFocus({ target, nonce: Date.now() });
-    }
+    if (!target) return;
+    const section = compareSectionForTarget(target);
+    setComparePresentation(current => current.section === section ? current : { ...current, section });
+    setCompareFocus({ target: section, nonce: Date.now() });
   }
 
   function appendHomeAnswer(answer: Omit<HomeAnswer, "id" | "createdAt">) {
@@ -2022,7 +2014,7 @@ function App() {
     } };
   }
 
-  async function runCompareSearch(searchFilters: CompareFilters, mode = compareHeatmapMode): Promise<CompareAnswerSnapshot | null> {
+  async function runCompareSearch(searchFilters: CompareFilters, mode = compareHeatmapMode, presentation = defaultComparePresentation): Promise<CompareAnswerSnapshot | null> {
     searchFilters = completePitcherName(searchFilters);
     if (searchFilters.b_pitcher_id && !pitchers.some(p => String(p.pitcher) === searchFilters.b_pitcher_id)) {
       setCompareError("Choose a cached second pitcher.");
@@ -2063,8 +2055,13 @@ function App() {
       setAppliedCompareFilters(searchFilters);
       setCompareHeatmapMode(mode);
       const nextPitchTypes = collectPitchTypes(response);
+      const displayed = presentation.pitchTypes === null ? nextPitchTypes : nextPitchTypes.filter(type => presentation.pitchTypes?.includes(type));
+      const hasBoth = Boolean(response.period_a.metrics.pitch_count && response.period_b.metrics.pitch_count);
+      const needsVisiblePitch = ["movement", "comparison_table", "period_tables"].includes(presentation.section);
+      const section = !hasBoth || (!displayed.length && needsVisiblePitch) ? "summary" : presentation.section;
+      setComparePresentation({ section, pitchTypes: displayed.length === nextPitchTypes.length ? null : [...displayed].sort() });
+      setCompareFocus(section === "summary" ? null : { target: section, nonce: Date.now() });
       setComparison(response);
-      setComparePitchTypes(nextPitchTypes);
       setCompareHeatmapA(response.chart_data?.heatmaps.period_a ?? null);
       setCompareHeatmapB(response.chart_data?.heatmaps.period_b ?? null);
       setAskNotice(null);
@@ -2074,7 +2071,7 @@ function App() {
         heatmapA: response.chart_data?.heatmaps.period_a ?? null,
         heatmapB: response.chart_data?.heatmaps.period_b ?? null,
         heatmapMode: mode,
-        visiblePitchTypes: nextPitchTypes,
+        visiblePitchTypes: displayed,
       };
     } catch (error) {
       if (requestId !== compareSearchRequestId.current) return null;
@@ -2131,9 +2128,9 @@ function App() {
         const result = snapshot?.comparison;
         if (shouldFocusAnswer && snapshot) {
           appendHomeAnswer({ view: "compare", target: focus, query: queryText, compare: snapshot });
-        } else if (!shouldFocusAnswer) {
+        } else if (!shouldFocusAnswer && result?.period_a.metrics.pitch_count && result.period_b.metrics.pitch_count) {
           triggerCompareFocus(focus || "summary");
-        } else {
+        } else if (shouldFocusAnswer) {
           setAskNotice("Comparison couldn't be loaded. Try again or open Compare.");
         }
         if (!result) return "not_loaded";
@@ -2327,7 +2324,8 @@ function App() {
     compareMapRequest.current?.abort();
     setIsCompareHeatmapLoading(false);
     resetDrilldown();
-    setComparePitchTypes([]);
+    setComparePresentation(defaultComparePresentation);
+    setCompareFocus(null);
     setIsComparing(false);
     setComparison(null);
     setCompareError(null);
@@ -3152,10 +3150,10 @@ function App() {
     await runCompareSearch(compareFilters);
   }
 
-  function runComparisonFromControls(scope: CompareFilters, mode = compareHeatmapMode) {
+  function runComparisonFromControls(scope: CompareFilters, mode = compareHeatmapMode, presentation = defaultComparePresentation) {
     setLastAppliedQuery("");
     setCompareFocus(null);
-    void runCompareSearch(scope, mode);
+    void runCompareSearch(scope, mode, presentation);
   }
 
   function swapComparison() {
@@ -3175,9 +3173,19 @@ function App() {
     [comparison],
   );
   const visiblePitchTypes = useMemo(
-    () => pitchTypes.filter((pitchType) => comparePitchTypes.includes(pitchType)),
-    [comparePitchTypes, pitchTypes],
+    () => comparePresentation.pitchTypes === null ? pitchTypes : pitchTypes.filter(type => comparePresentation.pitchTypes?.includes(type)),
+    [comparePresentation.pitchTypes, pitchTypes],
   );
+  function updateComparePitchDisplay(update: string[] | ((current: string[]) => string[])) {
+    setComparePresentation(current => {
+      const displayed = typeof update === "function" ? update(current.pitchTypes ?? pitchTypes) : update;
+      const hideSection = !displayed.length && ["movement", "comparison_table", "period_tables"].includes(current.section);
+      return {
+        section: hideSection ? "summary" : current.section,
+        pitchTypes: displayed.length === pitchTypes.length ? null : [...displayed].sort(),
+      };
+    });
+  }
   const topUsageDelta = useMemo(
     () =>
       comparison
@@ -3334,9 +3342,10 @@ function App() {
       setCompareHeatmapA(answer.compare.heatmapA);
       setCompareHeatmapB(answer.compare.heatmapB);
       setCompareHeatmapMode(answer.compare.heatmapMode);
-      setComparePitchTypes(answer.compare.visiblePitchTypes);
+      const allVisible = answer.compare.comparison && collectPitchTypes(answer.compare.comparison).length === answer.compare.visiblePitchTypes.length;
+      setComparePresentation({ section: compareSectionForTarget(answer.target), pitchTypes: allVisible ? null : [...answer.compare.visiblePitchTypes].sort() });
       setLastAppliedQuery(answer.query);
-      setCompareFocus({ target: answer.target, nonce: Date.now() });
+      triggerCompareFocus(answer.target);
       navigateToView("compare");
     }
   }
@@ -3626,6 +3635,7 @@ function App() {
         name,
         filters: appliedCompareFilters,
         heatmap_mode: compareHeatmapMode,
+        presentation: comparePresentation,
         created_at: new Date().toISOString(),
       },
       ...savedComparisons,
@@ -4123,16 +4133,18 @@ function App() {
           removeSavedComparison: (id: string) => persistComparisons(
             savedComparisons.filter(item => item.id !== id), "Comparison removed.",
           ),
-          openSavedComparison: (saved: SavedComparison) => runComparisonFromControls(saved.filters, saved.heatmap_mode),
+          openSavedComparison: (saved: SavedComparison) => runComparisonFromControls(saved.filters, saved.heatmap_mode, saved.presentation),
           swapComparison,
           clearComparisonScope: () => runComparisonFromControls({ ...resultCompareFilters, pitch_type: "", batter_hand: "" }),
           downloadCsv,
           visiblePitchTypes,
           savedComparisons,
           setCompareFilters,
-          setComparePitchTypes,
+          setComparePitchTypes: updateComparePitchDisplay,
           pitchTypes,
-          comparePitchTypes,
+          comparePitchTypes: visiblePitchTypes,
+          compareSection: comparePresentation.section,
+          selectCompareSection: triggerCompareFocus,
           topUsageDelta,
           formatDelta,
           formatDeltaWithUnit,
