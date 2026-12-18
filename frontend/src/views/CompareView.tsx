@@ -3,6 +3,8 @@ import CompareDeltaHeatmap from "../components/CompareDeltaHeatmap";
 import CompareMovementChart from "../components/CompareMovementChart";
 import PairedPitchHeatmaps from "../components/PairedPitchHeatmaps";
 import ResearchLink from "../components/ResearchLink";
+import ResearchActions from "../components/ResearchActions";
+import type { BookmarkAction } from "../components/BookmarkButton";
 import Icon from "../components/Icon";
 import LoadingSkeleton from "../components/LoadingSkeleton";
 import PitcherCombobox from "../components/PitcherCombobox";
@@ -28,6 +30,7 @@ type CompareViewContext = Record<string, any> & {
   savedComparisons: SavedComparison[];
   visiblePitchTypes: string[];
   compareSection: CompareSection;
+  bookmark?: BookmarkAction;
   selectCompareSection: (section: CompareSection) => void;
 };
 
@@ -161,8 +164,8 @@ function CompareView({ hidden, context }: CompareViewProps) {
     formatBatter,
     formatDescription,
     formatEvent,
-    copyCurrentUrl,
-    shareNotice,
+    shareHref,
+    bookmark,
     compareFocus,
     compareSection,
     selectCompareSection,
@@ -487,17 +490,10 @@ function CompareView({ hidden, context }: CompareViewProps) {
         aria-labelledby="compare-title"
         hidden={hidden}
       >
-          <div className="section-heading">
-            <div>
-              <h2 id="compare-title">Pitcher Compare</h2>
-              <p>Pitch mix, movement, and outcomes across pitchers or periods.</p>
-            </div>
-            <div className="section-heading-actions">
-              {shareNotice ? <span>{shareNotice}</span> : null}
-              <button className="secondary-button compact-action-button" onClick={copyCurrentUrl} type="button" title="Copy applied comparison, section, and pitch display">
-                Copy Link
-              </button>
-            </div>
+          <div className="section-heading section-heading--share">
+            <h2 id="compare-title">Compare</h2>
+            <ResearchActions href={shareHref} bookmark={bookmark} />
+            <p>Pitch mix, movement, and outcomes across pitchers or periods.</p>
           </div>
 
           {lastAppliedQuery ? (

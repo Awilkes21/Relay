@@ -763,7 +763,6 @@ function App() {
   const [homeHeatmapRequests, setHomeHeatmapRequests] = useState<Record<string, HomeHeatmapRequest>>({});
   const homeMapRequests = useRef(new Map<string, AbortController>());
   const [didAutoRunRoute, setDidAutoRunRoute] = useState(false);
-  const [shareNotice, setShareNotice] = useState("");
   const [researchBookmarks, setResearchBookmarks] = useState(readResearchBookmarks);
   const [researchFilter, setResearchFilter] = useState("");
   const [bookmarkNotice, setBookmarkNotice] = useState("");
@@ -2057,17 +2056,6 @@ function App() {
   function applyNoResultsSuggestion(suggestion: NoResultsSuggestion) {
     setLastAppliedQuery("");
     void runPitchSearch(suggestion.filters, heatmapMode);
-  }
-
-  async function copyCurrentUrl() {
-    const url = new URL(researchUrl(activeView).split("#")[0], window.location.origin).href;
-    try {
-      await navigator.clipboard.writeText(url);
-      setShareNotice("Link copied");
-    } catch {
-      setShareNotice("Copy failed");
-    }
-    window.setTimeout(() => setShareNotice(""), 1800);
   }
 
   function changeResearchBookmarks(items: ResearchBookmark[], notice: string) {
@@ -4154,7 +4142,7 @@ function App() {
 
       {activeView === "teams" ? <TeamView
         scope={teamScope} onScopeChange={setTeamScope}
-        copyLink={copyCurrentUrl} shareNotice={shareNotice}
+        shareHref={researchUrl("teams").split("#")[0]}
         makeBookmark={researchBookmarkAction}
         onOpenPitcher={(id, team, season, view) => {
           const pitcher = pitchers.find(candidate => candidate.pitcher === id);
@@ -4206,8 +4194,7 @@ function App() {
           openProfileInExplorer,
           openProfileInCompare,
           openTeamSeason,
-          copyCurrentUrl,
-          shareNotice,
+          shareHref: researchUrl("profile").split("#")[0],
         }}
       /> : null}
 
@@ -4289,8 +4276,7 @@ function App() {
           noResultsDiagnostics,
           noResultsSuggestions,
           applyNoResultsSuggestion,
-          copyCurrentUrl,
-          shareNotice,
+          shareHref: researchUrl("explorer").split("#")[0],
           explorerFocus,
           lastAppliedQuery: activeView === "explorer" ? lastAppliedQuery : "",
         }}
@@ -4381,8 +4367,12 @@ function App() {
           formatBatter,
           formatDescription,
           formatEvent,
-          copyCurrentUrl,
-          shareNotice,
+          shareHref: researchUrl("compare").split("#")[0],
+          bookmark: comparison && appliedCompareFilters ? researchBookmarkAction(
+            [resultFirstPitcher, resultSecondPitcher].filter(Boolean).map(pitcher => formatPersonName(pitcher?.player_name)).join(" vs ") || "Pitcher Compare",
+            ["Compare", formatShortDateRange(appliedCompareFilters.a_start, appliedCompareFilters.a_end),
+              formatShortDateRange(appliedCompareFilters.b_start, appliedCompareFilters.b_end), focusLabel(comparePresentation.section)].join(" / "),
+          ) : undefined,
           compareFocus,
           lastAppliedQuery: activeView === "compare" ? lastAppliedQuery : "",
           focusedResultTarget: ""

@@ -6,7 +6,8 @@ import Icon from "../components/Icon";
 import LoadingSkeleton from "../components/LoadingSkeleton";
 import NoResultsSuggestions, { type NoResultsSuggestion } from "../components/NoResultsSuggestions";
 import TeamLink from "../components/TeamLink";
-import BookmarkButton, { type BookmarkAction } from "../components/BookmarkButton";
+import ResearchActions from "../components/ResearchActions";
+import type { BookmarkAction } from "../components/BookmarkButton";
 import ResearchTable from "../components/ResearchTable";
 import ResearchLink from "../components/ResearchLink";
 import type { PitchFilters, PitchResult } from "../api";
@@ -120,9 +121,8 @@ function PitchExplorerView({ hidden, context }: PitchExplorerViewProps) {
     noResultsDiagnostics,
     noResultsSuggestions,
     applyNoResultsSuggestion,
-    copyCurrentUrl,
+    shareHref,
     bookmark,
-    shareNotice,
     explorerFocus,
     lastAppliedQuery,
   } = context;
@@ -329,18 +329,10 @@ function PitchExplorerView({ hidden, context }: PitchExplorerViewProps) {
         aria-labelledby="pitch-explorer-title"
         hidden={hidden}
       >
-        <div className="section-heading">
-          <div>
-            <h2 id="pitch-explorer-title">Pitch Explorer</h2>
-            <p>Statcast pitch locations, movement, and outcomes.</p>
-          </div>
-          <div className="section-heading-actions">
-            {shareNotice ? <span>{shareNotice}</span> : null}
-            <BookmarkButton action={bookmark} />
-            <button className="secondary-button compact-action-button" onClick={copyCurrentUrl} type="button">
-              Copy Link
-            </button>
-          </div>
+        <div className="section-heading section-heading--share">
+          <h2 id="pitch-explorer-title">Pitch Explorer</h2>
+          <ResearchActions href={shareHref} bookmark={bookmark} />
+          <p>Statcast pitch locations, movement, and outcomes.</p>
         </div>
 
         {lastAppliedQuery ? (

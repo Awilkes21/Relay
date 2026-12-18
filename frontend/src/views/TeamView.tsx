@@ -1,7 +1,8 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { getTeamCoverage, getTeamProfile, type TeamCoverage, type TeamProfile } from "../api";
 import LoadingSkeleton from "../components/LoadingSkeleton";
-import BookmarkButton, { type BookmarkAction } from "../components/BookmarkButton";
+import ResearchActions from "../components/ResearchActions";
+import type { BookmarkAction } from "../components/BookmarkButton";
 import TeamLink from "../components/TeamLink";
 import ResearchLink from "../components/ResearchLink";
 import { formatPitchTypeWithCode, pitchColor } from "../pitchTypes";
@@ -13,9 +14,8 @@ import { displayPitcherName } from "../pitcherNames";
 type Props = {
   scope: TeamScope;
   onScopeChange: (scope: TeamScope) => void;
-  copyLink: () => void;
+  shareHref: string;
   makeBookmark: (title: string, detail: string) => BookmarkAction;
-  shareNotice: string;
   onOpenPitcher: (id: number, team: string, season: string, view: "profile" | "explorer") => void;
   pitchersReady: boolean;
 };
@@ -38,7 +38,7 @@ function SortMark({ descending }: { descending: boolean }) {
   return <span aria-hidden="true" className="team-sort-mark">{descending ? "\u2193" : "\u2191"}</span>;
 }
 
-export default function TeamView({ scope, onScopeChange, copyLink, shareNotice, onOpenPitcher, pitchersReady, makeBookmark }: Props) {
+export default function TeamView({ scope, onScopeChange, shareHref, onOpenPitcher, pitchersReady, makeBookmark }: Props) {
   const [coverageResponse, setCoverageResponse] = useState<Awaited<ReturnType<typeof getTeamCoverage>> | null>(null);
   const coverage: TeamCoverage[] | null = coverageResponse?.results ?? null;
   const missingTeamFields = Boolean(coverageResponse?.missing_fields?.length);
@@ -120,16 +120,11 @@ export default function TeamView({ scope, onScopeChange, copyLink, shareNotice, 
 
   return (
     <section className="page-section team-view" aria-labelledby="team-title">
-      <div className="section-heading">
-        <div>
-          <h2 id="team-title" ref={heading} tabIndex={-1}>{scope.team ? teamName(scope.team, season) : "Team pitching"}</h2>
-          <p>{scope.team ? "Pitching from Relay's cached sample" : "Clubs represented in Relay's pitching cache"}</p>
-        </div>
-        {scope.team ? <div className="section-heading-actions">
-          <span role="status">{shareNotice}</span>
-          <BookmarkButton action={summary ? makeBookmark(`${teamName(scope.team, season)} | ${season}`, "Team pitching") : undefined} />
-          <button type="button" className="secondary-button" onClick={copyLink}>Copy Link</button>
-        </div> : null}
+      <div className="section-heading section-heading--share">
+        <h2 id="team-title" ref={heading} tabIndex={-1}>{scope.team ? teamName(scope.team, season) : "Team pitching"}</h2>
+        {scope.team ? <ResearchActions href={shareHref}
+          bookmark={summary ? makeBookmark(`${teamName(scope.team, season)} | ${season}`, "Team pitching") : undefined} /> : null}
+        <p>{scope.team ? "Pitching from Relay's cached sample" : "Clubs represented in Relay's pitching cache"}</p>
       </div>
       {coverageError ? <div className="team-error" role="status">
         <p>{coverageError}</p>

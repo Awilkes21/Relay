@@ -25,6 +25,20 @@
 .home-copy h2, .section-heading h2 { font-size: 28px; }
 .page-section, .home-section { padding-top: 22px; }
 .section-heading { margin-bottom: 16px; }
+.research-actions { position: relative; }
+.research-actions .research-copy-status:not(:empty) {
+  position: absolute; right: 0; top: calc(100% + 4px); z-index: 2;
+  padding: 5px 8px; white-space: nowrap; border: 1px solid var(--relay-border); border-radius: 4px;
+  background: var(--relay-surface); color: var(--relay-text);
+}
+.research-copy-dialog { width: min(420px, calc(100% - 32px)); padding: 16px; border: 1px solid var(--relay-border); border-radius: 6px; background: var(--relay-surface); color: var(--relay-text); text-align: start; }
+.research-copy-dialog::backdrop { background: rgb(0 0 0 / 42%); }
+.research-copy-dialog form { display: grid; gap: 12px; }
+.research-copy-dialog .filter-field span { padding: 0; text-align: start; }
+.research-copy-dialog .filter-field textarea { width: 100%; min-width: 0; resize: vertical; padding: 8px; border: 1px solid var(--relay-border); background: var(--relay-bg); color: var(--relay-text); overflow-wrap: anywhere; }
+.section-heading.section-heading--share { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 10px; }
+.section-heading--share > p { grid-column: 1 / -1; margin: 0; text-align: start; }
+.research-copy-dialog button { justify-self: end; }
 .home-section { gap: 16px; }
 .ask-relay-panel { gap: 6px; }
 .ask-relay-form { max-width: 960px; gap: 6px 8px; }

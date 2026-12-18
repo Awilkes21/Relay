@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import type { CachedPitcher, ProfileBucketRow, ProfileSummaryResponse } from "../api";
 import LoadingSkeleton from "../components/LoadingSkeleton";
-import BookmarkButton, { type BookmarkAction } from "../components/BookmarkButton";
+import ResearchActions from "../components/ResearchActions";
+import type { BookmarkAction } from "../components/BookmarkButton";
 import PitcherCombobox from "../components/PitcherCombobox";
 import TeamLink from "../components/TeamLink";
 import ResearchLink from "../components/ResearchLink";
@@ -306,9 +307,8 @@ function PitcherProfileView({ hidden, context }: PitcherProfileViewProps) {
     openProfileInExplorer,
     openProfileInCompare,
     openTeamSeason,
-    copyCurrentUrl,
+    shareHref,
     bookmark,
-    shareNotice,
   } = context;
   const selectedPitcher = context.profilePitcherId ? selectedProfilePitcher() : undefined;
   const summaries = useMemo(
@@ -518,13 +518,7 @@ function PitcherProfileView({ hidden, context }: PitcherProfileViewProps) {
         <div>
           <h2 id="pitcher-profile-title">Pitcher Profile</h2>
         </div>
-        <div className="section-heading-actions">
-          {shareNotice ? <span>{shareNotice}</span> : null}
-          <BookmarkButton action={bookmark} />
-          <button className="secondary-button compact-action-button" onClick={copyCurrentUrl} type="button">
-            Copy Link
-          </button>
-        </div>
+        <ResearchActions href={shareHref} bookmark={bookmark} />
       </div>
 
       <section className="filter-panel profile-filter-panel">

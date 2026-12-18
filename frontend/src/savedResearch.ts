@@ -12,7 +12,7 @@ export function readResearchBookmarks(): ResearchBookmark[] {
       try {
         const url = new URL(item.path, window.location.origin);
         return url.origin === window.location.origin && url.pathname === window.location.pathname &&
-          ["profile", "explorer", "teams"].includes(url.searchParams.get("view") ?? "") && item.title.length <= 180;
+          ["profile", "explorer", "compare", "teams"].includes(url.searchParams.get("view") ?? "") && item.title.length <= 180;
       } catch { return false; }
     }).slice(0, MAX_SAVED);
   } catch { return []; }

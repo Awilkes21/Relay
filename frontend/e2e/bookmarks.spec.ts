@@ -61,6 +61,47 @@ test('bookmarks pin the selected profile pitch and team year', async ({ page }) 
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
 });
 
+test('a Compare bookmark opens the applied section and display from Home, independently of named saves', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 850 });
+  await page.goto('/?view=compare&pitcher_id=669373&a_start=2024-04-01&a_end=2024-06-01&b_start=2025-04-01&b_end=2025-06-01&section=location_delta');
+  await expect(page.locator('.compare-result-header')).toContainText('Tarik Skubal');
+  const display = page.locator('.display-pitch-filter-row');
+  await display.getByRole('button', { name: 'Clear', exact: true }).click();
+  await display.getByRole('button', { name: 'Changeup', exact: true }).click();
+  await page.getByRole('button', { name: 'Edit Comparison' }).click();
+  await page.getByRole('button', { name: 'Custom dates' }).click();
+  await page.locator('input[name=b_end]').fill('2025-05-18');
+  await page.getByRole('button', { name: 'Bookmark research view' }).click();
+  await page.goto('/');
+  const item = page.getByRole('region', { name: 'Bookmarked views' }).getByRole('link', { name: /Tarik Skubal/ });
+  await expect(item).toHaveAttribute('href', /b_end=2025-06-01.*section=location_delta.*show_pitches=CH/);
+  await item.press('Enter');
+  await expect(page.locator('#relay-delta-heatmap')).toBeFocused();
+  await expect(page.locator('.display-pitch-filter-row').getByRole('button', { name: 'Changeup', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('button', { name: 'Bookmark research view' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.saved-comparisons')).toHaveCount(0);
+});
+
+test('clipboard denial offers the exact applied URL and Escape restores the copy control', async ({ page }) => {
+  await page.addInitScript(() => Object.defineProperty(navigator, 'clipboard', {
+    configurable: true,
+    value: { writeText: () => Promise.reject(new Error('Clipboard denied')) },
+  }));
+  await page.setViewportSize({ width: 320, height: 800 });
+  await page.goto('/?view=profile&pitcher_id=592332&season=2025&pitch_type=FS&analysis=Tracking');
+  await expect(page.locator('.profile-arsenal-row.is-active')).toContainText('Splitter');
+  const copy = page.getByRole('button', { name: 'Copy Link' });
+  await copy.press('Enter');
+  const dialog = page.getByRole('dialog', { name: 'Share this view' });
+  const link = dialog.getByRole('textbox', { name: 'Share link' });
+  await expect(link).toBeFocused();
+  await expect(link).toHaveValue(page.url());
+  expect(await link.evaluate((input: HTMLTextAreaElement) => input.selectionEnd - input.selectionStart)).toBe((await link.inputValue()).length);
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await expect(copy).toBeFocused();
+});
+
 test('a full Home library filters long questions and bookmarks without losing the pitcher directory', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 800 });
   const selected = 'Show a heatmap for Kevin Gausman splitters against right-handed batters in 2024';
