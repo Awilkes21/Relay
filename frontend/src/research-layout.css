@@ -356,6 +356,14 @@ table thead th, .table-wrap table thead th.numeric {
   .profile-metric-grid .metric-card:first-child { padding-left: 0; }
 }
 .profile-time-grid--arsenal .chart-heading { min-height: 58px; }
+.profile-time-key { flex: 0 0 24px; width: 24px; height: 8px; }
+.chart-panel.profile-outcome-context { background: transparent; border: 0; padding: 0; }
+.profile-outcome-context-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 118px), 1fr));
+  column-gap: 12px;
+  row-gap: 0;
+}
+.profile-outcome-context-grid > div { border: 0; border-top: 1px solid var(--relay-border); border-radius: 0; padding: 9px 0; background: transparent; }
 .chart-heading h3, .research-section-heading h3 { color: var(--relay-text); }
 .profile-trend-stat span, .profile-trend-stat small { font-size: 11px; }
 .coverage-facts { background: var(--relay-surface); margin: 12px 0 20px; padding: 14px; }

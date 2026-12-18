@@ -185,7 +185,7 @@ function buildSelectedPitchBucketSeriesFromRows({
     {
       key: "whiff",
       label: "Whiffs / pitch",
-      color,
+      color: "var(--relay-side-a)",
       methodology: whiffMethodology,
       sampleLabel: "pitches",
       points: buckets.map((bucket) => {
@@ -196,7 +196,7 @@ function buildSelectedPitchBucketSeriesFromRows({
     {
       key: "zone",
       label: "Zone",
-      color,
+      color: "var(--relay-side-b)",
       dash: "6 4",
       methodology: zoneMethodology,
       sampleLabel: "located pitches",
@@ -208,7 +208,7 @@ function buildSelectedPitchBucketSeriesFromRows({
     {
       key: "hard-contact",
       label: "Hard Hit",
-      color,
+      color: "var(--relay-warning)",
       dash: "2 4",
       methodology: hardContactMethodology,
       sampleLabel: "tracked contacts",
@@ -851,10 +851,10 @@ function PitcherProfileView({ hidden, context }: PitcherProfileViewProps) {
                   <TimeSeriesChart
                     bucketMode={timeBucketMode}
                     buckets={timeBuckets}
-                    digits={0}
+                    digits={1}
                     formatShortDate={formatShortDate}
                     series={timeOutcomeSeries}
-                    subtitle="Whiffs / pitch (solid), zone (dashed), hard hit (dotted)"
+                    subtitle="Hard hit rate uses tracked contact"
                     title="Outcomes"
                     unit="%"
                     onInspectedBucketChange={setInspectedOutcomeBucket}

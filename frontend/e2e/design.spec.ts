@@ -256,6 +256,38 @@ test('profile trends use calendar spacing and announce keyboard inspection', asy
   await expect(readout).toContainText('Sep 28, 2025');
 });
 
+test('touch pins the actual game on a narrow trend and keeps the outcome details in sync', async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 320, height: 800 }, hasTouch: true });
+  try {
+    const page = await context.newPage();
+    await page.goto('/?view=profile&pitcher_id=592332&season=2025&pitch_type=FS&analysis=Outcomes');
+    const plot = page.getByRole('img', { name: /Outcomes by game/ });
+    const key = page.locator('#profile-analysis-outcomes .profile-time-key line');
+    await expect(key).toHaveCount(3);
+    expect(await key.evaluateAll(lines => lines.map(line => line.getAttribute('stroke-dasharray')))).toEqual([null, '6 4', '2 4']);
+    expect(new Set(await key.evaluateAll(lines => lines.map(line => getComputedStyle(line).stroke))).size).toBe(3);
+    const first = plot.locator('circle').first();
+    await first.scrollIntoViewIfNeeded();
+    const point = await first.evaluate((node: SVGCircleElement) => new DOMPoint(node.cx.baseVal.value, node.cy.baseVal.value).matrixTransform(node.getScreenCTM()!).toJSON());
+    await page.touchscreen.tap(point.x, point.y);
+    const outcome = page.locator('.profile-outcome-context');
+    await expect(outcome).toContainText('Mar 28, 2025');
+    await expect(page.locator('#profile-analysis-outcomes .profile-time-inspector')).toContainText('Whiffs / pitch: 5.9%');
+    await expect(plot.locator('circle.is-active').first()).toHaveAttribute('cx', (await first.getAttribute('cx'))!);
+    await page.getByRole('heading', { name: 'Selected Game', exact: true }).tap();
+    await expect(outcome).toContainText('Mar 28, 2025');
+    await plot.press('End');
+    await expect(outcome).toContainText('Sep 28, 2025');
+    await page.mouse.move(0, 0);
+    await expect(outcome).toContainText('Sep 28, 2025');
+    await page.setViewportSize({ width: 768, height: 900 });
+    const cells = outcome.locator('.profile-outcome-context-grid > div');
+    expect(await cells.evaluateAll(items => new Set(items.map(item => item.getBoundingClientRect().top)).size)).toBe(1);
+  } finally {
+    await context.close();
+  }
+});
+
 test('pitcher search accepts comma-order names and requires a choice for multiple matches', async ({ page }) => {
   await page.route('**/pitchers', async route => {
     const response = await route.fetch();
