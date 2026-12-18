@@ -1,9 +1,12 @@
 import assert from 'node:assert/strict';
-import { mkdir, writeFile } from 'node:fs/promises';
-import { chromium } from '@playwright/test';
+import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { chromium, firefox } from '@playwright/test';
 
 const base = process.env.RELAY_TEST_URL || 'http://127.0.0.1:8040';
-const output = process.env.ZOOM_OUTPUT || 'test-results/browser-zoom';
+const engine = process.env.ZOOM_BROWSER || 'chrome';
+assert.ok(engine === 'chrome' || engine === 'firefox', 'ZOOM_BROWSER must be chrome or firefox');
+const output = process.env.ZOOM_OUTPUT || `test-results/browser-zoom${engine === 'firefox' ? '-firefox' : ''}`;
 const gausman = 'pitcher_id=592332&season=2025&pitch_type=FS';
 const routes = {
   home: ['/', '.index-table tbody tr'],
@@ -17,16 +20,43 @@ const routes = {
 };
 
 await mkdir(output, { recursive: true });
-const context = await chromium.launchPersistentContext('', {
-  channel: 'chrome', viewport: null, reducedMotion: 'reduce', args: ['--window-size=1440,1000'],
-});
+async function launch() {
+  if (engine === 'chrome') return chromium.launchPersistentContext('', {
+    channel: 'chrome', viewport: null, reducedMotion: 'reduce', args: ['--window-size=1440,1000'],
+  });
+
+  // Firefox stores its native default full-page zoom in the profile's content preferences.
+  const profile = await mkdtemp(join(output, 'profile-'));
+  const { DatabaseSync } = await import('node:sqlite');
+  const db = new DatabaseSync(join(profile, 'content-prefs.sqlite'));
+  try {
+    db.exec(`
+      PRAGMA user_version = 6;
+      CREATE TABLE groups (id INTEGER PRIMARY KEY, name TEXT NOT NULL);
+      CREATE TABLE settings (id INTEGER PRIMARY KEY, name TEXT NOT NULL);
+      CREATE TABLE prefs (id INTEGER PRIMARY KEY, groupID INTEGER REFERENCES groups(id),
+        settingID INTEGER NOT NULL REFERENCES settings(id), value BLOB, timestamp INTEGER NOT NULL DEFAULT 0);
+      INSERT INTO settings VALUES (1, 'browser.content.full-zoom');
+      INSERT INTO prefs VALUES (1, NULL, 1, 2, 0);
+    `);
+  } finally {
+    db.close();
+  }
+  return firefox.launchPersistentContext(profile, { viewport: null, reducedMotion: 'reduce' });
+}
+
+const context = await launch();
 const results = [];
 try {
-  const page = context.pages()[0];
-  await page.goto('chrome://settings/appearance');
-  await page.getByRole('combobox', { name: 'Page zoom' }).selectOption({ label: '200%' });
-  const cdp = await context.newCDPSession(page);
+  const page = context.pages()[0] ?? await context.newPage();
+  let cdp;
+  if (engine === 'chrome') {
+    await page.goto('chrome://settings/appearance');
+    await page.getByRole('combobox', { name: 'Page zoom' }).selectOption({ label: '200%' });
+    cdp = await context.newCDPSession(page);
+  }
   const capture = async (name) => {
+    if (!cdp) return page.screenshot({ path: `${output}/${name}.png`, scale: 'device' });
     const { data } = await cdp.send('Page.captureScreenshot', { captureBeyondViewport: false });
     await writeFile(`${output}/${name}.png`, Buffer.from(data, 'base64'));
   };
@@ -44,10 +74,11 @@ try {
         ratio: devicePixelRatio, width: innerWidth, scrollWidth: document.documentElement.scrollWidth,
       }));
       assert.ok(geometry.width >= 600 && geometry.width <= 768, '200% zoom should halve the desktop viewport');
+      assert.ok(geometry.ratio >= 2, 'Expected native 200% zoom');
       assert.equal(geometry.scrollWidth, geometry.width, `${view} spills outside the page at 200%`);
       assert.deepEqual(errors, []);
       await capture(`${view}-${theme}`);
-      results.push({ theme, view, ...geometry });
+      results.push({ browser: engine, theme, view, ...geometry });
 
       if (view === 'locations') {
         await page.getByRole('link', { name: 'Open Pitcher Profile' }).click();
@@ -57,6 +88,21 @@ try {
         await page.keyboard.press('Tab');
         assert.equal(await page.evaluate(() => document.activeElement?.closest('#relay-strike-zone')?.id), 'relay-strike-zone');
         await capture(`location-back-${theme}`);
+      }
+
+      if (view === 'compare') {
+        const index = page.getByRole('group', { name: 'Jump to comparison section' });
+        const changes = index.getByRole('button', { name: 'Pitch changes' });
+        await changes.press('Enter');
+        await page.waitForFunction(() => document.activeElement?.id === 'relay-comparison-table');
+        const section = page.locator('#relay-comparison-table');
+        await page.getByRole('button', { name: 'Shape', exact: true }).first().waitFor();
+        assert.equal(await changes.getAttribute('aria-current'), 'location');
+        assert.ok(await section.evaluate(el => {
+          const rect = el.getBoundingClientRect();
+          return rect.top >= 0 && rect.top < innerHeight;
+        }), 'The focused Compare section should be in view');
+        await capture(`compare-keyboard-${theme}`);
       }
 
       if (view === 'log') {
@@ -91,4 +137,4 @@ try {
 }
 
 await writeFile(`${output}/audit.json`, JSON.stringify(results, null, 2));
-console.log(`Verified ${results.length} view/theme combinations and Pitch Log keyboard focus at Chrome 200% zoom.`);
+console.log(`Verified ${results.length} view/theme combinations and Pitch Log keyboard focus at ${engine} 200% zoom.`);

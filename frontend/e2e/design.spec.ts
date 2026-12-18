@@ -24,6 +24,30 @@ test('forced colors distinguish selected navigation, modes, tabs, and keyboard f
   await expect(all).toHaveCSS('outline-style', 'solid');
 });
 
+test('forced colors distinguish the current Compare section and Explorer location panel', async ({ page }) => {
+  await page.emulateMedia({ forcedColors: 'active' });
+  await page.setViewportSize({ width: 768, height: 900 });
+  await page.goto('/?view=compare&pitcher_name=Tarik+Skubal&a_start=2024-04-01&a_end=2024-06-01&b_start=2025-04-01&b_end=2025-06-01');
+  const sections = page.getByRole('group', { name: 'Jump to comparison section' });
+  const summary = sections.getByRole('button', { name: 'Summary', exact: true });
+  const changes = sections.getByRole('button', { name: 'Pitch changes' });
+  await expect(summary).toHaveCSS('text-decoration-thickness', '2px');
+  await changes.press('Enter');
+  await expect(changes).toHaveAttribute('aria-current', 'location');
+  await expect(changes).toHaveCSS('text-decoration-thickness', '2px');
+  await expect(summary).not.toHaveCSS('text-decoration-thickness', '2px');
+
+  await page.goto('/?view=explorer&pitcher_id=592332&season=2025&tab=locations&panel=strike_zone');
+  const panels = page.getByRole('navigation', { name: 'Location charts' });
+  const strikeZone = panels.getByRole('button', { name: 'Strike zone' });
+  const heatmap = panels.getByRole('button', { name: 'Pitch heatmap' });
+  await expect(strikeZone).toHaveCSS('text-decoration-thickness', '2px');
+  await heatmap.press('Enter');
+  await expect(heatmap).toHaveAttribute('aria-current', 'location');
+  await expect(heatmap).toHaveCSS('text-decoration-thickness', '2px');
+  await expect(strikeZone).not.toHaveCSS('text-decoration-thickness', '2px');
+});
+
 test('scatter plots have one keyboard stop and expose pitch inspection without pointer access', async ({ page }) => {
   await page.goto('/?view=explorer&pitcher_name=Kevin+Gausman&season=2025&pitch_type=FS&tab=movement');
   for (const [tab, name] of [['Movement', 'Pitch movement scatter plot'], ['Locations', 'Strike zone pitch location scatter plot']]) {
