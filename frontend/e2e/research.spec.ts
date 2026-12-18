@@ -330,7 +330,10 @@ test('location delta bins support keyboard inspection without covering the plot'
   await expect(panel.locator('.scatter-keyboard-readout')).toContainText('Location 1 of');
   await plot.press('ArrowRight');
   await expect(panel.locator('.scatter-keyboard-readout')).toContainText('Location 2 of');
+  await expect(panel.locator('.scatter-keyboard-readout')).toContainText(/(Above zone|Below zone|Upper zone|Lower zone), (arm side|glove side|middle)/i);
+  await expect(panel.locator('.scatter-keyboard-readout')).toContainText(/Period 1: .* out of .* located.*Period 2: .* out of .* located/);
   await expect(panel.locator('.scatter-readout')).toContainText(/Period 1.*Period 2.*Change/);
+  await expect(panel.locator('.scatter-readout')).toContainText('Bin center');
   await expect(plot.locator('.scatter-inspection-ring')).toHaveCount(1);
   await plot.press('Enter');
   await expect(panel.locator('.scatter-readout')).toContainText('Pinned bin');
@@ -363,6 +366,7 @@ test('location delta color and pinned counts agree with the matched bins', async
   await expect(readout).toContainText(`${largest.countA} / ${totalA.toLocaleString('en-US')} (${(largest.countA / totalA * 100).toFixed(2)}%)`);
   await expect(readout).toContainText(`${largest.countB} / ${totalB.toLocaleString('en-US')} (${(largest.countB / totalB * 100).toFixed(2)}%)`);
   await expect(readout).toContainText(`+${(largest.delta * 100).toFixed(2)} pp`);
+  await expect(panel.locator('.scatter-keyboard-readout')).toContainText(`Increase of ${(largest.delta * 100).toFixed(2)} percentage points`);
   const colorAtSelected = () => panel.evaluate(el => {
     const canvas = el.querySelector('canvas')!;
     const marker = el.querySelector<SVGRectElement>('.scatter-inspection-ring')!.getBBox();

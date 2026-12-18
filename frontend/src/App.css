@@ -2868,7 +2868,10 @@ button:disabled {
 
 .delta-heatmap-empty { min-height: 0; padding: 16px 0; }
 .delta-heatmap-panel .scatter-readout { min-height: 46px; }
-.delta-heatmap-panel .scatter-readout dl { grid-template-columns: repeat(2, minmax(0, 1.2fr)) minmax(0, 0.8fr); }
+.delta-heatmap-panel .scatter-readout dl { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+@media (max-width: 520px) {
+  .delta-heatmap-panel .scatter-readout dl { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 
 .summary-row {
   display: flex;

@@ -123,6 +123,21 @@ function formatPointDelta(value: number) {
   return `${sign}${points > 0 && points < 0.01 ? "<0.01" : points.toFixed(2)} pp`;
 }
 
+function describeBin({ x_start, x_end, z_start, z_end }: PitchHeatmapCell, sides: ReturnType<typeof horizontalSideLabels>) {
+  const x = pitcherViewX((x_start + x_end) / 2);
+  const z = (z_start + z_end) / 2;
+  const vertical = z > zoneTop ? "Above zone" : z < zoneBottom ? "Below zone" : z >= zoneMiddle ? "Upper zone" : "Lower zone";
+  const side = x < -0.2 ? sides.left.toLowerCase() : x > 0.2 ? sides.right.toLowerCase() : "middle";
+  const edge = x < zoneLeft || x > zoneRight ? " (outside edge)" : "";
+  return `${vertical}, ${side}${edge}`;
+}
+
+function spokenDelta(value: number) {
+  if (!value) return "No change";
+  const points = Math.abs(value * 100);
+  return `${value > 0 ? "Increase" : "Decrease"} of ${points < 0.01 ? "less than 0.01" : points.toFixed(2)} percentage points`;
+}
+
 function formatScope(pitchType?: string | null, batterHand?: string | null) {
   const pitchTypes = pitchType
     ?.split(",")
@@ -253,7 +268,8 @@ function CompareDeltaHeatmap({
   );
   const selected = selectedCell && deltaCells.includes(selectedCell) ? selectedCell : undefined;
   const inspection = useScatterInspection(deltaCells, toggleCell);
-  const readout = (hoveredCell && deltaCells.includes(hoveredCell) ? hoveredCell : undefined) ?? inspection.point ?? selected;
+  const keyboardCell = inspection.point ?? selected;
+  const readout = (hoveredCell && deltaCells.includes(hoveredCell) ? hoveredCell : undefined) ?? keyboardCell;
   const selectedGeometry = readout && baseHeatmap ? cellGeometry(readout.cell, baseHeatmap) : null;
   const biggestIncrease = useMemo(
     () =>
@@ -465,8 +481,9 @@ function CompareDeltaHeatmap({
       )}
       {!isCollapsed && baseHeatmap && periodA && periodB ? <ScatterInspection id={inspection.id} emptyLabel="Location readout" label={readout ? (readout === selected ? "Pinned bin" : "Location bin") : undefined}
         instructions="Arrow keys inspect occupied location bins in row order. Home and End jump to the first and last bin. Enter pins a bin. Escape clears the pin."
-        readout={readout && (inspection.point || readout === selected) ? `Location ${deltaCells.indexOf(readout) + 1} of ${inspection.length}. ${readout === selected ? "Pinned. " : ""}${periodALabel}: ${countLabel(readout.aCount, "pitch")}. ${periodBLabel}: ${countLabel(readout.bCount, "pitch")}. Change ${formatPointDelta(readout.delta)}.` : ""}
+        readout={keyboardCell ? `Location ${deltaCells.indexOf(keyboardCell) + 1} of ${inspection.length}. ${keyboardCell === selected ? "Pinned. " : ""}${describeBin(keyboardCell.cell, sideLabels)}. ${periodALabel}: ${countLabel(keyboardCell.aCount, "pitch")} out of ${periodA.total_count.toLocaleString("en-US")} located. ${periodBLabel}: ${countLabel(keyboardCell.bCount, "pitch")} out of ${periodB.total_count.toLocaleString("en-US")} located. ${spokenDelta(keyboardCell.delta)}.` : ""}
         details={[
+          ["Bin center", readout ? describeBin(readout.cell, sideLabels) : "-"],
           [periodALabel, readout ? `${readout.aCount} / ${periodA.total_count.toLocaleString("en-US")} (${formatPercent(readout.aShare)})` : "-"],
           [periodBLabel, readout ? `${readout.bCount} / ${periodB.total_count.toLocaleString("en-US")} (${formatPercent(readout.bShare)})` : "-"],
           ["Change", readout ? formatPointDelta(readout.delta) : "-"],

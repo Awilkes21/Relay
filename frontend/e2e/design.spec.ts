@@ -334,11 +334,39 @@ test('profile trends use calendar spacing and announce keyboard inspection', asy
   for (const [index, point] of points.entries()) {
     expect(actual[index]).toBeCloseTo((point.date - first.date) / (last.date - first.date), 5);
   }
+  await expect(chart).toHaveAccessibleDescription(/Home and End jump/);
+  const readout = page.locator('.profile-trend-panel').first().getByRole('status');
+  await chart.focus();
+  await expect(readout).toContainText(/Sep 28, 2025: .* miles per hour.*measured count unavailable/);
   await chart.press('Home');
-  const readout = page.locator('.profile-trend-panel').first().locator('[aria-live]');
   await expect(readout).toContainText('Mar 28, 2025');
   await chart.press('End');
   await expect(readout).toContainText('Sep 28, 2025');
+});
+
+test('the outcomes keyboard readout includes the denominator for each rate and names missing data', async ({ page }) => {
+  await page.route('**/pitches/profile/summary?*', async route => {
+    const response = await route.fetch();
+    const summary = await response.json();
+    const game = summary.bucketed.game.find((row: { bucket: string; pitch_type: string }) => row.bucket === '2025-09-28' && row.pitch_type === 'FS');
+    expect(game).toBeTruthy();
+    game.contacted_count = 0;
+    await route.fulfill({ response, json: summary });
+  });
+  await page.goto('/?view=profile&pitcher_id=592332&season=2025&pitch_type=FS&analysis=Outcomes');
+  const plot = page.getByRole('img', { name: /Outcomes by game/ });
+  await expect(plot).toHaveAccessibleDescription(/Left and right arrow keys/);
+  const status = page.locator('#profile-analysis-outcomes .profile-time-chart').getByRole('status');
+  await plot.focus();
+  await expect(status).toContainText('Sep 28, 2025');
+  await expect(status).toContainText('Hard Hit: no measurement');
+  await plot.press('Home');
+  await expect(status).toContainText('Mar 28, 2025');
+  await expect(status).toContainText('Whiffs / pitch: 5.9 percent, based on 34 pitches');
+  await expect(status).toContainText(/Zone: .* percent, based on \d+ located pitches/);
+  await expect(status).toContainText('Hard Hit: 26.7 percent, based on 15 tracked contacts');
+  await plot.press('End');
+  await expect(status).toContainText('Sep 28, 2025');
 });
 
 test('touch pins the actual game on a narrow trend and keeps the outcome details in sync', async ({ browser }) => {

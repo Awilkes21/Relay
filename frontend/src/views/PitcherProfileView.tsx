@@ -189,7 +189,7 @@ function buildSelectedPitchBucketSeriesFromRows({
       label: "Whiffs / pitch",
       color: "var(--relay-side-a)",
       methodology: whiffMethodology,
-      sampleLabel: "pitches",
+      sampleLabel: "pitch",
       points: buckets.map((bucket) => {
         const row = selectedRows.find((candidate) => candidate.bucket === bucket);
         return { bucket, count: row?.count ?? 0, value: row ? rate(row.whiffs, row.count) : null };
@@ -201,7 +201,7 @@ function buildSelectedPitchBucketSeriesFromRows({
       color: "var(--relay-side-b)",
       dash: "6 4",
       methodology: zoneMethodology,
-      sampleLabel: "located pitches",
+      sampleLabel: "located pitch",
       points: buckets.map((bucket) => {
         const row = selectedRows.find((candidate) => candidate.bucket === bucket);
         return { bucket, count: row?.located_count ?? 0, value: row ? rate(row.zone_count, row.located_count) : null };
@@ -213,7 +213,7 @@ function buildSelectedPitchBucketSeriesFromRows({
       color: "var(--relay-warning)",
       dash: "2 4",
       methodology: hardContactMethodology,
-      sampleLabel: "tracked contacts",
+      sampleLabel: "tracked contact",
       points: buckets.map((bucket) => {
         const row = selectedRows.find((candidate) => candidate.bucket === bucket);
         return { bucket, count: row?.contacted_count ?? 0, value: row ? rate(row.hard_contact_count, row.contacted_count) : null };
