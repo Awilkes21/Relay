@@ -515,7 +515,7 @@ function StrikeZoneChart({ pitches, sampleLabel, scope, embedded = false }: Stri
 
   return (
     <section
-      className={`chart-panel${isExpanded ? " chart-panel--expanded" : ""}${embedded ? " strike-zone-embedded" : ""}`}
+      className={`chart-panel${isExpanded ? " chart-panel--expanded" : ""}${embedded ? " embedded-answer-chart" : ""}`}
       aria-labelledby={`${inspection.id}-title`}
       onKeyDown={event => {
         if (event.key !== "Escape" || event.defaultPrevented || (!selectedPitch && !selectedBucket)) return;

@@ -4,15 +4,15 @@ Local production build at `http://127.0.0.1:8038/`, using the existing Statcast 
 
 ## Route inventory
 
-Screenshots cover each primary view and the club directory/detail states at 1440, 768 and 360 px, plus dark desktop. This inspection is primarily of the initial viewport; the detailed workflow checks below also exercise deeper content. Local charts are backed by the actual cache.
+Screenshots cover each primary view and the club directory/detail states at 1440, 768 and 360 px in both themes. This inspection is primarily of the initial viewport; the detailed workflow checks below also exercise deeper content. Local charts are backed by the actual cache.
 
 | Route | Improvements revisited | Visual findings and next check |
 | --- | --- | --- |
-| `/` (Home) | The searchable pitcher index precedes the recent and saved library; examples are available on phones; loaded answers are promoted. | The first screen gets to research without a marketing block. The inline strike zone no longer waits for unrelated panels; verify a slow paired comparison in the next interaction review. |
+| `/` (Home) | The searchable pitcher index precedes the recent and saved library; examples are available on phones; loaded answers are promoted. | The first screen gets to research without a marketing block. Inline strike zone and movement answers no longer fetch unrelated panels. Movement shows both dates on touch; comparison table questions open the actual data instead of a generic summary. |
 | `?view=profile` | Season and selected pitch deep-link; club names follow the observed season; section jumps, consistent arm-angle scales and trend inspection. | The tablet summary previously consumed three rows, and the rightmost arsenal column was clipped. Summary now takes one row and all ten columns fit at 768 px. Expansion preserves the inspected game and uses the available width. |
 | `?view=explorer` | Applied filters survive switching tabs; Location links target either the heatmap or the sampled strike zone; Pitch Log paginates; links preserve applied scope. | The location jump matters at tablet width: plots stack and the first plot fills much of the screen. Check the layout and focus order after long titles and independently failing panels. |
 | `?view=compare` | Matchup retains applied filters during edits; section links restore the destination; compact metrics, inspectable location deltas and paired heatmap scales. | Matchup scope and panel index read clearly; on phones the setup and then navigation take several rows. Revisit initial viewport hierarchy across setup, loaded result and a failed rerun. |
-| `?view=teams` | Searchable season directory links to exact club seasons. Browser checks cover selecting a club, Back and season recovery. | Directory is visually direct; verify filters and links with the longest club names and narrower touch targets. |
+| `?view=teams` | Searchable season directory links to exact club seasons. Browser checks cover selecting a club, Back and season recovery. | Season and club search now share a phone row; the table starts 71 px higher at 360 px. Tested touch filtering and opening Arizona Diamondbacks at 320 px. |
 | `?view=teams&team=TOR&season=2025` | Club mix, monthly trends and sortable pitcher counts; Explorer drilldowns retain both year and club. | Toronto's 3,030 pitches agree between club profile and Explorer. The monthly chart now shows its zero baseline and upper bound, and renders missing rates separately from zero. Revisit how these views communicate the limits of curated samples with multi-club players. |
 | `?view=data` | Pitcher and club coverage use exact season links; phone matrix uses a year picker; technical details are optional. | A missing year is legible without needing chart color. Test that a larger coverage matrix still scans well and that small-screen keyboard order follows the visible controls. |
 
@@ -30,8 +30,9 @@ Compared all three palettes on Home, Pitcher Profile and a loaded Compare result
 
 - **This checkpoint: route-wide visual and density audit.** Inspected all seven route states at three widths plus dark desktop, reran the palette trials, and fixed tablet profile density and trend expansion. At 768 px the arsenal heading moved up 132 px and the entire table fits. Revisited both profile sizes after finding that the expanded desktop plot still used a narrower internal coordinate system. Capture audit found no page-level overflow or JavaScript errors.
 - **Follow-up, interaction and chart readability:** isolated inline pitch requests from Explorer and removed the duplicate strike-zone controls after inspecting the live result. Checked club-month bars against the cached API and inspected their scale and readout at three widths. These are targeted follow-ups, not yet a completed route-wide visualization or interaction pass.
+- **Route-wide interaction and keyboard pass:** reached each loaded workspace from the keyboard at 320 px, verified the skip target and first tab stop without changing history, and extended reflow and two-theme accessibility checks to the club directory and profile as well as the other routes. Inspected the 42 route/theme/width captures, fixed crowding in the team filters, and reviewed the resulting directory and inline comparison at phone/tablet/desktop. Checked end-to-end Ask to Compare routing, preserving a prior matchup, and promoting an inline result without repeating the comparison query. A link-driven chart still needs touch and keyboard review at zoom and after a retry; the accessibility pass is not complete.
 - **Prior implementation evidence:** [frontend-progress.md](frontend-progress.md) records targeted improvements, real-data comparisons and screenshots for every route. Those targeted changes are useful evidence, but do not on their own count as five comprehensive audit cycles.
-- **Open:** route-wide statistical visualization, interaction quality, accessibility, and consistency reviews, including explicit repeat visits, dark phone/tablet screenshots, and a final adversarial review. Stress the undesirable states: stale links, incomplete tracking, little cached data, delayed requests, keyboard and touch only, narrow width and high zoom. Do not treat a green overflow check or an automated accessibility result as a substitute for inspecting the interface.
+- **Open:** route-wide statistical visualization, accessibility, and consistency reviews, followed by an adversarial review. Stress the undesirable states: stale links, incomplete tracking, little cached data, delayed requests, keyboard and touch only, narrow width and high zoom. Do not treat a green overflow check or an automated accessibility result as a substitute for inspecting the interface.
 
 ## Reproduce screenshots
 
@@ -41,7 +42,7 @@ Run from `frontend` against the local production preview. Outputs in `test-resul
 $env:RELAY_TEST_URL = 'http://127.0.0.1:8038'
 $env:SNAPSHOT_OUTPUT = 'test-results/route-audit'
 $env:SNAPSHOT_VIEWPORT_ONLY = '1'
-$env:SNAPSHOT_SIZES = 'desktop,tablet,mobile,dark'
+$env:SNAPSHOT_SIZES = 'desktop,tablet,mobile,dark,tablet-dark,mobile-dark'
 npm.cmd run test:visual
 $env:PALETTE_OUTPUT = 'test-results/palette-audit'
 node scripts/compare-palettes.mjs

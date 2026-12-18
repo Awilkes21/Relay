@@ -10,6 +10,7 @@ type CompareMovementChartProps = {
   periodALabel: string;
   periodBLabel: string;
   visiblePitchTypes: string[];
+  embedded?: boolean;
 };
 
 type ChartMode = "overlay" | "side_by_side";
@@ -201,6 +202,7 @@ function CompareMovementChart({
   periodALabel,
   periodBLabel,
   visiblePitchTypes,
+  embedded = false,
 }: CompareMovementChartProps) {
   const [isCollapsed, setIsCollapsed] = useState(false);
   const [selectedPitchType, setSelectedPitchType] = useState<string | null>(null);
@@ -441,17 +443,17 @@ function CompareMovementChart({
   }
 
   return (
-    <section className="chart-panel" aria-labelledby={`${inspection.id}-title`} onKeyDown={event => {
+    <section className={`chart-panel${embedded ? " embedded-answer-chart" : ""}`} aria-labelledby={`${inspection.id}-title`} onKeyDown={event => {
       if (event.key !== "Escape" || event.defaultPrevented || !selectedPitchType) return;
       event.preventDefault();
       setSelectedPitchType(null);
       document.getElementById(`${inspection.id}-plot`)?.focus({ preventScroll: true });
     }}>
       <div className="chart-heading collapsible-heading">
-        <h3 id={`${inspection.id}-title`}>Movement Diff</h3>
+        <h3 className={embedded ? "sr-only" : undefined} id={`${inspection.id}-title`}>Movement Comparison</h3>
         <div className="section-actions">
           <span>{countLabel(movementPairs.length, "pitch type")} | period averages</span>
-          <button
+          {!embedded && <button
             aria-label={isCollapsed ? "Expand movement diff chart" : "Collapse movement diff chart"}
             aria-expanded={!isCollapsed}
             aria-controls={`${inspection.id}-body`}
@@ -461,7 +463,7 @@ function CompareMovementChart({
             type="button"
           >
             <Icon name={isCollapsed ? "chevronRight" : "chevronDown"} />
-          </button>
+          </button>}
         </div>
       </div>
 
@@ -499,9 +501,9 @@ function CompareMovementChart({
           </div>
         </div>
         <div className="strike-zone-toolbar-row strike-zone-toolbar-row--secondary">
-          <div className="movement-period-legend" aria-label="Movement period legend">
-            <span title={periodALabel}><i className="movement-period-dot movement-period-dot--a" />{periodACompactLabel}</span>
-            <span title={periodBLabel}><i className="movement-period-dot movement-period-dot--b" />{periodBCompactLabel}</span>
+          <div className="movement-period-legend" role="group" aria-label="Movement period legend">
+            <span title={embedded ? undefined : periodALabel}><i aria-hidden="true" className="movement-period-dot movement-period-dot--a" />{embedded ? periodALabel : periodACompactLabel}</span>
+            <span title={embedded ? undefined : periodBLabel}><i aria-hidden="true" className="movement-period-dot movement-period-dot--b" />{embedded ? periodBLabel : periodBCompactLabel}</span>
           </div>
           <div className="pitch-legend movement-pitch-legend strike-zone-legend" role="group" aria-label="Inspect pitch type">
             {movementPairs.map((pair) => (

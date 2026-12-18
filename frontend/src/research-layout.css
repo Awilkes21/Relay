@@ -216,7 +216,7 @@ table thead th, .table-wrap table thead th.numeric {
   display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: end;
   border-bottom: 1px solid var(--relay-border); padding-bottom: 14px; margin-bottom: 16px;
 }
-.team-controls .team-search { flex: 0 1 280px; min-width: min(180px, 100%); }
+.team-controls .team-search { flex: 1 1 140px; max-width: 280px; min-width: min(140px, 100%); }
 .team-controls select { min-width: 90px; }
 .scope-team-link { color: var(--relay-primary); text-decoration: underline; text-underline-offset: 3px; }
 .cache-status.explorer-panel-status { margin-block: 12px 0; align-items: center; }
@@ -323,7 +323,8 @@ table thead th, .table-wrap table thead th.numeric {
 .profile-analysis-toolbar .profile-time-toggle:not(.profile-analysis-tabs) { border-radius: 5px; padding: 2px; }
 .profile-analysis-toolbar .profile-time-toggle:not(.profile-analysis-tabs) button { border-radius: 3px; padding-inline: 8px; }
 .profile-section-return { justify-self: start; }
-.home-answer-content > .strike-zone-embedded { padding: 0; border: 0; background: transparent; }
+.home-answer-content > .embedded-answer-chart { padding: 0; border: 0; background: transparent; }
+.embedded-answer-chart .movement-toolbar { padding: 6px 0; border: 0; background: transparent; }
 .profile-trend-grid--focused .profile-trend-panel--large { grid-column: 1 / -1; }
 .profile-trend-grid--focused .profile-trend-panel:not(.profile-trend-panel--large) { display: none; }
 .profile-trend-grid--focused .profile-trend-panel > .chart-heading { width: min(100%, 960px); margin-inline: auto; }

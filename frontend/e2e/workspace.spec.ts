@@ -4,6 +4,43 @@ import AxeBuilder from '@axe-core/playwright';
 const profile = '/?view=profile&pitcher_name=Kevin+Gausman&season=2025&pitch_type=FS';
 const explorer = '/?view=explorer&pitcher_name=Dylan+Cease&season=2025&pitch_type=KC';
 const compare = '/?view=compare&pitcher_name=Tarik+Skubal&a_start=2024-04-01&a_end=2024-06-01&b_start=2025-04-01&b_end=2025-06-01';
+const teamDirectory = '/?view=teams&season=2025';
+const teamProfile = '/?view=teams&team=TOR&season=2025';
+const workspaceRoutes = ['/', profile, explorer, compare, '/?view=data', teamDirectory, teamProfile];
+
+async function waitForWorkspace(page: import('@playwright/test').Page, route: string) {
+  await expect(page.locator('main h2:visible').first()).toBeVisible();
+  const content = {
+    '/': '.index-table tbody tr',
+    [profile]: '.profile-arsenal-row',
+    [explorer]: '.collapsed-search-bar',
+    [compare]: '.compare-result-header',
+    '/?view=data': '.coverage-matrix-table tbody tr',
+    [teamDirectory]: '.team-table tbody tr',
+    [teamProfile]: '.team-summary',
+  };
+  await expect(page.locator(content[route]).first()).toBeVisible();
+}
+
+test('keyboard skip reaches each active workspace without creating history or returning to the header', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 800 });
+  for (const route of workspaceRoutes) {
+    await page.goto(route);
+    await waitForWorkspace(page, route);
+    const main = page.getByRole('main');
+    await expect(page.getByRole('banner')).toBeVisible();
+    const { href, historyLength } = await page.evaluate(() => ({ href: location.href, historyLength: history.length }));
+    await page.keyboard.press('Tab');
+    const skip = page.getByRole('link', { name: 'Skip to workspace' });
+    await expect(skip).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(main).toBeFocused();
+    await expect(page).toHaveURL(href);
+    expect(await page.evaluate(() => history.length)).toBe(historyLength);
+    await page.keyboard.press('Tab');
+    await expect(main.locator(':focus')).toBeInViewport();
+  }
+});
 
 test('narrow Home puts pitcher search and all workspace links in the first viewport', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 640 });
@@ -146,8 +183,54 @@ test('Ask heatmap recovery stays with its answer and retries the requested mode'
   expect(requests.map(params => [params.get('pitch_type'), params.get('season')])).toEqual([['FS', '2025'], ['FS', '2025']]);
 });
 
+test('an inline movement comparison leaves the existing workspace alone and defers maps until opened', async ({ page }) => {
+  await page.goto(compare);
+  await expect(page.locator('.compare-result-header')).toContainText('Tarik Skubal');
+  const originalUrl = page.url();
+  await page.getByRole('link', { name: 'Home', exact: true }).click();
+  const request = page.waitForRequest(item => new URL(item.url()).pathname === '/compare/pitcher');
+  const input = page.getByRole('textbox', { name: 'What do you want to see?' });
+  await input.fill('Compare Kevin Gausman 2024 vs 2025 movement');
+  await input.press('Enter');
+  expect(new URL((await request).url()).searchParams.get('include_heatmaps')).toBe('false');
+  const answer = page.locator('.home-answer-card');
+  await expect(answer.getByRole('img', { name: 'Pitch movement comparison chart' })).toBeVisible();
+  const legend = answer.getByRole('group', { name: 'Movement period legend' });
+  await expect(legend).toContainText('2024');
+  await expect(legend).toContainText('2025');
+  await expect(answer.getByRole('button', { name: 'Collapse movement diff chart' })).toHaveCount(0);
+  await page.getByRole('link', { name: 'Compare', exact: true }).click();
+  await expect(page.locator('.compare-result-header')).toContainText('Tarik Skubal');
+  await expect(page).toHaveURL(originalUrl);
+  await page.getByRole('link', { name: 'Home', exact: true }).click();
+  const maps: URLSearchParams[] = [];
+  const comparisons: string[] = [];
+  page.on('request', item => {
+    const url = new URL(item.url());
+    if (url.pathname === '/pitches/heatmap') maps.push(url.searchParams);
+    if (url.pathname === '/compare/pitcher') comparisons.push(url.pathname);
+  });
+  await answer.getByRole('button', { name: 'Open Full Compare' }).click();
+  await expect(page.locator('#relay-compare-movement')).toBeFocused();
+  await expect(page.locator('.compare-result-header')).toContainText('Kevin Gausman');
+  await expect.poll(() => maps.length).toBe(2);
+  expect(maps.map(params => params.get('pitcher_id'))).toEqual(['592332', '592332']);
+  expect(comparisons).toEqual([]);
+});
+
+test('an Ask comparison table opens the actual pitch changes with the requested seasons', async ({ page }) => {
+  await page.goto('/');
+  const input = page.getByRole('textbox', { name: 'What do you want to see?' });
+  await input.fill('Compare Tarik Skubal 2024 vs 2025 pitch table');
+  await input.press('Enter');
+  await expect(page).toHaveURL(/view=compare.*a_start=2024.*b_start=2025.*section=comparison_table/);
+  await expect(page.getByRole('group', { name: 'Pitch-type changes' })).toBeFocused();
+  await expect(page.locator('.comparison-table--compact tbody tr').first()).toBeVisible();
+});
+
 test('a paired Ask heatmap retries both samples and keeps its mode when opened in Compare', async ({ page }) => {
   let fail = true;
+  const request = page.waitForRequest(item => new URL(item.url()).pathname === '/compare/pitcher');
   await page.route('**/pitches/heatmap?*', route => {
     const params = new URL(route.request().url()).searchParams;
     return fail && params.get('mode') === 'whiffs'
@@ -158,6 +241,7 @@ test('a paired Ask heatmap retries both samples and keeps its mode when opened i
   const input = page.getByRole('textbox', { name: 'What do you want to see?' });
   await input.fill('Compare Tarik Skubal 2024 vs 2025 period heatmap');
   await input.press('Enter');
+  expect(new URL((await request).url()).searchParams.get('include_heatmaps')).toBe('true');
   const answer = page.locator('.home-answer-card');
   await expect(answer.locator('canvas')).toHaveCount(2);
   await expect(answer.locator('.paired-heatmap-scope')).toContainText('Tarik Skubal');
@@ -483,12 +567,10 @@ for (const width of [360, 768, 1280]) {
     await page.setViewportSize({ width, height: 1000 });
     const errors: string[] = [];
     page.on('pageerror', (error) => errors.push(error.message));
-    for (const route of ['/', profile, explorer, compare, '/?view=data']) {
+    for (const route of workspaceRoutes) {
       await page.goto(route);
       await expect(page.locator('.status-pill--connected')).toBeAttached();
-      await expect(page.locator('h2:visible').first()).toBeVisible();
-      if (route === profile) await expect(page.locator('.profile-arsenal-row').first()).toBeVisible();
-      if (route === explorer) await expect(page.locator('.collapsed-search-bar')).toBeVisible();
+      await waitForWorkspace(page, route);
       if (route === compare) {
         await expect(page.locator('.compare-result-header')).toBeVisible();
         await expect.poll(() => page.locator('.compare-context .table-wrap').evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
@@ -502,12 +584,9 @@ for (const width of [360, 768, 1280]) {
 for (const theme of ['light', 'dark']) {
   test(`primary pages meet automated accessibility checks in ${theme} mode`, async ({ page }) => {
     await page.addInitScript((theme) => localStorage.setItem('relay.theme', theme), theme);
-    for (const route of ['/', profile, explorer, compare, '/?view=data']) {
+    for (const route of workspaceRoutes) {
       await page.goto(route);
-      await expect(page.locator('h2:visible').first()).toBeVisible();
-      if (route === profile) await expect(page.locator('.profile-arsenal-row').first()).toBeVisible();
-      if (route === explorer) await expect(page.locator('.collapsed-search-bar')).toBeVisible();
-      if (route === compare) await expect(page.locator('.compare-result-header')).toBeVisible();
+      await waitForWorkspace(page, route);
       await page.evaluate(async () => {
         await document.fonts.ready;
         await Promise.all(document.getAnimations().filter((animation) => animation.effect?.getComputedTiming().iterations !== Infinity).map((animation) => animation.finished.catch(() => {})));

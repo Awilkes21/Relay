@@ -771,6 +771,7 @@ function App() {
   const homePitchSearchRequest = useRef<AbortController | null>(null);
   const compareSearchRequestId = useRef(0);
   const compareSearchRequest = useRef<AbortController | null>(null);
+  const homeCompareSearchRequest = useRef<AbortController | null>(null);
   const compareMapRequest = useRef<AbortController | null>(null);
   const drilldownRequest = useRef<AbortController | null>(null);
   const previousView = useRef(activeView);
@@ -1520,7 +1521,7 @@ function App() {
       heatmap: "Heatmap",
       strike_zone: "Strike Zone",
       movement: "Movement Chart",
-      movement_diff: "Movement Diff",
+      movement_diff: "Movement Comparison",
       location_delta: "Location Share Delta",
       table: "Pitch Table",
       comparison_table: "Pitch Type Changes Table",
@@ -2072,24 +2073,52 @@ function App() {
     } };
   }
 
-  async function runCompareSearch(searchFilters: CompareFilters, mode = compareHeatmapMode, presentation = defaultComparePresentation): Promise<CompareAnswerSnapshot | null> {
-    searchFilters = completePitcherName(searchFilters);
+  function compareInputError(searchFilters: CompareFilters) {
     if (searchFilters.b_pitcher_id && !pitchers.some(p => String(p.pitcher) === searchFilters.b_pitcher_id)) {
-      setCompareError("Choose a cached second pitcher.");
-      return null;
+      return "Choose a cached second pitcher.";
     }
-
-    if (!selectedPitcherForFilters(searchFilters)) {
-      setCompareError("Choose a cached pitcher before comparing.");
-      return null;
-    }
-
+    if (!selectedPitcherForFilters(searchFilters)) return "Choose a cached pitcher before comparing.";
     if (!searchFilters.a_start || !searchFilters.a_end || !searchFilters.b_start || !searchFilters.b_end) {
-      setCompareError("Choose start and end dates for both periods.");
-      return null;
+      return "Choose start and end dates for both periods.";
     }
     if (searchFilters.a_start > searchFilters.a_end || searchFilters.b_start > searchFilters.b_end) {
-      setCompareError("Start dates must be on or before end dates.");
+      return "Start dates must be on or before end dates.";
+    }
+    return null;
+  }
+
+  async function loadHomeCompareAnswer(filters: CompareFilters, target: string): Promise<CompareAnswerSnapshot | null> {
+    const validationError = compareInputError(filters);
+    if (validationError) {
+      setAskNotice(validationError);
+      return null;
+    }
+    const section = compareSectionForTarget(target);
+    const includeHeatmaps = section === "location_delta" || section === "period_heatmaps";
+    homeCompareSearchRequest.current?.abort();
+    const { signal } = homeCompareSearchRequest.current = new AbortController();
+    try {
+      const comparison = await comparePitcher(pitcherIdQueryFilters(filters), "all", includeHeatmaps, signal);
+      if (signal.aborted) return null;
+      return {
+        filters,
+        comparison,
+        heatmapA: comparison.chart_data?.heatmaps.period_a ?? null,
+        heatmapB: comparison.chart_data?.heatmaps.period_b ?? null,
+        heatmapMode: "all",
+        visiblePitchTypes: collectPitchTypes(comparison),
+      };
+    } catch (error) {
+      if (!signal.aborted) setAskNotice(error instanceof Error ? error.message : "Comparison couldn't be loaded.");
+      return null;
+    }
+  }
+
+  async function runCompareSearch(searchFilters: CompareFilters, mode = compareHeatmapMode, presentation = defaultComparePresentation): Promise<CompareAnswerSnapshot | null> {
+    searchFilters = completePitcherName(searchFilters);
+    const validationError = compareInputError(searchFilters);
+    if (validationError) {
+      setCompareError(validationError);
       return null;
     }
 
@@ -2171,32 +2200,34 @@ function App() {
     }
 
     if (call.skill === "compare_pitcher_periods") {
-      setLastAppliedQuery(queryText);
-      const shouldFocusAnswer = Boolean(focus) && !options.openFullPage;
+      const target = compareSectionForTarget(focus);
+      const shouldFocusAnswer = Boolean(focus) && !options.openFullPage && target !== "comparison_table" && target !== "period_tables";
       navigateToView(shouldFocusAnswer ? "home" : "compare");
       const scopedFilters = completePitcherName({
         ...initialCompareFilters,
         ...skillArgsToCompareFilters(call.args),
       });
-      invalidateComparison();
-      setAppliedCompareFilters(null);
+      if (!shouldFocusAnswer) {
+        setLastAppliedQuery(queryText);
+        invalidateComparison();
+        setAppliedCompareFilters(null);
+        setCompareFilters(scopedFilters);
+      }
       const scopeId = compareSearchRequestId.current;
-      setCompareFilters(scopedFilters);
+      const stillCurrent = () => shouldFocusAnswer || scopeId === compareSearchRequestId.current;
       const finishComparison = async (filters: CompareFilters) => {
-        const snapshot = await runCompareSearch(filters, "all");
+        const snapshot = shouldFocusAnswer
+          ? await loadHomeCompareAnswer(filters, focus)
+          : await runCompareSearch(filters, "all", { ...defaultComparePresentation, section: target });
         const result = snapshot?.comparison;
         if (shouldFocusAnswer && snapshot) {
           appendHomeAnswer({ view: "compare", target: focus, query: queryText, compare: snapshot });
-        } else if (!shouldFocusAnswer && result?.period_a.metrics.pitch_count && result.period_b.metrics.pitch_count) {
-          triggerCompareFocus(focus || "summary");
-        } else if (shouldFocusAnswer) {
-          setAskNotice("Comparison couldn't be loaded. Try again or open Compare.");
         }
         if (!result) return "not_loaded";
         if (!result.period_a.metrics.pitch_count || !result.period_b.metrics.pitch_count) return "no_matches";
       };
       const reportError = (message: string) => {
-        if (scopeId !== compareSearchRequestId.current) return;
+        if (!stillCurrent()) return;
         if (shouldFocusAnswer) setAskNotice(message);
         else setCompareError(message);
       };
@@ -2212,7 +2243,7 @@ function App() {
           const [options, other] = await Promise.all([
             first, scopedFilters.b_pitcher_id ? datesFor(scopedFilters.b_pitcher_id) : first,
           ]);
-          if (scopeId !== compareSearchRequestId.current) return "not_loaded";
+          if (!stillCurrent()) return "not_loaded";
           const seasonFilters = compareFiltersWithSeasonYears(
             scopedFilters,
             periodASeason,
@@ -2241,7 +2272,7 @@ function App() {
             pitcher_id: String(pitcher.pitcher),
             pitcher_name: "",
           });
-          if (scopeId !== compareSearchRequestId.current) return "not_loaded";
+          if (!stillCurrent()) return "not_loaded";
           const presetFilters = compareFiltersWithPreset(
             scopedFilters,
             preset as ComparePreset,
@@ -2263,6 +2294,11 @@ function App() {
         return "not_loaded";
       }
 
+      if (shouldFocusAnswer) {
+        const message = preset ? "That preset needs cached game dates." : "Choose a cached pitcher and two date ranges to compare.";
+        setAskNotice(message);
+        return "needs_input";
+      }
       setAskNotice(
         preset
           ? `Applied the compare scope. Use the ${skillArgDisplayValue("preset", preset)} preset to fill the periods.`
@@ -3432,10 +3468,15 @@ function App() {
       setCompareHeatmapB(answer.compare.heatmapB);
       setCompareHeatmapMode(answer.compare.heatmapMode);
       const allVisible = answer.compare.comparison && collectPitchTypes(answer.compare.comparison).length === answer.compare.visiblePitchTypes.length;
-      setComparePresentation({ section: compareSectionForTarget(answer.target), pitchTypes: allVisible ? null : [...answer.compare.visiblePitchTypes].sort() });
+      const hasBothSamples = Boolean(answer.compare.comparison?.period_a.metrics.pitch_count && answer.compare.comparison?.period_b.metrics.pitch_count);
+      const target = hasBothSamples ? compareSectionForTarget(answer.target) : "summary";
+      setComparePresentation({ section: target, pitchTypes: allVisible ? null : [...answer.compare.visiblePitchTypes].sort() });
       setLastAppliedQuery(answer.query);
-      triggerCompareFocus(answer.target);
+      triggerCompareFocus(target);
       navigateToView("compare");
+      if (hasBothSamples && (!answer.compare.heatmapA || !answer.compare.heatmapB)) {
+        void loadCompareHeatmaps(filters, answer.compare.heatmapMode);
+      }
     }
   }
 
@@ -3586,6 +3627,12 @@ function App() {
         </div>
       );
     }
+    const missingPeriods = [comparison.period_a, comparison.period_b]
+      .filter(period => !period.metrics.pitch_count)
+      .map(period => formatShortDateRange(period.start, period.end));
+    if (missingPeriods.length) {
+      return <p className="focused-empty-notice" role="status">No matching pitches for {missingPeriods.join(" or ")}. Open Compare to adjust the dates or filters.</p>;
+    }
     const hasSnapshotHeatmaps = Boolean(snapshot.heatmapA && snapshot.heatmapB);
     const request = homeHeatmapRequests[answer.id];
     const isSnapshotHeatmapLoading = Boolean(request && !request.error);
@@ -3613,6 +3660,7 @@ function App() {
       return (
         <CompareMovementChart
           comparison={comparison}
+          embedded
           visiblePitchTypes={snapshot.visiblePitchTypes}
           periodALabel={`${periodALabel} (${formatShortDateRange(comparison.period_a.start, comparison.period_a.end)})`}
           periodBLabel={`${periodBLabel} (${formatShortDateRange(comparison.period_b.start, comparison.period_b.end)})`}
@@ -3828,8 +3876,12 @@ function App() {
   const matchingResearchCount = matchingBookmarks.length + matchingSavedQueries.length + matchingRecentQueries.length;
 
   return (
-    <main className="app-shell" id="workspace">
-      <a className="skip-link" href="#workspace-content">Skip to workspace</a>
+    <div className="app-shell" id="workspace">
+      <ResearchLink className="skip-link" href="#workspace-content" onOpen={() => {
+        const content = document.getElementById("workspace-content");
+        content?.focus({ preventScroll: true });
+        content?.scrollIntoView({ block: "start", behavior: "instant" });
+      }}>Skip to workspace</ResearchLink>
       <header className="app-header">
         <div className="workspace-brand">
           <div><h1>Relay<span className="brand-rule" aria-hidden="true">/</span></h1><p>Baseball research</p></div>
@@ -3871,7 +3923,7 @@ function App() {
           </div>
         </div>
       </header>
-      <div id="workspace-content" tabIndex={-1} />
+      <main id="workspace-content" tabIndex={-1}>
       {pitcherError ? <div className="cache-status explorer-panel-status">
         <div role="status">
           <strong>{pitcherIndexReady ? "Showing last loaded pitcher index" : "Pitcher index unavailable"}</strong>
@@ -4306,8 +4358,9 @@ function App() {
       /> : null}
       </Suspense>
       <Methodology />
+      </main>
       <footer className="workspace-footer"><span>Relay / Statcast analytics</span><span>{dataSummary ?? "Curated demo dataset"}</span></footer>
-    </main>
+    </div>
   );
 }
 

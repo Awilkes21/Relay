@@ -117,6 +117,28 @@ test('club month chart distinguishes a missing rate from a measured zero', async
   await expect(rows.nth(1).locator('i')).toHaveCSS('width', '0px');
 });
 
+test('phone team directory keeps filters on one line and opens a long club name by touch', async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 320, height: 640 }, hasTouch: true });
+  try {
+    const page = await context.newPage();
+    await page.goto('/?view=teams&season=2025');
+    const year = page.getByRole('combobox', { name: 'Team season' });
+    const filter = page.getByRole('searchbox', { name: 'Club' });
+    await expect(filter).toBeVisible();
+    expect((await year.boundingBox())?.y).toBe((await filter.boundingBox())?.y);
+    await filter.tap();
+    await filter.fill('diamondbacks');
+    const club = page.getByRole('link', { name: 'Arizona Diamondbacks' });
+    await expect(club).toBeInViewport();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+    await club.tap();
+    await expect(page.getByRole('heading', { name: 'Arizona Diamondbacks', exact: true })).toBeFocused();
+    await expect(page.locator('.team-summary')).toBeVisible();
+  } finally {
+    await context.close();
+  }
+});
+
 test('missing club season recovers by selecting a covered season', async ({ page }) => {
   await page.goto('/?view=teams&team=TOR&season=2030');
   await expect(page.getByText('No cached pitches for this club and season.')).toBeVisible();
