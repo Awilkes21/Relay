@@ -66,11 +66,12 @@ Latest local preview: `http://127.0.0.1:8040/` (production build against the loc
 - Ask Relay keeps keyboard focus during requests and only moves to an inline answer if the user is still at the originating control. The chart has its own loading boundary, and individual answer removal takes focus to a neighbor or the question field. Strike-zone expansion is in-page, keeps the linked scope, and returns focus on Escape. Autocomplete scrolls its own option list without scrolling the document. Repeated keyboard checks across all seven routes at 320 px, inspected the changed workflows at 320/768/1280, and verified the skip link no longer covers the Profile heading on blur.
 - Profile, Explorer, Compare and club profiles share the same bookmark and copy controls. Compare bookmarks restore applied dates and chart presentation without including pending edits; named saves are unchanged. Copy feedback stays local to the view, and a denied clipboard request opens a dialog with the URL selected and restores focus on Escape. Revisited all seven routes in both themes and checked the header and fallback at 320, 768 and 1280 px.
 - Adversarial production review: a failed lazy route leaves the header and navigation usable; a failed inline chart leaves Home, its controls and other answers intact. Reload restores the deep-linked research after the files are available. The HTML shell revalidates and missing assets are not cached. Chromium forced-colors now retains selected-state affordances and heatmap color keys; tested keyboard focus and recaptured all seven views at three widths in both themes.
+- Chrome native page zoom at 200% revealed Pitch Log sort controls could receive focus behind pinned columns. Focusing a sort button now scrolls only the table far enough to show it. Verified forward and reverse keyboard navigation at 320 CSS px and at actual 200%, with all views fitting in both themes. Strike Zone receives focus on Back and Tab continues inside it.
 
 ## Next audits
 
 - Test native assistive technology where available, starting with Narrator or NVDA reading an Ask answer and the trend selection. Verify OS high-contrast separately from Chromium forced-colors emulation.
-- Review cross-browser use at actual 200% zoom, especially sticky columns, comparison tabs, and chart-control focus after browser Back.
+- Run the 200% zoom scenarios in a non-Chromium browser, especially sticky columns, comparison tabs, and chart-control focus after Back.
 - Check club coverage with a multi-club player and a much larger real cache; don't describe a curated sample as a full roster.
 
 ## Verification checklist for each checkpoint

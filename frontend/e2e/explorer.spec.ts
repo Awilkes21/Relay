@@ -241,3 +241,33 @@ test('Pitch Log paginates the sorted sample and the compact preset fits a phone'
   await page.getByRole('button', { name: 'Export All CSV' }).click();
   expect((await download).suggestedFilename()).toBe('relay-pitches.csv');
 });
+
+for (const width of [320, 712]) {
+  test(`Pitch Log keeps focused sort controls clear of pinned columns at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 820 });
+    await page.goto(log);
+    await page.getByRole('combobox', { name: 'Pitch table columns' }).selectOption('all');
+    const table = page.getByRole('table', { name: 'Pitch results' });
+    const buttons = table.getByRole('columnheader').getByRole('button');
+    await expect(buttons).toHaveCount(18);
+    await buttons.first().focus();
+
+    async function expectVisibleSort(index: number) {
+      const button = buttons.nth(index);
+      await expect(button).toBeFocused();
+      expect(await button.evaluate(el => {
+        const rect = el.getBoundingClientRect();
+        return [rect.left + 1, rect.right - 1].every(x => el.contains(document.elementFromPoint(x, rect.top + rect.height / 2)));
+      }), await button.innerText()).toBe(true);
+    }
+
+    for (let i = 1; i < 18; i++) {
+      await page.keyboard.press('Tab');
+      await expectVisibleSort(i);
+    }
+    for (let i = 16; i >= 0; i--) {
+      await page.keyboard.press('Shift+Tab');
+      await expectVisibleSort(i);
+    }
+  });
+}

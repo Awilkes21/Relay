@@ -1,5 +1,5 @@
 import { cloneElement, useEffect, useRef, useState } from "react";
-import type { CSSProperties, ReactElement, ReactNode, ThHTMLAttributes } from "react";
+import type { CSSProperties, FocusEvent, ReactElement, ReactNode, ThHTMLAttributes } from "react";
 import type { PitchResult } from "../api";
 import { formatPitchType, pitchColor } from "../pitchTypes";
 import Icon from "./Icon";
@@ -63,6 +63,9 @@ const contactHiddenColumns = ["player_name", "batter_name", "release_speed", "re
 const compactColumns = new Set(["game_date", "pitch_type", "release_speed", "description"]);
 const compactHiddenColumns = columns.filter(column => !compactColumns.has(column.key)).map(column => column.key);
 const PAGE_SIZE = 50;
+const DATE_WIDTH = 100;
+const TYPE_WIDTH = 80;
+const PINNED_WIDTH = DATE_WIDTH + TYPE_WIDTH;
 
 function readHiddenColumns(): string[] {
   try {
@@ -78,10 +81,10 @@ function readHiddenColumns(): string[] {
 
 function stickyStyle(key: ColumnKey, header = false): CSSProperties | undefined {
   if (key !== "game_date" && key !== "pitch_type") return undefined;
-  const width = key === "game_date" ? 100 : 80;
+  const width = key === "game_date" ? DATE_WIDTH : TYPE_WIDTH;
   return {
     position: "sticky",
-    left: key === "game_date" ? 0 : 100,
+    left: key === "game_date" ? 0 : DATE_WIDTH,
     width,
     minWidth: width,
     maxWidth: width,
@@ -91,6 +94,19 @@ function stickyStyle(key: ColumnKey, header = false): CSSProperties | undefined 
     zIndex: header ? 3 : 2,
     background: header ? "var(--relay-table-head)" : "var(--relay-row)",
   };
+}
+
+function revealColumnFocus({ currentTarget: scroller, target }: FocusEvent<HTMLDivElement>) {
+  if (target === scroller || !target.closest("thead") || target.closest(".research-table-sticky")) return;
+  const gutter = 6;
+  const left = scroller.getBoundingClientRect().left + scroller.clientLeft;
+  const visibleStart = left + PINNED_WIDTH + gutter;
+  const visibleEnd = left + scroller.clientWidth - gutter;
+  const bounds = target.getBoundingClientRect();
+
+  // Native focus scrolling does not account for the pinned columns covering part of the table.
+  if (bounds.left < visibleStart) scroller.scrollLeft -= visibleStart - bounds.left;
+  else if (bounds.right > visibleEnd) scroller.scrollLeft += bounds.right - visibleEnd;
 }
 
 function ResearchTable({ sortedResults, renderSortableHeader, exportAllMatchingPitches, hidden, ...formatters }: ResearchTableProps) {
@@ -171,10 +187,11 @@ function ResearchTable({ sortedResults, renderSortableHeader, exportAllMatchingP
           </div>
         </details>
       </div>
-      <div className="table-wrap" ref={tableWrap} role="region" aria-label="Pitch research results" tabIndex={0}>
-        <table className={`research-table${preset === "compact" ? " research-table--compact" : ""}`} aria-label="Pitch results" style={{ tableLayout: "fixed", minWidth: preset === "compact" ? 0 : 180 + (visibleColumns.length - 2) * 112, width: "100%" }}>
+      <div className="table-wrap" ref={tableWrap} role="region" aria-label="Pitch research results" tabIndex={0}
+        onFocus={preset === "compact" ? undefined : revealColumnFocus}>
+        <table className={`research-table${preset === "compact" ? " research-table--compact" : ""}`} aria-label="Pitch results" style={{ tableLayout: "fixed", minWidth: preset === "compact" ? 0 : PINNED_WIDTH + (visibleColumns.length - 2) * 112, width: "100%" }}>
           <colgroup>
-            {visibleColumns.map((column) => <col key={column.key} style={{ width: column.key === "game_date" ? 100 : column.key === "pitch_type" ? (preset === "compact" ? 48 : 80) : undefined }} />)}
+            {visibleColumns.map((column) => <col key={column.key} style={{ width: column.key === "game_date" ? DATE_WIDTH : column.key === "pitch_type" ? (preset === "compact" ? 48 : TYPE_WIDTH) : undefined }} />)}
           </colgroup>
           <thead>
             <tr>
