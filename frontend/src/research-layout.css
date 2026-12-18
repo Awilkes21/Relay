@@ -308,6 +308,7 @@ table thead th, .table-wrap table thead th.numeric {
 .team-summary dd { margin: 4px 0 0; font-size: 17px; font-weight: 600; }
 .team-section { min-width: 0; margin: 18px 0; }
 .team-section h3 { margin: 0 0 10px; font-size: 16px; }
+.team-pitcher-scope { margin: -4px 0 10px; }
 .team-table-wrap { max-height: none; scrollbar-gutter: auto; border-radius: 0; }
 .team-table { min-width: 0; font-size: 13px; }
 .team-table :is(th, td) { padding: 9px 10px; vertical-align: middle; overflow-wrap: anywhere; }
@@ -341,6 +342,8 @@ table thead th, .table-wrap table thead th.numeric {
 .profile-season-context ul { display: flex; flex-wrap: wrap; gap: 4px 12px; padding: 0; margin: 0; list-style: none; }
 .profile-season-context li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 6px; font-size: 13px; }
 .profile-season-context li span { color: var(--relay-muted); font-size: 12px; }
+.profile-season-context .profile-club-splits { flex-basis: 100%; gap: 4px 14px; }
+.profile-club-sample { color: var(--relay-link); font-size: 12px; font-variant-numeric: tabular-nums; text-underline-offset: 2px; }
 .profile-section-index { display: flex; flex-wrap: wrap; gap: 4px 20px; border-bottom: 1px solid var(--relay-border); margin-bottom: 10px; }
 .profile-section-index a { color: var(--relay-link); font-size: 13px; padding: 8px 2px; text-underline-offset: 3px; }
 .profile-jump-target { scroll-margin-top: 12px; }

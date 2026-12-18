@@ -4196,6 +4196,7 @@ function App() {
           formatBreak,
           averageNumbers,
           openProfileInExplorer,
+          openProfileClubInExplorer: (pitcher: CachedPitcher, season: string, team: string) => openPitchScopeInExplorer(pitcher, season, "", team),
           openProfileInCompare,
           openTeamSeason,
           shareHref: researchUrl("profile").split("#")[0],

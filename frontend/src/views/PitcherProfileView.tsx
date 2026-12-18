@@ -17,7 +17,7 @@ import {
 import { formatPitchTypeWithCode, pitchColor } from "../pitchTypes";
 import { countLabel } from "../text";
 import { velocityRank } from "../velocityReference";
-import type { TeamScope } from "../routes";
+import { explorerHref, type TeamScope } from "../routes";
 import { teamName } from "../teams";
 
 type PitcherProfileViewContext = Record<string, any> & {
@@ -29,6 +29,7 @@ type PitcherProfileViewContext = Record<string, any> & {
   profileSummary: ProfileSummaryResponse | null;
   profileTotalPitchCount: number;
   openTeamSeason: (scope: TeamScope) => void;
+  openProfileClubInExplorer: (pitcher: CachedPitcher, season: string, team: string) => void;
   bookmark?: BookmarkAction;
 };
 
@@ -305,6 +306,7 @@ function PitcherProfileView({ hidden, context }: PitcherProfileViewProps) {
     formatBreak,
     averageNumbers,
     openProfileInExplorer,
+    openProfileClubInExplorer,
     openProfileInCompare,
     openTeamSeason,
     shareHref,
@@ -328,7 +330,8 @@ function PitcherProfileView({ hidden, context }: PitcherProfileViewProps) {
   const activeSeason = profileSeason || availableSeasons[0] || "";
   const hasProfileData = Boolean(profileSummary && profileTotalPitchCount > 0);
   const clubs = profileSummary?.clubs ?? [];
-  const showClubCounts = clubs.length > 1 || Boolean(clubs.length && clubs[0].pitch_count !== profileTotalPitchCount);
+  const unassignedClubCount = clubs.length ? Math.max(0, profileTotalPitchCount - clubs.reduce((total, club) => total + club.pitch_count, 0)) : 0;
+  const showClubCounts = clubs.length > 1 || unassignedClubCount > 0;
   const [focusedTrendMetric, setFocusedTrendMetric] = useState<TrendMetric | null>(null);
   const analysisView = context.profileAnalysis as AnalysisView;
   const setAnalysisView = context.setProfileAnalysis as (view: AnalysisView) => void;
@@ -559,11 +562,20 @@ function PitcherProfileView({ hidden, context }: PitcherProfileViewProps) {
             {isProfileLoading ? <p role="status">Loading season...</p> : profileSummary ? (
               <div className="profile-season-context">
                 <p>{countLabel(profileTotalPitchCount, "pitch")}</p>
-                {clubs.length > 0 ? <ul aria-label="Clubs in this cached season">
-                  {clubs.map(({ team, pitch_count }) => <li key={team}>
-                    <TeamLink className="scope-team-link" scope={{ team, season: activeSeason }} onOpen={openTeamSeason}>{teamName(team, activeSeason)}</TeamLink>
-                    {showClubCounts ? <span>{countLabel(pitch_count, "pitch")}</span> : null}
-                  </li>)}
+                {clubs.length > 0 ? <ul aria-label="Clubs in this cached season" className={showClubCounts ? "profile-club-splits" : undefined}>
+                  {clubs.map(({ team, pitch_count }) => {
+                    const club = teamName(team, activeSeason);
+                    const count = countLabel(pitch_count, "pitch");
+                    return <li key={team}>
+                      <TeamLink className="scope-team-link" scope={{ team, season: activeSeason }} onOpen={openTeamSeason}>{club}</TeamLink>
+                      {showClubCounts ? <ResearchLink className="profile-club-sample" href={explorerHref({
+                        pitcher_id: String(selectedPitcher.pitcher), pitcher_name: formatPersonName(selectedPitcher.player_name),
+                        season: activeSeason, team,
+                      })} aria-label={`Explore ${count} for ${club}`}
+                        onOpen={() => openProfileClubInExplorer(selectedPitcher, activeSeason, team)}>{count}</ResearchLink> : null}
+                    </li>;
+                  })}
+                  {unassignedClubCount > 0 ? <li><span>Club unknown</span><span>{countLabel(unassignedClubCount, "pitch")}</span></li> : null}
                 </ul> : null}
               </div>
             ) : null}

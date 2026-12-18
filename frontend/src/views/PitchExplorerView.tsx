@@ -352,7 +352,7 @@ function PitchExplorerView({ hidden, context }: PitchExplorerViewProps) {
               </> : null}{collapsedSearchSummary()}</strong>
             </div>
             <div className="explorer-scope-actions">
-              {explorerProfileLink ? <ResearchLink className="secondary-button compact-action-button explorer-profile-link" {...explorerProfileLink}>Open Pitcher Profile</ResearchLink> : null}
+              {explorerProfileLink ? <ResearchLink className="secondary-button compact-action-button explorer-profile-link" {...explorerProfileLink}>{appliedFilters?.team ? "Season Profile" : "Open Pitcher Profile"}</ResearchLink> : null}
               <button className="secondary-button compact-action-button" onClick={() => setIsSearchCollapsed((current) => !current)} type="button"
                 aria-expanded={!isSearchCollapsed} aria-controls="explorer-search-form">
                 {isSearchCollapsed ? "Edit Search" : "Hide Search"}

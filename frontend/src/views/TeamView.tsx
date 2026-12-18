@@ -191,6 +191,7 @@ export default function TeamView({ scope, onScopeChange, shareHref, onOpenPitche
           </dl>
           <section className="team-section" aria-labelledby="team-pitchers">
             <h3 id="team-pitchers">Cached pitchers</h3>
+            <p className="team-source-note team-pitcher-scope">Pitch totals are for this club. Pitcher profiles show the full cached season.</p>
             <div className="table-wrap team-table-wrap"><table className="team-table team-pitchers">
               <thead><tr>{pitcherColumns.map(([key, label]) => (
                 <th key={key} scope="col" aria-sort={pitcherSort.key === key ? (pitcherSort.descending ? "descending" : "ascending") : "none"}>
