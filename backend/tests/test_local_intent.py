@@ -96,14 +96,15 @@ class HybridParserTests(unittest.TestCase):
             self.assertEqual(create_intent_parser().parse("Gausman", CONTEXT).parser, "rule_based")
         for question in ["nobody", "Kevin Gausman vs Cease", "Gausmania"]:
             self.assertNotIn("pitcher_name", ModelIntentParser().parse(question, CONTEXT).args)
-        for question in ["Gausman 2025", "Gausman pitch mix", "Gausman slider profile", "Cease table"]:
+        for question in ["Gausman 2025", "Gausman pitch mix", "Gausman slider profile", "Cease table",
+                         "Where did Gausman put his splitter?"]:
             self.assertEqual(ModelIntentParser().parse(question, CONTEXT).parser, "rule_based")
         interpret.assert_not_called()
 
     @patch.object(client, "interpret", side_effect=ValueError("offline"))
     def test_offline_model_falls_back(self, _interpret):
         with patch.dict(os.environ, {"RELAY_NL_PARSER": "ollama"}):
-            result = create_intent_parser().parse("Where did Gausman put his splitter?", CONTEXT)
+            result = create_intent_parser().parse("Which offerings did Gausman prefer in 2025?", CONTEXT)
         self.assertEqual(result.parser, "rule_based")
-        self.assertEqual(result.args["pitch_type"], "FS")
+        self.assertEqual(result.args["season"], 2025)
         self.assertTrue(result.warnings)

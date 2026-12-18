@@ -416,6 +416,22 @@ test('Ask resolves both names and opens the matchup directly', async ({ page }) 
   await expect(page).toHaveURL(/b_pitcher_id=592332/);
 });
 
+test('Ask preserves two-pitcher location delta intent without reusing the previous map mode', async ({ page }) => {
+  await page.goto(compare + '&mode=whiffs');
+  await expect(page.locator('.compare-context')).toBeVisible();
+  await page.getByRole('link', { name: 'Home', exact: true }).click();
+  const input = page.getByRole('textbox', { name: 'What do you want to see?' });
+  await input.fill('Compare Skubal and Gausman 2025 location share delta');
+  const compareRequest = page.waitForRequest(request => new URL(request.url()).pathname === '/compare/pitcher');
+  await input.press('Enter');
+  expect(new URL((await compareRequest).url()).searchParams.get('heatmap_mode')).toBe('all');
+  const answer = page.locator('.home-answer-card');
+  await expect(answer.getByRole('region', { name: 'Location Share Delta' })).toContainText('Kevin Gausman minus Tarik Skubal');
+  await answer.getByRole('button', { name: 'Open Full Compare' }).click();
+  await expect(page).toHaveURL(/section=location_delta/);
+  await expect(page).not.toHaveURL(/mode=whiffs/);
+});
+
 test('splitter velocity uses the 2025 league reference, not the demo pool', async ({ page }) => {
   await page.goto('/?view=profile&pitcher_name=Kevin+Gausman&season=2025&pitch_type=FS');
   await expect(page.locator('.profile-arsenal-row.is-active .velocity-rank')).toHaveText(/^\d+ \(n=146\)$/);

@@ -308,6 +308,25 @@ class NaturalLanguageQueryServiceTests(unittest.TestCase):
             },
         )
 
+    def test_where_questions_select_sampled_locations_and_keep_filters(self):
+        result = self.parser().parse("Where did Skenes locate his four-seam fastball against right-handed batters in 2025?")
+        self.assertEqual(result["skill"], "search_pitches")
+        self.assertEqual(result["args"], {"pitcher_name": "Paul Skenes", "pitch_type": "FF", "batter_hand": "R",
+                                          "season": 2025, "focus": "strike_zone"})
+        result = self.parser().parse("Where does Skubal pitch?")
+        self.assertEqual(result["args"], {"pitcher_name": "Tarik Skubal", "focus": "strike_zone"})
+        explicit = self.parser().parse("Where did Skenes locate his fastball? Show a heatmap")
+        self.assertEqual(explicit["skill"], "get_pitch_heatmap")
+        self.assertEqual(explicit["args"]["focus"], "heatmap")
+
+    def test_two_pitcher_comparisons_preserve_chart_focus(self):
+        result = self.parser().parse("Compare Nola and Skubal 2025 location share delta")
+        self.assertEqual(result["skill"], "compare_pitcher_periods")
+        self.assertEqual(result["args"]["b_pitcher_id"], 694297)
+        self.assertEqual(result["args"]["focus"], "location_delta")
+        result = self.parser().parse("Compare Nola and Skubal 2025 pitch locations")
+        self.assertEqual(result["args"]["focus"], "heatmap")
+
     def test_parses_result_focus_for_search_views(self):
         table_result = self.parser().parse("show Skenes fastballs over 99 as a table")
         strike_zone_result = self.parser().parse("show Skenes pitch locations")

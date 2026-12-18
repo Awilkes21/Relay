@@ -49,11 +49,12 @@ Latest local preview: `http://127.0.0.1:8038/` (production build against the loc
 - Covered pitcher and club seasons in the data matrix and pitcher research links on club profiles are native links. Missing seasons remain noninteractive; opening an Explorer link from Toronto's 2025 team profile reproduces its 3,030 pitches in a fresh tab. Checked keyboard focus at 1280 px light and 360 px dark, plus coverage recovery and team accessibility.
 - Pitcher profiles link to the fielding clubs in the active cached season. The existing profile summary includes club counts, avoiding another browser request; multi-club seasons show the observed count for each club. Verified both inning halves, a trade fixture and legacy caches without club tracking. Real Gausman links change from San Francisco in 2021 (3,002 pitches) to Toronto in 2025 (3,030). Reviewed the profile at 1280 px light and 360 px dark.
 - Saved & recent now searches bookmarks, saved questions, and history together by names, years, and details. Long question text wraps instead of hiding the season or batter side. A 17-item fixture narrows to a single heatmap without moving pitcher search below the first screen. Reviewed populated desktop dark and filtered 360 px light layouts.
+- Ask Relay routes ordinary location questions to the strike-zone sample while explicit heatmap requests still show the full matching location distribution. Two-pitcher questions preserve the requested location chart, and new questions no longer inherit an unrelated Explorer or Compare heatmap mode. The strike-zone lens shows if the results were already restricted to a pitch type or batter side. Verified Gausman's 2024 splitter against right-handed batters end to end and visually checked desktop light and 360 px dark.
 
 ## Next audits
 
-- Audit Ask results and top-level actions for location questions phrased without the word "heatmap"; check whether resulting views make the distinction between the density map and pitch sample clear.
 - Review how users discover and navigate across longer Pitcher Profile analyses on phones, including controls below the arsenal and recovery when a selected pitch has sparse tracking.
+- Review shared URL and navigation behavior for the individual Explorer location panels: a location scatter answer currently restores the Locations tab but does not preserve which of the two charts was requested on reload.
 - Consolidate the styles touched by each pass; avoid unrelated CSS or backend changes.
 
 ## Verification checklist for each checkpoint

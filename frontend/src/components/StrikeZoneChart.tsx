@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import type { PitchResult } from "../api";
+import type { PitchFilters, PitchResult } from "../api";
 import { formatPitchType, pitchColor } from "../pitchTypes";
 import { countLabel } from "../text";
 import Icon from "./Icon";
@@ -9,6 +9,7 @@ import { useScatterInspection } from "./useScatterInspection";
 type StrikeZoneChartProps = {
   pitches: PitchResult[];
   sampleLabel?: string;
+  scope?: Pick<PitchFilters, "pitch_type" | "batter_hand">;
 };
 
 type PlottedPitch = PitchResult & {
@@ -392,8 +393,11 @@ function summaryRate(pitches: PlottedPitch[], predicate: (pitch: PlottedPitch) =
   return pitches.length ? pitches.filter(predicate).length / pitches.length : null;
 }
 
-function StrikeZoneChart({ pitches, sampleLabel }: StrikeZoneChartProps) {
+function StrikeZoneChart({ pitches, sampleLabel, scope }: StrikeZoneChartProps) {
   const plottedPitches = useMemo(() => pitches.filter(hasLocation), [pitches]);
+  const scopedTypes = Array.isArray(scope?.pitch_type) ? scope.pitch_type : (scope?.pitch_type ?? "").split(",").filter(Boolean);
+  const scopedPitch = scopedTypes.length === 1 ? scopedTypes[0] : "";
+  const scopedSide = scope?.batter_hand === "L" || scope?.batter_hand === "R" ? scope.batter_hand : "";
   const [isCollapsed, setIsCollapsed] = useState(false);
   const [selectedPitch, setSelectedPitch] = useState<PlottedPitch | null>(null);
   const [hoveredPitch, setHoveredPitch] = useState<PlottedPitch | null>(null);
@@ -410,10 +414,10 @@ function StrikeZoneChart({ pitches, sampleLabel }: StrikeZoneChartProps) {
   );
   const domain = useMemo(() => domainForZoom(zoom), [zoom]);
   const filteredPitches = useMemo(() => plottedPitches.filter((pitch) => {
-    if (selectedPitchType && pitch.pitch_type !== selectedPitchType) return false;
-    if (batterHand !== "all" && pitch.stand !== batterHand) return false;
+    if (!scopedPitch && selectedPitchType && pitch.pitch_type !== selectedPitchType) return false;
+    if (!scopedSide && batterHand !== "all" && pitch.stand !== batterHand) return false;
     return countMatches(pitch, countFilter);
-  }), [plottedPitches, selectedPitchType, batterHand, countFilter]);
+  }), [plottedPitches, selectedPitchType, batterHand, countFilter, scopedPitch, scopedSide]);
   const visiblePitches = useMemo(() => filteredPitches.filter(pitch => {
     const x = pitcherViewX(pitch.plate_x);
     return x >= domain.xMin && x <= domain.xMax && pitch.plate_z >= domain.zMin && pitch.plate_z <= domain.zMax;
@@ -448,6 +452,11 @@ function StrikeZoneChart({ pitches, sampleLabel }: StrikeZoneChartProps) {
   useEffect(() => {
     setDensityMode(plottedPitches.length > 150 ? "on" : "off");
   }, [pitches]);
+
+  useEffect(() => {
+    setSelectedPitchType(null);
+    setBatterHand("all");
+  }, [scopedPitch, scopedSide]);
 
   function pitchPoint(pitch: PlottedPitch) {
     return {
@@ -547,9 +556,11 @@ function StrikeZoneChart({ pitches, sampleLabel }: StrikeZoneChartProps) {
             </select>
           </label>
           <label className="filter-field"><span>Pitch type</span>
-            <select value={selectedPitchType ?? ""} onChange={event => setSelectedPitchType(event.target.value || null)}>
-              <option value="">All types</option>
-              {legendItems.map(type => <option key={type} value={type}>{formatPitchType(type)}</option>)}
+            <select disabled={Boolean(scopedPitch)} value={scopedPitch || (selectedPitchType ?? "")} onChange={event => setSelectedPitchType(event.target.value || null)}>
+              {scopedPitch ? <option value={scopedPitch}>{formatPitchType(scopedPitch)}</option> : <>
+                <option value="">All types</option>
+                {legendItems.map(type => <option key={type} value={type}>{formatPitchType(type)}</option>)}
+              </>}
             </select>
           </label>
           <label className="filter-field"><span>Count</span>
@@ -558,7 +569,7 @@ function StrikeZoneChart({ pitches, sampleLabel }: StrikeZoneChartProps) {
             </select>
           </label>
           <label className="filter-field"><span>Batter side</span>
-            <select value={batterHand} onChange={event => setBatterHand(event.target.value as typeof batterHand)}>
+            <select disabled={Boolean(scopedSide)} value={scopedSide || batterHand} onChange={event => setBatterHand(event.target.value as typeof batterHand)}>
               <option value="all">Both sides</option><option value="L">Left</option><option value="R">Right</option>
             </select>
           </label>

@@ -676,11 +676,11 @@ function PitchExplorerView({ hidden, context }: PitchExplorerViewProps) {
             error={heatmapError}
             onModeChange={updateHeatmapMode}
             pitcherHand={results.find((pitch) => pitch.p_throws)?.p_throws}
-            subtitle="All matching pitches with location data"
+            subtitle="All matching locations for this mode"
           />
         </div>
         <div className="focus-scroll-target" id="relay-strike-zone">
-          <StrikeZoneChart pitches={results} sampleLabel={sampleLabel} />
+          <StrikeZoneChart pitches={results} sampleLabel={sampleLabel} scope={resultFilters} />
         </div>
         </>
         ) : null}

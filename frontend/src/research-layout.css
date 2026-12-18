@@ -222,6 +222,10 @@ table thead th, .table-wrap table thead th.numeric {
 .cache-status.explorer-panel-status { margin-block: 12px 0; align-items: center; }
 .explorer-search-bar .explorer-scope-actions { display: flex; flex-wrap: wrap; column-gap: 6px; }
 .explorer-profile-link { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
+.location-filters .filter-field select:disabled,
+:root[data-theme="dark"] .location-filters .filter-field select:disabled {
+  background: var(--relay-surface-soft); color: var(--relay-text); opacity: 1;
+}
 .error-banner.explorer-panel-status { align-items: center; }
 .error-banner.explorer-panel-status p { margin: 0; color: inherit; }
 .compare-section-index { display: flex; flex-wrap: wrap; gap: 4px 12px; border-block: 1px solid var(--relay-border); margin: 14px 0; padding: 4px 0; }

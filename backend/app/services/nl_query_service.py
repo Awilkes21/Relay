@@ -95,6 +95,11 @@ COMPARE_SKILL = "compare_pitcher_periods"
 ARSENAL_SKILL = "summarize_arsenal"
 MOVEMENT_SKILL = "summarize_movement"
 PROFILE_SKILL = "open_pitcher_profile"
+LOCATION_QUESTION = re.compile(
+    r"\bwhere (?:do|does|did|is|was|has|have)\b.*\b"
+    r"(?:locat(?:e[sd]?|ing)|throw(?:s|ing)?|pitch(?:es|ed|ing)?|put(?:s|ting)?|target(?:s|ed|ing)?)\b"
+)
+LOCATION_VIEW = re.compile(r"\b(?:strike zone|zone chart|location scatter|pitch locations?)\b")
 SkillName = Literal[
     "search_pitches",
     "get_pitch_heatmap",
@@ -276,9 +281,11 @@ class RuleBasedQueryIntentParser:
                     return SkillCall(skill=SEARCH_SKILL, args={}, parser="rule_based",
                                      warnings=["Choose a shared season, an optional pitch type and batter side."])
                 filters.pop("season", None)
+                focus = self._parse_focus(normalized_query, COMPARE_SKILL)
                 return validate_skill_call({"skill": COMPARE_SKILL, "args": {
                     "pitcher_name": first, "b_pitcher_id": other["pitcher"],
                     "period_a_season": year, "period_b_season": year, **filters,
+                    **({"focus": focus} if focus else {}),
                 }})
         pitcher_name = _unique_pitcher_match(normalized_query, cached_pitchers)
         if pitcher_name:
@@ -335,7 +342,7 @@ class RuleBasedQueryIntentParser:
     def _should_open_profile(self, query: str, filters: dict[str, Any]) -> bool:
         if re.search(r"\b(overview|general overview|profile overview|player overview|pitcher overview|about|bio|snapshot)\b", query):
             return True
-        if re.search(r"\b(pitch locations?|strike zone|zone chart|location scatter|table|rows?|pitch list|list pitches?|search|find)\b", query):
+        if LOCATION_VIEW.search(query) or LOCATION_QUESTION.search(query) or re.search(r"\b(table|rows?|pitch list|list pitches?|search|find)\b", query):
             return False
 
         filter_keys = set(filters) - {"season"}
@@ -358,14 +365,14 @@ class RuleBasedQueryIntentParser:
 
         if re.search(r"\b(diff table|comparison table|table|rows?|pitch list|pitch table)\b", query):
             return "comparison_table" if is_compare else "table"
-        if re.search(r"\b(delta heatmap|delta heat map|location delta|heatmap difference|heat map difference)\b", query):
+        if is_compare and re.search(r"\b(delta heatmaps?|delta heat maps?|location (?:share )?delta|heatmaps? difference|heat maps? difference)\b", query):
             return "location_delta"
         if skill == HEATMAP_SKILL or re.search(r"\b(heatmap|heat map|location map|zone map)\b", query):
             return "heatmap"
         if skill == MOVEMENT_SKILL or re.search(r"\b(movement|movement chart|shape|breaks?|pitch shape)\b", query):
             return "movement_diff" if is_compare else "movement"
-        if re.search(r"\b(strike zone|zone chart|location scatter|pitch locations?)\b", query):
-            return "strike_zone"
+        if LOCATION_VIEW.search(query) or (skill in {SEARCH_SKILL, COMPARE_SKILL} and LOCATION_QUESTION.search(query)):
+            return "heatmap" if is_compare else "strike_zone"
         if skill == ARSENAL_SKILL or re.search(r"\b(arsenal|pitch mix|usage table|usage chart|pitch usage)\b", query):
             return "arsenal"
         if re.search(r"\b(summary|metric cards?|metrics?|data ?points?|datapoints?)\b", query):

@@ -1515,7 +1515,7 @@ function App() {
       strike_zone: "Strike Zone",
       movement: "Movement Chart",
       movement_diff: "Movement Diff",
-      location_delta: "Delta Heatmap",
+      location_delta: "Location Share Delta",
       table: "Pitch Table",
       comparison_table: "Pitch Type Changes Table",
       period_tables: "Period Tables",
@@ -2137,7 +2137,7 @@ function App() {
       const scopeId = compareSearchRequestId.current;
       setCompareFilters(scopedFilters);
       const finishComparison = async (filters: CompareFilters) => {
-        const snapshot = await runCompareSearch(filters);
+        const snapshot = await runCompareSearch(filters, "all");
         const result = snapshot?.comparison;
         if (shouldFocusAnswer && snapshot) {
           appendHomeAnswer({ view: "compare", target: focus, query: queryText, compare: snapshot });
@@ -2231,7 +2231,7 @@ function App() {
     const nextHeatmapMode = call.args.mode &&
       ["all", "whiffs", "hard_contact", "in_zone"].includes(String(call.args.mode))
         ? (String(call.args.mode) as HeatmapMode)
-        : heatmapMode;
+        : "all";
     const nextFilters: PitchFilters = {
       ...initialFilters,
       ...skillArgsToPitchFilters(call.args),
@@ -3425,7 +3425,7 @@ function App() {
     }
 
     if (answer.target === "strike_zone") {
-      return <StrikeZoneChart pitches={snapshot.results} sampleLabel={sampleLabel} />;
+      return <StrikeZoneChart pitches={snapshot.results} sampleLabel={sampleLabel} scope={snapshot.filters} />;
     }
 
     if (answer.target === "movement") {

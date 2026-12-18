@@ -43,6 +43,27 @@ test('Ask Relay executes the question without a second apply action', async ({ p
   await expect(page.locator('.profile-arsenal-row.is-active')).toContainText('Splitter');
 });
 
+test('a natural location question opens the strike-zone sample and does not inherit an unrelated map mode', async ({ page }) => {
+  await page.goto('/?view=explorer&pitcher_id=592332&season=2025&tab=locations&mode=whiffs');
+  await expect(page.getByRole('button', { name: 'Whiffs', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('link', { name: 'Home', exact: true }).click();
+  const input = page.getByRole('textbox', { name: 'What do you want to see?' });
+  await input.fill('Where did Kevin Gausman locate his splitter against right-handed batters in 2024?');
+  await input.press('Enter');
+  const answer = page.locator('.home-answer-card');
+  await expect(answer.getByRole('region', { name: 'Strike Zone' })).toBeVisible();
+  const lens = answer.getByRole('group', { name: 'Strike zone lens' });
+  await expect(lens.getByLabel('Pitch type')).toHaveValue('FS');
+  await expect(lens.getByLabel('Batter side')).toHaveValue('R');
+  await expect(lens.getByLabel('Batter side')).toBeDisabled();
+  await expect(answer.locator('.heatmap-canvas')).toHaveCount(0);
+  await answer.getByRole('button', { name: 'Open Full Explorer' }).click();
+  await expect(page.getByRole('tab', { name: 'Locations' })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('button', { name: 'All Pitches', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page).toHaveURL(/season=2024.*pitch_type=FS.*batter_hand=R/);
+  await expect(page).not.toHaveURL(/mode=whiffs/);
+});
+
 test('Ask heatmap recovery stays with its answer and retries the requested mode', async ({ page }) => {
   const firstQuestion = 'Kevin Gausman splitter heatmap 2025';
   const secondQuestion = 'Dylan Cease knuckle curve heatmap 2025';

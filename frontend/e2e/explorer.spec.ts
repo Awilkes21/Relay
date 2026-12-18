@@ -118,7 +118,7 @@ test('the table and sample charts render before a slow heatmap, which can fail a
     releaseError();
   }
   await page.getByRole('button', { name: 'Retry pitch heatmap' }).click();
-  await expect(page.locator('#relay-pitch-heatmap')).toContainText('All matching pitches with location data');
+  await expect(page.locator('#relay-pitch-heatmap')).toContainText('All matching locations for this mode');
   await expect(page.getByRole('button', { name: 'Retry pitch heatmap' })).toHaveCount(0);
   await page.getByRole('tab', { name: 'Pitch Log' }).click();
   await expect(page.locator('.table-disclosure-bar')).toBeVisible();
