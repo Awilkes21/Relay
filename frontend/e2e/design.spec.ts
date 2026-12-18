@@ -35,10 +35,52 @@ test('a scatter plot with no measurable points does not add a Tab stop', async (
   });
   await page.goto('/?view=explorer&pitcher_name=Kevin+Gausman&season=2025&pitch_type=FS&tab=movement');
   await expect(page.getByText('No movement values to plot.')).toBeVisible();
-  await expect(page.getByRole('img', { name: 'Pitch movement scatter plot' })).not.toHaveAttribute('tabindex');
+  await expect(page.getByRole('img', { name: 'Pitch movement scatter plot' })).toHaveCount(0);
   await page.getByRole('tab', { name: 'Locations', exact: true }).click();
   await expect(page.getByText('No pitch locations match these chart filters.')).toBeVisible();
   await expect(page.getByRole('img', { name: 'Strike zone pitch location scatter plot' })).not.toHaveAttribute('tabindex');
+});
+
+test('Explorer movement keeps extreme measurements visible or explicitly outside the chosen scale', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.route('**/pitches?*', async route => {
+    const response = await route.fetch();
+    const body = await response.json();
+    const pitch = body.results[0];
+    body.results = [
+      { ...pitch, pfx_x: 0.75, pfx_z: 1.5, arm_angle: 45 },
+      { ...pitch, pfx_x: null, pfx_z: 1.5, arm_angle: 75 },
+      { ...pitch, pfx_x: -2.5, pfx_z: 2.5, arm_angle: 25 },
+    ];
+    body.count = 3;
+    await route.fulfill({ response, json: body });
+  });
+  await page.goto('/?view=explorer&pitcher_name=Kevin+Gausman&season=2025&pitch_type=FS&tab=movement');
+  const chart = page.getByRole('region', { name: 'Movement', exact: true });
+  const plot = chart.getByRole('img', { name: 'Pitch movement scatter plot' });
+  const scales = chart.getByRole('group', { name: 'Movement scale' });
+  await expect(chart).toContainText('1 pitch without both movement measurements');
+  await expect(chart).toContainText('Outer ring: 60 in');
+  await expect(chart).toContainText('Mean arm angle: 35 deg (2 measured pitches)');
+  await expect(plot.locator('.pitch-point')).toHaveCount(2);
+  expect(await plot.evaluate(svg => {
+    const outer = svg.querySelector<SVGCircleElement>('.movement-plot-background')!;
+    return [...svg.querySelectorAll<SVGCircleElement>('.pitch-point')].every(point =>
+      Math.hypot(point.cx.baseVal.value - outer.cx.baseVal.value, point.cy.baseVal.value - outer.cy.baseVal.value) < outer.r.baseVal.value);
+  })).toBeTruthy();
+  await scales.getByRole('button', { name: '30 in radius' }).click();
+  await expect(chart).toContainText('1 pitch outside the 30 in radius');
+  await expect(chart).toContainText('Mean arm angle: 45 deg (1 measured pitch)');
+  await expect(plot.locator('.pitch-point')).toHaveCount(1);
+  await plot.press('Enter');
+  await expect(chart.locator('.scatter-readout')).toContainText('Selected pitch');
+  const narrow = (await plot.boundingBox())!.width;
+  await chart.getByRole('button', { name: 'Expand movement chart', exact: true }).click();
+  expect((await plot.boundingBox())!.width).toBeGreaterThan(narrow);
+  await expect(chart.locator('.scatter-readout')).toContainText('Selected pitch');
+  await expect(page).toHaveURL(/tab=movement/);
+  await scales.getByRole('button', { name: 'Full range' }).click();
+  await expect(plot.locator('.pitch-point')).toHaveCount(2);
 });
 
 test('the phone location lens keeps active selections visible and reset restores zoom', async ({ page }) => {

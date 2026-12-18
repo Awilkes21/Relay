@@ -19,9 +19,15 @@ type PlottedMovementPitch = PitchResult & {
 
 const width = 560;
 const height = 560;
-const padding = 92;
+const padding = 72;
 const minDomainInches = 30;
-const domainPaddingInches = 3;
+
+function movementScale(maxDistance: number) {
+  const targetStep = maxDistance / 4;
+  const magnitude = 10 ** Math.floor(Math.log10(targetStep));
+  const step = Math.max(10, ([1, 2, 5, 10].find(value => value * magnitude >= targetStep) ?? 10) * magnitude);
+  return { step, limit: Math.ceil(maxDistance / step) * step };
+}
 
 
 function scaleX(value: number, domainMax: number) {
@@ -48,16 +54,12 @@ function pitcherHandedness(pitches: PitchResult[]) {
 
 function horizontalSideLabels(handedness: string | null) {
   if (handedness === "R") {
-    return { left: "Glove Side", right: "Arm Side" };
+    return { left: "Glove", right: "Arm" };
   }
   if (handedness === "L") {
-    return { left: "Arm Side", right: "Glove Side" };
+    return { left: "Arm", right: "Glove" };
   }
-  return { left: "Pitcher Left", right: "Pitcher Right" };
-}
-
-function formatDetail(value: string | number | null) {
-  return value ?? "-";
+  return { left: "Left", right: "Right" };
 }
 
 function formatNumber(value: number | null, digits = 1) {
@@ -79,7 +81,7 @@ function armAngleLine(
   centerY: number,
   radius: number,
 ) {
-  if (angle === null) return null;
+  if (angle === null || handedness === null) return null;
   const direction = handedness === "L" ? -1 : 1;
   const radians = (angle * Math.PI) / 180;
   return {
@@ -91,38 +93,30 @@ function armAngleLine(
 function MovementChart({ pitches, sampleLabel }: MovementChartProps) {
   const [isCollapsed, setIsCollapsed] = useState(false);
   const [isExpanded, setIsExpanded] = useState(false);
+  const [showCenter, setShowCenter] = useState(false);
   const [selectedPitch, setSelectedPitch] = useState<PlottedMovementPitch | null>(null);
   const [hoveredPitch, setHoveredPitch] = useState<PlottedMovementPitch | null>(null);
   const handedness = pitcherHandedness(pitches);
   const sideLabels = horizontalSideLabels(handedness);
   const plottedPitches = useMemo(() => pitches
-    .filter((pitch) => pitch.pfx_x !== null && pitch.pfx_z !== null)
-    .map((pitch): PlottedMovementPitch => ({
+    .flatMap((pitch): PlottedMovementPitch[] => pitch.pfx_x !== null && pitch.pfx_z !== null && Number.isFinite(pitch.pfx_x) && Number.isFinite(pitch.pfx_z) ? [{
       ...pitch,
-      horizontalBreak: pitcherViewHorizontalBreak(pitch.pfx_x ?? 0),
-      inducedVerticalBreak: (pitch.pfx_z ?? 0) * 12,
-      armAngle: pitch.arm_angle,
-    })), [pitches]);
-  const maxMovement = plottedPitches.reduce(
-    (currentMax, pitch) =>
-      Math.max(
-        currentMax,
-        Math.abs(pitch.horizontalBreak),
-        Math.abs(pitch.inducedVerticalBreak),
-      ),
-    0,
-  );
-  const domainMax = Math.max(minDomainInches, Math.ceil(maxMovement + domainPaddingInches));
+      horizontalBreak: pitcherViewHorizontalBreak(pitch.pfx_x),
+      inducedVerticalBreak: pitch.pfx_z * 12,
+      armAngle: Number.isFinite(pitch.arm_angle) ? pitch.arm_angle : null,
+    }] : []), [pitches]);
+  const centerPitches = useMemo(() => plottedPitches.filter(pitch => Math.hypot(pitch.horizontalBreak, pitch.inducedVerticalBreak) <= minDomainInches), [plottedPitches]);
+  const outsideCount = plottedPitches.length - centerPitches.length;
+  const isCentered = showCenter && outsideCount > 0;
+  const shownPitches = isCentered ? centerPitches : plottedPitches;
+  const maxDistance = plottedPitches.reduce((max, pitch) => Math.max(max, Math.hypot(pitch.horizontalBreak, pitch.inducedVerticalBreak)), minDomainInches);
+  const { step, limit: domainMax } = movementScale(isCentered ? minDomainInches : maxDistance);
   const centerX = scaleX(0, domainMax);
   const centerY = scaleY(0, domainMax);
   const plotRadius = (width - padding * 2) / 2;
-  const ringValues = [10, 20, 30].filter((value) => value < domainMax);
-  const ringValuesWithOuter = [...ringValues, domainMax];
-  const averageArmSlot = average(
-    plottedPitches
-      .map((pitch) => pitch.armAngle)
-      .filter((angle): angle is number => angle !== null),
-  );
+  const ringValues = Array.from({ length: Math.round(domainMax / step) }, (_item, index) => step * (index + 1));
+  const armSamples = shownPitches.flatMap(pitch => pitch.armAngle === null ? [] : [pitch.armAngle]);
+  const averageArmSlot = average(armSamples);
   const armSlotLine = armAngleLine(
     averageArmSlot,
     handedness,
@@ -131,17 +125,21 @@ function MovementChart({ pitches, sampleLabel }: MovementChartProps) {
     plotRadius,
   );
   const plottedPitchTypes = Array.from(
-    new Set(plottedPitches.map((pitch) => pitch.pitch_type).filter(Boolean)),
+    new Set(shownPitches.map((pitch) => pitch.pitch_type).filter(Boolean)),
   ).sort((a, b) => formatPitchType(a).localeCompare(formatPitchType(b)));
   const togglePitch = (pitch: PlottedMovementPitch) => setSelectedPitch(current => current === pitch ? null : pitch);
-  const inspection = useScatterInspection(plottedPitches, togglePitch);
+  const inspection = useScatterInspection(shownPitches, togglePitch);
   const keyboardPitch = inspection.point;
   const tooltipPitch = hoveredPitch ?? keyboardPitch ?? selectedPitch;
 
   useEffect(() => {
+    setShowCenter(false);
+  }, [pitches]);
+
+  useEffect(() => {
     setSelectedPitch(null);
     setHoveredPitch(null);
-  }, [pitches]);
+  }, [shownPitches]);
 
   function movementPoint(pitch: PlottedMovementPitch) {
     return {
@@ -152,7 +150,7 @@ function MovementChart({ pitches, sampleLabel }: MovementChartProps) {
 
   return (
     <section
-      className={isExpanded ? "chart-panel chart-panel--expanded" : "chart-panel"}
+      className={`chart-panel movement-chart${isExpanded ? " movement-chart--wide" : ""}`}
       aria-labelledby={`${inspection.id}-title`}
       onKeyDown={event => {
         if (event.key !== "Escape" || event.defaultPrevented || !selectedPitch) return;
@@ -167,7 +165,7 @@ function MovementChart({ pitches, sampleLabel }: MovementChartProps) {
           {sampleLabel && <p>{sampleLabel}</p>}
         </div>
         <div className="section-actions">
-          <span>{countLabel(plottedPitches.length, "plotted pitch")} | pitcher view</span>
+          <span>{countLabel(shownPitches.length, "plotted pitch")} | pitcher view</span>
           <button
             aria-label={isCollapsed ? "Show movement chart" : "Hide movement chart"}
             aria-controls={`${inspection.id}-body`}
@@ -183,14 +181,21 @@ function MovementChart({ pitches, sampleLabel }: MovementChartProps) {
       </div>
 
       <div className="chart-body" id={`${inspection.id}-body`} hidden={isCollapsed}>
+      {pitches.length > plottedPitches.length && <p className="inline-note">{countLabel(pitches.length - plottedPitches.length, "pitch")} without both movement measurements.</p>}
+      {plottedPitches.length ? <>
       <div className="strike-zone-toolbar movement-toolbar">
         <div className="strike-zone-toolbar-row">
           <span className="chart-view-note strike-zone-orientation">
-            {sideLabels.left} / {sideLabels.right} | Rise / Drop
+            Outer ring: {domainMax} in
           </span>
+          {outsideCount > 0 && <div className="zoom-controls" role="group" aria-label="Movement scale">
+            <button type="button" className={`zoom-button${isCentered ? "" : " is-active"}`} aria-pressed={!isCentered} onClick={() => setShowCenter(false)}>Full range</button>
+            <button type="button" className={`zoom-button${isCentered ? " is-active" : ""}`} aria-pressed={isCentered} onClick={() => setShowCenter(true)}>30 in radius</button>
+          </div>}
           <button
             aria-label={isExpanded ? "Collapse expanded movement chart" : "Expand movement chart"}
             className="secondary-button compact-action-button"
+            aria-expanded={isExpanded}
             onClick={() => setIsExpanded((current) => !current)}
             title={isExpanded ? "Collapse" : "Expand"}
             type="button"
@@ -213,7 +218,10 @@ function MovementChart({ pitches, sampleLabel }: MovementChartProps) {
         </div>
       </div>
 
-      <div className="strike-zone-frame">
+      {isCentered && <p className="inline-note" role="status">{countLabel(outsideCount, "pitch")} outside the 30 in radius.</p>}
+      {armSlotLine && <p className="inline-note movement-arm-summary">Mean arm angle: {formatNumber(averageArmSlot, 0)} deg ({countLabel(armSamples.length, "measured pitch")})</p>}
+      {shownPitches.length ? <>
+      <div className="strike-zone-frame movement-plot-frame">
         <svg
           aria-label="Pitch movement scatter plot"
           id={`${inspection.id}-plot`}
@@ -228,37 +236,7 @@ function MovementChart({ pitches, sampleLabel }: MovementChartProps) {
             cy={centerY}
             r={plotRadius}
           />
-          {plottedPitches.length > 0
-            ? ringValuesWithOuter.map((ringValue) => {
-                const radius = (ringValue / domainMax) * plotRadius;
-                const labelPositions = [
-                  [centerX - radius, centerY],
-                  [centerX + radius, centerY],
-                  [centerX, centerY - radius],
-                  [centerX, centerY + radius],
-                ];
-                return (
-                  <g key={ringValue}>
-                    <circle
-                      className="movement-ring"
-                      cx={centerX}
-                      cy={centerY}
-                      r={radius}
-                    />
-                    {labelPositions.map(([x, y]) => (
-                      <text
-                        className="plot-label movement-ring-label"
-                        key={`${ringValue}-${x}-${y}`}
-                        x={x}
-                        y={y}
-                      >
-                        {ringValue}"
-                      </text>
-                    ))}
-                  </g>
-                );
-              })
-            : null}
+          {ringValues.map(ringValue => <circle key={ringValue} className="movement-ring" cx={centerX} cy={centerY} r={ringValue / domainMax * plotRadius} />)}
           <line
             className="plot-axis"
             x1={centerX}
@@ -273,11 +251,11 @@ function MovementChart({ pitches, sampleLabel }: MovementChartProps) {
             y1={centerY}
             y2={centerY}
           />
-          <text className="plot-label movement-label movement-label--top" x={centerX} y={padding - 28}>
-            Rise
+          <text className="plot-label movement-label movement-label--top" x={centerX} y={padding - 24}>
+            IVB (in)
           </text>
           <text className="plot-label movement-label movement-label--bottom" x={centerX} y={height - padding + 46}>
-            Drop
+            HB (in)
           </text>
           <text className="plot-label movement-label movement-label--left" x={8} y={centerY}>
             {sideLabels.left}
@@ -294,16 +272,9 @@ function MovementChart({ pitches, sampleLabel }: MovementChartProps) {
                 y1={centerY}
                 y2={armSlotLine.y2}
               />
-              <text
-                className="plot-label movement-arm-angle-label"
-                x={armSlotLine.x2}
-                y={armSlotLine.y2 - 8}
-              >
-                Arm {formatNumber(averageArmSlot, 0)} deg
-              </text>
             </g>
           ) : null}
-          {plottedPitches.map((pitch, index) => {
+          {shownPitches.map((pitch, index) => {
             const point = movementPoint(pitch);
             return (
               <g key={`${pitch.horizontalBreak}-${pitch.inducedVerticalBreak}-${index}`}>
@@ -316,7 +287,7 @@ function MovementChart({ pitches, sampleLabel }: MovementChartProps) {
                   cx={point.x}
                   cy={point.y}
                   fill={pitchColor(pitch.pitch_type)}
-                  onClick={() => togglePitch(pitch)}
+                  onClick={() => { inspection.seek(pitch); togglePitch(pitch); }}
                   onMouseEnter={() => setHoveredPitch(pitch)}
                   onMouseLeave={() => setHoveredPitch(null)}
                   r="5"
@@ -325,13 +296,13 @@ function MovementChart({ pitches, sampleLabel }: MovementChartProps) {
             );
           })}
           {tooltipPitch ? <circle className="scatter-inspection-ring" cx={scaleX(tooltipPitch.horizontalBreak, domainMax)} cy={scaleY(tooltipPitch.inducedVerticalBreak, domainMax)} r="10" /> : null}
+          {ringValues.map(ringValue => <text key={ringValue} className="plot-label movement-ring-label"
+            x={centerX + 14} y={centerY + ringValue / domainMax * plotRadius}>{ringValue}</text>)}
         </svg>
-        {plottedPitches.length === 0 ? (
-          <p className="chart-empty">No movement values to plot.</p>
-        ) : null}
       </div>
-      <ScatterInspection id={inspection.id} label={tooltipPitch ? formatPitchType(tooltipPitch.pitch_type) : undefined}
+      <ScatterInspection id={inspection.id} label={tooltipPitch ? `${formatPitchType(tooltipPitch.pitch_type)}${tooltipPitch === selectedPitch ? " | Selected pitch" : ""}` : undefined}
         details={tooltipPitch ? [
+          ["Game", tooltipPitch.game_date ?? "-"],
           ["Velo", tooltipPitch.release_speed === null ? "-" : `${tooltipPitch.release_speed.toFixed(1)} mph`],
           ["Spin", formatSpin(tooltipPitch.release_spin_rate)],
           ["HB", `${tooltipPitch.horizontalBreak.toFixed(1)} in`],
@@ -340,58 +311,12 @@ function MovementChart({ pitches, sampleLabel }: MovementChartProps) {
         ] : undefined}
         readout={keyboardPitch ? `Pitch ${inspection.index + 1} of ${inspection.length}. ${formatPitchType(keyboardPitch.pitch_type)}. Horizontal break ${keyboardPitch.horizontalBreak.toFixed(1)} inches. Induced vertical break ${keyboardPitch.inducedVerticalBreak.toFixed(1)} inches.${selectedPitch === keyboardPitch ? " Selected." : ""}` : ""} />
 
-      {selectedPitch ? (
-        <div className="pitch-detail-panel selection-panel">
-          <div className="selection-panel-header">
-            <span>Selected Pitch</span>
-            <strong>{formatPitchType(selectedPitch.pitch_type)}</strong>
-          </div>
-          <div>
-            <span>Pitch</span>
-            <strong>{formatPitchType(selectedPitch.pitch_type)}</strong>
-          </div>
-          <div>
-            <span>Velocity</span>
-            <strong>{selectedPitch.release_speed === null ? "-" : `${selectedPitch.release_speed.toFixed(1)} mph`}</strong>
-          </div>
-          <div>
-            <span>Spin</span>
-            <strong>{formatSpin(selectedPitch.release_spin_rate)}</strong>
-          </div>
-          <div>
-            <span>Horizontal</span>
-            <strong>{selectedPitch.horizontalBreak.toFixed(1)} in</strong>
-          </div>
-          <div>
-            <span>Vertical</span>
-            <strong>{selectedPitch.inducedVerticalBreak.toFixed(1)} in</strong>
-          </div>
-          <div>
-            <span>Arm Angle</span>
-            <strong>
-              {selectedPitch.armAngle === null
-                ? "Unavailable"
-                : `${formatNumber(selectedPitch.armAngle, 0)} deg`}
-            </strong>
-          </div>
-          <div>
-            <span>Throws</span>
-            <strong>{formatDetail(selectedPitch.p_throws)}</strong>
-          </div>
-          <div>
-            <span>View</span>
-            <strong>Pitcher</strong>
-          </div>
-          <button
-            className="detail-close-button clear-selection-button"
-            onClick={() => setSelectedPitch(null)}
-            type="button"
-          >
-            <Icon name="x" />
-            <span>Clear Selection</span>
-          </button>
-        </div>
-      ) : null}
+      {selectedPitch ? <button className="secondary-button compact-action-button movement-clear" type="button" onClick={() => {
+        setSelectedPitch(null);
+        document.getElementById(`${inspection.id}-plot`)?.focus({ preventScroll: true });
+      }}>Clear selection</button> : null}
+      </> : <p className="chart-empty">No pitches in the 30 in radius.</p>}
+      </> : <p className="chart-empty">No movement values to plot.</p>}
       </div>
     </section>
   );

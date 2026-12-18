@@ -199,7 +199,15 @@ table thead th, .table-wrap table thead th.numeric {
 .research-tablist button:focus-visible { outline-offset: -3px; }
 .explorer-tabpanel[hidden] { display: none; }
 .explorer-locations:not([hidden]) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; }
-.explorer-tabpanel #relay-movement .movement-chart { max-width: 580px; margin-inline: auto; }
+.movement-chart { max-width: 640px; margin-inline: auto; }
+.movement-chart.movement-chart--wide { max-width: 920px; }
+.movement-chart .movement-plot-frame { min-height: 0; }
+.movement-chart .strike-zone-chart { width: 100%; }
+.movement-chart .movement-ring-label { font-size: 19px; text-anchor: start; opacity: 1; paint-order: stroke; stroke: var(--relay-surface); stroke-width: 3px; }
+.movement-chart .movement-label { font-size: 20px; }
+.movement-chart .movement-arm-summary { margin-bottom: 0; }
+.movement-chart .movement-clear { margin-block: 8px 0; }
+@media (max-width: 540px) { .chart-panel.movement-chart--wide { padding-inline: 0; border-inline: 0; } }
 .pitch-log-pages {
   display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center;
   gap: 8px; padding: 8px 0; color: var(--relay-muted); font-size: 12px;
