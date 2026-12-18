@@ -94,6 +94,27 @@ test('club table sorting and monthly rates match the cached sample', async ({ pa
   const months = page.getByRole('list', { name: 'Whiffs / pitch by month' });
   await expect(months.getByRole('listitem')).toHaveCount(result.months.length);
   await expect(months.getByRole('listitem').first()).toContainText(`${(100 * result.months[0].whiff_rate).toFixed(1)}%`);
+  const upper = Math.max(1, Math.ceil(Math.max(...result.months.map((month: { whiff_rate: number }) => month.whiff_rate)) * 10));
+  await expect(months).toHaveAccessibleDescription(`Scale: 0 to ${upper * 10}%`);
+  const first = await months.locator('i').first().evaluate(bar => Number.parseFloat(bar.style.width));
+  expect(first).toBeCloseTo(100 * result.months[0].whiff_rate / (upper / 10), 2);
+});
+
+test('club month chart distinguishes a missing rate from a measured zero', async ({ page }) => {
+  await page.route('**/teams/TOR?*', async route => {
+    const response = await route.fetch();
+    const result = await response.json();
+    result.months[0].whiff_rate = null;
+    result.months[1].whiff_rate = 0;
+    await route.fulfill({ response, json: result });
+  });
+  await page.goto(toronto);
+  await page.getByRole('button', { name: 'Whiffs / pitch', exact: true }).last().click();
+  const rows = page.getByRole('list', { name: 'Whiffs / pitch by month' }).getByRole('listitem');
+  await expect(rows.nth(0)).toContainText('Unavailable');
+  await expect(rows.nth(0).locator('i')).toHaveCount(0);
+  await expect(rows.nth(1)).toContainText('0.0%');
+  await expect(rows.nth(1).locator('i')).toHaveCSS('width', '0px');
 });
 
 test('missing club season recovers by selecting a covered season', async ({ page }) => {

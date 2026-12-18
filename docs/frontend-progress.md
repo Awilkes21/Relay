@@ -56,6 +56,7 @@ Latest local preview: `http://127.0.0.1:8038/` (production build against the loc
 - The profile's five season metrics stay on one row at tablet widths. At 768 px the arsenal starts 132 px sooner and all columns, including MLB velocity percentile, fit without sideways scrolling. Phone table and selected-pitch detail stay compact.
 - The [design audit](frontend-audit.md) captures the route inventory, three palette trials, desktop/tablet/phone findings and the next independent critique areas. Scorebook Oxblood remains the visual direction.
 - Ask Relay now loads only the data required for its inline pitch answer. Strike-zone answers make one pitch-data request instead of four. Full Explorer reuses the sample and any available panel data, then independently autoloads the remaining panels for the same applied filters. A first-load heatmap failure can retry in place without showing a false empty state. Inspected the real splitter result in both themes on phone and desktop; removed the redundant strike-zone heading, panel border and collapse control from the inline answer.
+- Team month charts use a labeled, zero-based scale rounded to the next useful bound for the displayed metric. They retain exact rates and pitch counts and distinguish unavailable measurements from measured zero. Verified Philadelphia's March 2025 whiff rate (12.0% of 192 pitches on a 0-20% scale), checked bar geometry against API rates, and reviewed 360 px dark and 768/1280 px light screenshots.
 
 ## Next audits
 

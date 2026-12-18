@@ -300,6 +300,8 @@ table thead th, .table-wrap table thead th.numeric {
 .team-month-chart li > span:last-child { text-align: right; }
 .team-month-track { display: block; height: 10px; background: var(--relay-surface-soft); }
 .team-month-track i { display: block; height: 100%; background: var(--relay-side-a); }
+.team-month-track.is-unavailable { background: transparent; }
+.team-month-scale { margin: 0 0 4px; color: var(--relay-muted); font-size: 12px; }
 .team-month-metrics { display: flex; flex-wrap: wrap; gap: 3px; margin-bottom: 10px; }
 .team-month-metrics button {
   min-height: 32px; padding: 5px 9px; border: 1px solid var(--relay-border); border-radius: 4px;

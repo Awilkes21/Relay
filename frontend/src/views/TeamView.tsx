@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { getTeamCoverage, getTeamProfile, type TeamCoverage, type TeamProfile } from "../api";
 import LoadingSkeleton from "../components/LoadingSkeleton";
 import BookmarkButton, { type BookmarkAction } from "../components/BookmarkButton";
@@ -28,7 +28,7 @@ const pitcherColumns = [
   ["velocity", "Velo (mph)"], ["whiff_rate", "Whiffs / pitch"],
 ] as const;
 type PitcherSort = typeof pitcherColumns[number][0];
-const monthMetrics = [["pitch_count", "Pitches"], ["strike_rate", "Strikes / pitch"], ["whiff_rate", "Whiffs / pitch"]] as const;
+const monthMetrics = [["pitch_count", "Pitches"], ["strike_rate", "Strike events / pitch"], ["whiff_rate", "Whiffs / pitch"]] as const;
 type MonthMetric = typeof monthMetrics[number][0];
 const dateLabel = (iso: string, monthOnly = false) => new Intl.DateTimeFormat("en-US", {
   month: "short", ...(monthOnly ? {} : { day: "numeric" }), timeZone: "UTC",
@@ -51,13 +51,18 @@ export default function TeamView({ scope, onScopeChange, copyLink, shareNotice, 
   const [sort, setSort] = useState<"pitches" | "club">("pitches");
   const [pitcherSort, setPitcherSort] = useState<{ key: PitcherSort; descending: boolean }>({ key: "pitch_count", descending: true });
   const [monthMetric, setMonthMetric] = useState<MonthMetric>("pitch_count");
+  const scaleId = useId();
   const heading = useRef<HTMLHeadingElement>(null);
   const focusHeading = useRef(false);
   const allYears = useMemo(() => [...new Set((coverage ?? []).map(row => String(row.season)))], [coverage]);
   const teamYears = scope.team ? [...new Set(coverage?.filter(row => row.team === scope.team).map(row => String(row.season)))] : allYears;
   const season = scope.season || teamYears[0] || allYears[0] || "";
   const currentProfile = profile?.team === scope.team && String(profile.season) === season ? profile : null;
-  const monthScale = monthMetric === "pitch_count" ? Math.max(1, ...(currentProfile?.months.map(row => row.pitch_count) ?? [])) : 1;
+  const isCountMetric = monthMetric === "pitch_count";
+  const maxMonthValue = Math.max(0, ...(currentProfile?.months.map(row => row[monthMetric] ?? 0) ?? []));
+  const monthScale = isCountMetric ? Math.max(100, Math.ceil(maxMonthValue / 100) * 100) : Math.max(1, Math.ceil(maxMonthValue * 10)) / 10;
+  const monthScaleLabel = isCountMetric ? countLabel(monthScale, "pitch") : `${Math.round(monthScale * 100)}%`;
+  const hasMonthlyMeasurements = currentProfile?.months.some(row => row[monthMetric] !== null);
 
   function openClub(next: TeamScope) {
     if (next.team !== scope.team) focusHeading.current = true;
@@ -234,13 +239,16 @@ export default function TeamView({ scope, onScopeChange, copyLink, shareNotice, 
                   <button type="button" key={metric} aria-pressed={monthMetric === metric} onClick={() => setMonthMetric(metric)}>{label}</button>
                 ))}
               </div>
-              <ul className="team-month-chart" aria-label={`${monthMetrics.find(([metric]) => metric === monthMetric)?.[1]} by month`}>
+              <p id={scaleId} className="team-month-scale">{hasMonthlyMeasurements ? `Scale: 0 to ${monthScaleLabel}` : "No measurements for this metric"}</p>
+              <ul className="team-month-chart" aria-describedby={scaleId} aria-label={`${monthMetrics.find(([metric]) => metric === monthMetric)?.[1]} by month`}>
                 {currentProfile.months.map(row => {
                   const value = row[monthMetric];
                   return <li key={row.month}>
                     <time dateTime={row.month}>{dateLabel(row.month, true)}</time>
-                    <span className="team-month-track" aria-hidden="true"><i style={{ width: `${100 * (value ?? 0) / monthScale}%` }} /></span>
-                    <span>{monthMetric === "pitch_count" ? countLabel(row.pitch_count, "pitch") : `${rate(value)} (${number(row.pitch_count)} pitches)`}</span>
+                    <span aria-hidden="true" className={value === null ? "team-month-track is-unavailable" : "team-month-track"}>
+                      {value !== null && <i style={{ width: `${100 * value / monthScale}%` }} />}
+                    </span>
+                    <span>{isCountMetric ? countLabel(row.pitch_count, "pitch") : `${value === null ? "Unavailable" : rate(value)} (${countLabel(row.pitch_count, "pitch")})`}</span>
                   </li>;
                 })}
               </ul>
