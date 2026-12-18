@@ -47,18 +47,18 @@ const monthNames = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep
 
 export const trendMetrics: TrendMetric[] = ["velocity", "spin", "ivb", "hb"];
 
-function usePlotWidth(enabled = true) {
+function usePlotWidth(enabled = true, maxWidth = 720) {
   const ref = useRef<SVGSVGElement | null>(null);
   const [width, setWidth] = useState(720);
   useEffect(() => {
     const element = ref.current;
     if (!enabled || !element) return;
     const observer = new ResizeObserver(([entry]) => {
-      setWidth(Math.max(260, Math.min(720, entry.contentRect.width)));
+      setWidth(Math.max(260, Math.min(maxWidth, entry.contentRect.width)));
     });
     observer.observe(element);
     return () => observer.disconnect();
-  }, [enabled]);
+  }, [enabled, maxWidth]);
   return { ref, width };
 }
 
@@ -113,21 +113,26 @@ export function TrendChart({
   color?: string;
 }) {
   const panelRef = useRef<HTMLElement | null>(null);
+  const expandRef = useRef<HTMLButtonElement | null>(null);
+  const restoreButtonFocus = useRef(false);
+  const lastInspectedIndex = useRef<number | null>(null);
   const [hoveredPointIndex, setHoveredPointIndex] = useState<number | null>(null);
+  const [selectedPointIndex, setSelectedPointIndex] = useState<number | null>(null);
   const [keyboardReadout, setKeyboardReadout] = useState("");
   const config = metricConfig(metric);
   const points = data
     .map((datum, index) => ({ ...datum, index, value: datum[metric] }))
     .filter((datum): datum is TrendDatum & { index: number; value: number } => datum.value !== null);
   const values = points.map((point) => point.value);
-  const { ref: plotRef, width: chartWidth } = usePlotWidth(points.length > 0);
+  const { ref: plotRef, width: chartWidth } = usePlotWidth(points.length > 0, isLarge ? 960 : 720);
   const min = Math.min(...values);
   const max = Math.max(...values);
   const paddedMin = values.length ? min - Math.max((max - min) * 0.12, metric === "spin" ? 30 : 0.5) : 0;
   const paddedMax = values.length ? max + Math.max((max - min) * 0.12, metric === "spin" ? 30 : 0.5) : 1;
   const ySpan = paddedMax - paddedMin || 1;
+  const height = isLarge ? (chartWidth < 480 ? 300 : 340) : chartHeight;
   const plotWidth = chartWidth - chartPadding.left - chartPadding.right;
-  const plotHeight = chartHeight - chartPadding.top - chartPadding.bottom;
+  const plotHeight = height - chartPadding.top - chartPadding.bottom;
   const positions = calendarPositions(data.map(datum => datum.date), chartPadding.left, plotWidth);
 
   function x(index: number) {
@@ -150,45 +155,66 @@ export function TrendChart({
     return segment;
   }).join(" ");
   const latest = points.at(-1);
-  const isInspectingPoint = hoveredPointIndex !== null;
+  const activePointIndex = hoveredPointIndex ?? selectedPointIndex;
+  const isInspectingPoint = activePointIndex !== null;
   const inspectedPoint =
-    hoveredPointIndex === null ? latest : points[hoveredPointIndex] ?? latest;
+    activePointIndex === null ? latest : points[activePointIndex] ?? latest;
   const inspectedPointIndex =
-    hoveredPointIndex === null ? (latest ? points.length - 1 : -1) : hoveredPointIndex;
+    activePointIndex ?? points.length - 1;
   const labelX = inspectedPoint ? x(inspectedPoint.index) : chartWidth - chartPadding.right;
   const inspectedLabelAnchor = labelX < 110 ? "start" : labelX > chartWidth - 110 ? "end" : "middle";
   function inspectNearestPoint(event: MouseEvent<SVGSVGElement>) {
     if (!points.length) return;
 
-    const bounds = event.currentTarget.getBoundingClientRect();
-    const pointerX = ((event.clientX - bounds.left) / bounds.width) * chartWidth;
+    const transform = event.currentTarget.getScreenCTM();
+    if (!transform) return;
+    const pointerX = new DOMPoint(event.clientX, event.clientY).matrixTransform(transform.inverse()).x;
     const nearestIndex = points.reduce(
       (nearest, _point, index) =>
         Math.abs(x(points[index].index) - pointerX) < Math.abs(x(points[nearest].index) - pointerX) ? index : nearest,
       0,
     );
+    lastInspectedIndex.current = nearestIndex;
     setHoveredPointIndex(nearestIndex);
   }
 
   useEffect(() => {
     setHoveredPointIndex(null);
+    setSelectedPointIndex(null);
+    lastInspectedIndex.current = null;
     setKeyboardReadout("");
   }, [data, metric]);
 
   useEffect(() => {
-    if (!isLarge) return;
-
-    window.requestAnimationFrame(() => {
-      panelRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
-      panelRef.current?.focus({ preventScroll: true });
+    if (!isLarge && !restoreButtonFocus.current) return;
+    const frame = window.requestAnimationFrame(() => {
+      if (isLarge) {
+        panelRef.current?.scrollIntoView({ behavior: "instant", block: "center" });
+        plotRef.current?.focus({ preventScroll: true });
+      } else {
+        restoreButtonFocus.current = false;
+        expandRef.current?.focus();
+      }
     });
-  }, [isLarge, metric]);
+    return () => window.cancelAnimationFrame(frame);
+  }, [isLarge, plotRef]);
+
+  function toggleFocus() {
+    if (isLarge) restoreButtonFocus.current = true;
+    else setSelectedPointIndex(lastInspectedIndex.current);
+    setHoveredPointIndex(null);
+    onToggleFocus?.();
+  }
 
   return (
     <section
       className={isLarge ? "chart-panel profile-trend-panel profile-trend-panel--large" : "chart-panel profile-trend-panel"}
       ref={panelRef}
-      tabIndex={isLarge ? -1 : undefined}
+      onKeyDown={event => {
+        if (event.key !== "Escape" || !isLarge || event.defaultPrevented) return;
+        event.preventDefault();
+        toggleFocus();
+      }}
     >
       <div className="chart-heading">
         <div>
@@ -207,7 +233,8 @@ export function TrendChart({
             aria-expanded={isLarge}
             aria-label={isLarge ? `Collapse ${config.label} trend chart` : `Expand ${config.label} trend chart`}
             className="icon-action-button profile-trend-expand-button"
-            onClick={onToggleFocus}
+            ref={expandRef}
+            onClick={toggleFocus}
             title={isLarge ? "Collapse chart" : "Expand chart"}
             type="button"
           >
@@ -226,19 +253,21 @@ export function TrendChart({
         onKeyDown={(event) => {
           if (!points.length || !["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
           event.preventDefault();
-          const current = hoveredPointIndex ?? points.length - 1;
+          const current = activePointIndex ?? points.length - 1;
           const next = event.key === "Home" ? 0 : event.key === "End" ? points.length - 1 : Math.max(0, Math.min(points.length - 1, current + (event.key === "ArrowLeft" ? -1 : 1)));
-          setHoveredPointIndex(next);
+          lastInspectedIndex.current = next;
+          setHoveredPointIndex(null);
+          setSelectedPointIndex(next);
           const point = points[next];
           setKeyboardReadout(`${formatShortDate(point.date)}: ${formatTrendValue(point.value, config.digits, config.unit)}, ${countLabel(point.count, "pitch")}`);
         }}
         onMouseLeave={() => setHoveredPointIndex(null)}
         onPointerMove={inspectNearestPoint}
         role="img"
-        viewBox={`0 0 ${chartWidth} ${chartHeight}`}
+        viewBox={`0 0 ${chartWidth} ${height}`}
       >
-        <line className="profile-trend-axis" x1={chartPadding.left} x2={chartPadding.left} y1={chartPadding.top} y2={chartHeight - chartPadding.bottom} />
-        <line className="profile-trend-axis" x1={chartPadding.left} x2={chartWidth - chartPadding.right} y1={chartHeight - chartPadding.bottom} y2={chartHeight - chartPadding.bottom} />
+        <line className="profile-trend-axis" x1={chartPadding.left} x2={chartPadding.left} y1={chartPadding.top} y2={height - chartPadding.bottom} />
+        <line className="profile-trend-axis" x1={chartPadding.left} x2={chartWidth - chartPadding.right} y1={height - chartPadding.bottom} y2={height - chartPadding.bottom} />
         {points.length > 1 ? <path className="profile-trend-line" d={path} style={color ? { stroke: color } : undefined} /> : null}
         {isInspectingPoint && inspectedPoint && inspectedPointIndex >= 0 ? (
           <line
@@ -246,7 +275,7 @@ export function TrendChart({
             x1={x(inspectedPoint.index)}
             x2={x(inspectedPoint.index)}
             y1={chartPadding.top}
-            y2={chartHeight - chartPadding.bottom}
+            y2={height - chartPadding.bottom}
           />
         ) : null}
         {points.map((point, index) => (
@@ -269,14 +298,14 @@ export function TrendChart({
             <text className="profile-trend-label" x={chartPadding.left} y={16}>
               {formatNullableNumber(paddedMax, config.digits)} {config.axisUnit}
             </text>
-            <text className="profile-trend-label" x={chartPadding.left} y={chartHeight - chartPadding.bottom - 8}>
+            <text className="profile-trend-label" x={chartPadding.left} y={height - chartPadding.bottom - 8}>
               {formatNullableNumber(paddedMin, config.digits)} {config.axisUnit}
             </text>
             <text
               className="profile-trend-label profile-trend-label--date"
               textAnchor={inspectedLabelAnchor}
               x={labelX}
-              y={chartHeight - 7}
+              y={height - 7}
             >
               {inspectedPoint ? formatShortDate(inspectedPoint.date) : formatShortDate(points.at(-1)!.date)}
             </text>

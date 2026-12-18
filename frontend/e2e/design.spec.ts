@@ -115,6 +115,23 @@ test('a Home example opens the relevant Explorer tab', async ({ page }) => {
   await expect(page.locator('#relay-pitch-heatmap canvas')).toBeVisible();
 });
 
+test('tablet profile keeps the season metrics in one row above the arsenal', async ({ page }) => {
+  await page.setViewportSize({ width: 768, height: 1024 });
+  await page.goto('/?view=profile&pitcher_id=592332&season=2025&pitch_type=FS');
+  const metrics = page.locator('.profile-metric-grid .metric-card');
+  await expect(metrics).toHaveCount(5);
+  const bounds = await metrics.evaluateAll(cards => cards.map(card => {
+    const { top, left } = card.getBoundingClientRect();
+    return { top, left };
+  }));
+  expect(new Set(bounds.map(({ top }) => top)).size).toBe(1);
+  expect(new Set(bounds.map(({ left }) => left)).size).toBe(5);
+  await expect(page.getByRole('heading', { name: 'Arsenal', exact: true })).toBeInViewport();
+  const arsenalTable = page.locator('.profile-arsenal .table-wrap');
+  await expect(arsenalTable.getByRole('columnheader')).toHaveCount(10);
+  expect(await arsenalTable.evaluate(wrap => wrap.scrollWidth - wrap.clientWidth)).toBe(0);
+});
+
 test('phone profile jumps to pitch analysis and holds the arm-angle scale when switching pitches or intervals', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 800 });
   await page.goto('/?view=profile&pitcher_id=592332&season=2025&pitch_type=FS');
@@ -159,6 +176,40 @@ test('missing tracking shows a compact state and sparse outcomes default to the 
   await expect(outcomes.getByText('One observed period; no between-period trend available.')).toBeVisible();
   await expect(outcomes.locator('.profile-outcome-context-grid').getByText('0 pitches', { exact: true })).toHaveCount(0);
 });
+
+for (const width of [360, 1280]) {
+  test(`expanding an inspected trend keeps the game and Escape restores focus at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto('/?view=profile&pitcher_id=592332&season=2025&pitch_type=FS&analysis=Tracking');
+    const panel = page.locator('.profile-trend-panel').filter({ has: page.getByRole('heading', { name: 'Velocity (mph)', exact: true }) });
+    const plot = panel.getByRole('img');
+    const date = panel.locator('.profile-trend-stat > span');
+    const latest = await date.textContent();
+    await plot.press('Home');
+    const inspected = await date.textContent();
+    expect(inspected).not.toBe(latest);
+    const expand = panel.getByRole('button', { name: 'Expand Velocity trend chart' });
+    await expand.press('Enter');
+    await expect(plot).toBeFocused();
+    await expect(date).toHaveText(inspected!);
+    await expect(page.locator('.profile-trend-panel:visible')).toHaveCount(1);
+    if (width === 1280) await expect.poll(() => plot.evaluate((svg: SVGSVGElement) => svg.viewBox.baseVal.width)).toBeGreaterThan(900);
+    await plot.press('ArrowRight');
+    await expect(date).not.toHaveText(inspected!);
+    const next = await date.textContent();
+    const last = await plot.locator('circle').last().evaluate((point: SVGCircleElement) => {
+      return new DOMPoint(point.cx.baseVal.value, point.cy.baseVal.value).matrixTransform(point.getScreenCTM()!).toJSON();
+    });
+    await page.mouse.move(last.x, last.y);
+    await expect(date).toHaveText(latest!);
+    await page.mouse.move(0, 0);
+    await expect(date).toHaveText(next!);
+    await plot.press('Escape');
+    await expect(expand).toBeFocused();
+    await expect(date).toHaveText(next!);
+    await expect(page.locator('.profile-trend-panel:visible')).toHaveCount(4);
+  });
+}
 
 test('mobile arsenal fits the viewport and exposes selected pitch metrics and trends', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 840 });

@@ -19,7 +19,7 @@ const browser = await chromium.launch({ channel: 'chrome', timeout: 15000 });
 try {
   for (const name of ['press-cobalt', 'alloy-amber', 'scorebook-oxblood']) {
     const css = await readFile(root + '/palettes/' + name + '.css', 'utf8');
-    const output = root + '/trials/' + name;
+    const output = (process.env.PALETTE_OUTPUT || root + '/trials') + '/' + name;
     await mkdir(output, { recursive: true });
     for (const theme of ['light', 'dark']) {
       const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, reducedMotion: 'reduce' });

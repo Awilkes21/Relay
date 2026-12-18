@@ -482,6 +482,10 @@ function PitcherProfileView({ hidden, context }: PitcherProfileViewProps) {
     setInspectedOutcomeBucket("");
   }, [selectedTrendSummary?.pitchType, timeBucketMode, activeSeason]);
 
+  useEffect(() => {
+    setFocusedTrendMetric(null);
+  }, [activeSeason, selectedTrendSummary?.pitchType]);
+
   function chooseTrendPitchType(pitchType: string) {
     setProfilePitchType(pitchType);
     setFocusedTrendMetric(null);
@@ -904,17 +908,7 @@ function PitcherProfileView({ hidden, context }: PitcherProfileViewProps) {
             ) : <p className="empty-state">No pitch-specific observations are available for this season.</p>}
             <section className="profile-time-selected-block" role="tabpanel" id="profile-analysis-tracking" aria-labelledby="profile-analysis-tab-tracking" hidden={analysisView !== "Tracking"} tabIndex={0}>
             {analysisView === "Tracking" ? <>
-            {focusedTrendMetric ? (
-              <TrendChart
-                color={pitchColor(selectedTrendSummary?.pitchType)}
-                data={trendData}
-                formatShortDate={formatShortDate}
-                isLarge
-                metric={focusedTrendMetric}
-                onToggleFocus={() => setFocusedTrendMetric(null)}
-              />
-            ) : null}
-            <div className="profile-trend-grid">
+            <div className={focusedTrendMetric ? "profile-trend-grid profile-trend-grid--focused" : "profile-trend-grid"}>
               {trendMetrics.map((metric) => (
                 <TrendChart
                   color={pitchColor(selectedTrendSummary?.pitchType)}
@@ -922,7 +916,8 @@ function PitcherProfileView({ hidden, context }: PitcherProfileViewProps) {
                   formatShortDate={formatShortDate}
                   key={metric}
                   metric={metric}
-                  onToggleFocus={() => setFocusedTrendMetric(metric)}
+                  isLarge={focusedTrendMetric === metric}
+                  onToggleFocus={() => setFocusedTrendMetric(current => current === metric ? null : metric)}
                 />
               ))}
             </div>

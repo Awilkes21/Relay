@@ -52,11 +52,16 @@ Latest local preview: `http://127.0.0.1:8038/` (production build against the loc
 - Ask Relay routes ordinary location questions to the strike-zone sample while explicit heatmap requests still show the full matching location distribution. Two-pitcher questions preserve the requested location chart, and new questions no longer inherit an unrelated Explorer or Compare heatmap mode. The strike-zone lens shows if the results were already restricted to a pitch type or batter side. Verified Gausman's 2024 splitter against right-handed batters end to end and visually checked desktop light and 360 px dark.
 - Pitcher Profile has keyboard-accessible jumps between the arsenal and its two trend sections. Game/Month is available alongside the selected-pitch Shape and Outcomes tabs, and arm-angle charts use one season scale across pitch types and intervals. Empty tracking omits the plot and expand action, and the default series readout uses its latest measured period instead of an empty date. Reviewed the 360 px layout and tested an unavailable-measurement fixture.
 - Explorer location jumps preserve the specific heatmap or strike-zone panel in copied links and bookmarks, without sending presentation state to the pitch API. A reopened link transfers focus to the requested chart after results arrive; moving to a different Explorer tab clears the panel selection. Both plots remain available, with a return to the location index on phones. Checked a copied link in a fresh tab and desktop light and phone layouts.
+- Tracking expansion keeps the inspected game across resizing and restores the original button's focus on collapse. The expanded plot uses the available width and has a taller data area. Pointer inspection uses actual SVG coordinates. Checked real splitter data, keyboard/pointer inspection and mobile/desktop geometry.
+- The profile's five season metrics stay on one row at tablet widths. At 768 px the arsenal starts 132 px sooner and all columns, including MLB velocity percentile, fit without sideways scrolling. Phone table and selected-pitch detail stay compact.
+- The [design audit](frontend-audit.md) captures the route inventory, three palette trials, desktop/tablet/phone findings and the next independent critique areas. Scorebook Oxblood remains the visual direction.
 
 ## Next audits
 
-- Audit the tracking chart expansion workflow, including returning focus after collapse and preserving the selected game when opening a larger chart.
-- Measure startup and transition costs on the production build, especially whether Ask Relay or Explorer blocks one chart on unrelated panel data.
+- Test Ask Relay with slow unrelated endpoints: `runPitchSearch` currently waits on the heatmap, arsenal, and data-quality requests before returning an inline snapshot. Load only what the requested answer needs, without breaking promotion to the full Explorer.
+- Review chart scales, denominators and missing measurements across Profile, Compare, Explorer and club-season views; include short seasons, rare pitches and no-location samples.
+- Review keyboard and touch from first navigation through a completed task in each view, not just widgets. Check focus and text at high zoom and in both themes.
+- Revisit page headers, control placement and applied versus draft scope across views, then conduct an adversarial review covering slow and partially available data.
 - Consolidate the styles touched by each pass; avoid unrelated CSS or backend changes.
 
 ## Verification checklist for each checkpoint

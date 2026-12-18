@@ -1,0 +1,47 @@
+# Frontend design audit
+
+Local production build at `http://127.0.0.1:8038/`, using the existing Statcast cache. No push or deploy. The detailed implementation history and live work list are in [frontend-progress.md](frontend-progress.md).
+
+## Route inventory
+
+Screenshots cover each primary view and the club directory/detail states at 1440, 768 and 360 px, plus dark desktop. This inspection is primarily of the initial viewport; the detailed workflow checks below also exercise deeper content. Local charts are backed by the actual cache.
+
+| Route | Improvements revisited | Visual findings and next check |
+| --- | --- | --- |
+| `/` (Home) | The searchable pitcher index precedes the recent and saved library; examples are available on phones; loaded answers are promoted. | The first screen gets to research without a marketing block. Check how quickly typed questions yield an answer with an unrelated API panel delayed. |
+| `?view=profile` | Season and selected pitch deep-link; club names follow the observed season; section jumps, consistent arm-angle scales and trend inspection. | The tablet summary previously consumed three rows, and the rightmost arsenal column was clipped. Summary now takes one row and all ten columns fit at 768 px. Expansion preserves the inspected game and uses the available width. |
+| `?view=explorer` | Applied filters survive switching tabs; Location links target either the heatmap or the sampled strike zone; Pitch Log paginates; links preserve applied scope. | The location jump matters at tablet width: plots stack and the first plot fills much of the screen. Check the layout and focus order after long titles and independently failing panels. |
+| `?view=compare` | Matchup retains applied filters during edits; section links restore the destination; compact metrics, inspectable location deltas and paired heatmap scales. | Matchup scope and panel index read clearly; on phones the setup and then navigation take several rows. Revisit initial viewport hierarchy across setup, loaded result and a failed rerun. |
+| `?view=teams` | Searchable season directory links to exact club seasons. Browser checks cover selecting a club, Back and season recovery. | Directory is visually direct; verify filters and links with the longest club names and narrower touch targets. |
+| `?view=teams&team=TOR&season=2025` | Club mix, monthly trends and sortable pitcher counts; Explorer drilldowns retain both year and club. | Toronto's 3,030 pitches agree between club profile and Explorer. The curated sample often has one pitcher; test whether this limitation is equally clear with missing tracking and multi-club players. |
+| `?view=data` | Pitcher and club coverage use exact season links; phone matrix uses a year picker; technical details are optional. | A missing year is legible without needing chart color. Test that a larger coverage matrix still scans well and that small-screen keyboard order follows the visible controls. |
+
+Explorer tabs, chart targets, Compare sections and Profile tabs are presentation states within these routes. The main browser suite exercises linked states, back/forward, loading and retry paths; initial screenshots alone do not verify those scenarios.
+
+## Palette decision
+
+Compared all three palettes on Home, Pitcher Profile and a loaded Compare result, in light and dark at the same width (18 captures).
+
+- **Scorebook Oxblood, retained:** paper-like light surfaces, charcoal dark surfaces and a burgundy selected state feel specific to baseball. Keep blue links distinct from burgundy selection, and continue reserving separate scales and labels for analytical data. Check burgundy selection against warning/delta colors in both themes when adding controls.
+- **Press Cobalt:** links and chrome are legible, but the dark theme reads navy and the navigation competes with blue comparison marks. The result feels closer to an administrative dashboard.
+- **Alloy Amber:** the print-like warmth is appealing. Amber draws attention away from the actual warnings and changes; dark surfaces are too brown to work as a quiet backdrop for the charts.
+
+## Passes and evidence
+
+- **This checkpoint: route-wide visual and density audit.** Inspected all seven route states at three widths plus dark desktop, reran the palette trials, and fixed tablet profile density and trend expansion. At 768 px the arsenal heading moved up 132 px and the entire table fits. Revisited both profile sizes after finding that the expanded desktop plot still used a narrower internal coordinate system. Capture audit found no page-level overflow or JavaScript errors.
+- **Prior implementation evidence:** [frontend-progress.md](frontend-progress.md) records targeted improvements, real-data comparisons and screenshots for every route. Those targeted changes are useful evidence, but do not on their own count as five comprehensive audit cycles.
+- **Open:** route-wide statistical visualization, interaction quality, accessibility, and consistency reviews, including explicit repeat visits, dark phone/tablet screenshots, and a final adversarial review. Stress the undesirable states: stale links, incomplete tracking, little cached data, delayed requests, keyboard and touch only, narrow width and high zoom. Do not treat a green overflow check or an automated accessibility result as a substitute for inspecting the interface.
+
+## Reproduce screenshots
+
+Run from `frontend` against the local production preview. Outputs in `test-results` are ignored. Omit `SNAPSHOT_VIEWPORT_ONLY` for full-page captures; omit `SNAPSHOT_SIZES` to include the 1280 px laptop size as well.
+
+```powershell
+$env:RELAY_TEST_URL = 'http://127.0.0.1:8038'
+$env:SNAPSHOT_OUTPUT = 'test-results/route-audit'
+$env:SNAPSHOT_VIEWPORT_ONLY = '1'
+$env:SNAPSHOT_SIZES = 'desktop,tablet,mobile,dark'
+npm.cmd run test:visual
+$env:PALETTE_OUTPUT = 'test-results/palette-audit'
+node scripts/compare-palettes.mjs
+```
