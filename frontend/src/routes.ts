@@ -203,6 +203,12 @@ function appendFilterParams<T extends Record<string, string | string[] | undefin
   });
 }
 
+export function explorerHref(filters: PitchFilters) {
+  const params = new URLSearchParams({ view: "explorer" });
+  appendFilterParams(params, filters, initialFilters);
+  return `?${params}`;
+}
+
 export function routeUrl(
   activeView: ActiveView,
   pitchFilters: PitchFilters,

@@ -323,7 +323,8 @@ table thead th, .table-wrap table thead th.numeric {
 .coverage-matrix-table tbody th { position: static; text-transform: none; box-shadow: none; color: var(--relay-text); font-size: 13px; }
 .coverage-matrix-table td { color: var(--relay-muted); }
 .coverage-cell {
-  min-height: 32px; width: 100%; border: 0; padding: 4px 6px; color: var(--relay-link);
+  display: inline-flex; justify-content: flex-end; align-items: center;
+  min-height: 32px; width: 100%; border: 0; padding: 4px 6px; color: var(--relay-link); text-decoration: none;
   text-align: right; font-variant-numeric: tabular-nums; background: transparent;
 }
 .coverage-cell:hover { text-decoration: underline; background: var(--relay-hover); }

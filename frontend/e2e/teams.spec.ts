@@ -3,7 +3,7 @@ import AxeBuilder from '@axe-core/playwright';
 
 const toronto = '/?view=teams&team=TOR&season=2025';
 
-test('team directory, profile links and an Explorer drilldown retain the club and year', async ({ page, request }) => {
+test('team directory, profile links and an Explorer drilldown retain the club and year', async ({ page, request, context }) => {
   await page.goto('/?view=teams&season=2025');
   await page.getByRole('searchbox', { name: 'Club' }).fill('toronto');
   await expect(page.locator('.team-table tbody tr')).toHaveCount(1);
@@ -20,7 +20,17 @@ test('team directory, profile links and an Explorer drilldown retain the club an
   const profile = await (await request.get('/teams/TOR?season=2025')).json();
   expect(profile.summary.pitch_count).toBe(profile.arsenal.reduce((sum: number, row: { pitch_count: number }) => sum + row.pitch_count, 0));
   await page.reload();
-  await page.getByRole('button', { name: 'Explore Kevin Gausman for TOR' }).click();
+  const explore = page.getByRole('link', { name: 'Explore Kevin Gausman for TOR' });
+  await expect(explore).toHaveAttribute('href', /view=explorer.*pitcher_id=592332.*team=TOR.*season=2025/);
+  const [opened] = await Promise.all([context.waitForEvent('page'), explore.click({ modifiers: ['ControlOrMeta'] })]);
+  try {
+    await expect(opened.locator('.explorer-search-bar')).toContainText('Toronto Blue Jays');
+    await expect(opened.locator('.explorer-search-bar')).toContainText('3,030 pitches');
+    await expect(page).toHaveURL(/view=teams&team=TOR&season=2025/);
+  } finally { await opened.close(); }
+  const profileLink = page.getByRole('link', { name: 'Kevin Gausman', exact: true });
+  await expect(profileLink).toHaveAttribute('href', /view=profile.*pitcher_id=592332.*season=2025/);
+  await explore.click();
   await expect(page.locator('.explorer-search-bar')).toContainText('Toronto Blue Jays');
   await expect(page.locator('.explorer-search-bar')).toContainText('3,030 pitches');
   await expect(page).toHaveURL(/team=TOR/);

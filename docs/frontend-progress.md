@@ -46,10 +46,11 @@ Latest local preview: `http://127.0.0.1:8037/` (production build against the bun
 - Explorer exposes Open Pitcher Profile next to the applied search rather than burying it in the editor. It uses the applied pitch type and season, including extracting a season from a single-year date range, while the browser Back button restores the Locations tab, heatmap mode, and dates. Checked the Gausman splitter workflow with a different unsaved draft on a phone, and reviewed both themes at 360 and 1280 px.
 - Home puts the pitcher directory before the saved and recent library. Ask Relay fits beside its question field on narrow screens and examples stay available in a keyboard-operable disclosure. On a 360 px phone the pitcher search moved from y=613 to y=362; at 320 px all five navigation links fit without horizontal scrolling. Desktop shows the library beside the index, and Saved & recent jumps directly to it on all widths. Reviewed 320 px light, 360 px dark, and 1280 px in both themes with real coverage and bookmarks.
 - Explorer's applied profile action and Compare's individual profile names are native links. Modified clicks open the same pitcher, season, and explicit pitch filter as normal activation, which still navigates within the workspace. The matchup test uses four-seam fastballs present in both samples, verifies distinct pitchers and years, and restores the original location-delta section on Back.
+- Covered pitcher and club seasons in the data matrix and pitcher research links on club profiles are native links. Missing seasons remain noninteractive; opening an Explorer link from Toronto's 2025 team profile reproduces its 3,030 pitches in a fresh tab. Checked keyboard focus at 1280 px light and 360 px dark, plus coverage recovery and team accessibility.
 
 ## Next audits
 
-- Audit club and coverage drilldowns for the same new-tab behavior and add direct access to the relevant club season wherever a profile already has authoritative club data.
+- Look into adding club-season links to pitcher profiles using the fielding club for each cached game. The current profile summary does not expose club membership; do not infer it from a player's current roster.
 - Test a populated Home library with many saved and recent queries; check that question and bookmarked view retrieval stay manageable without pushing the pitcher index down.
 - Consolidate the styles touched by each pass; avoid unrelated CSS or backend changes.
 

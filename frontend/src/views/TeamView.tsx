@@ -3,8 +3,9 @@ import { getTeamCoverage, getTeamProfile, type TeamCoverage, type TeamProfile } 
 import LoadingSkeleton from "../components/LoadingSkeleton";
 import BookmarkButton, { type BookmarkAction } from "../components/BookmarkButton";
 import TeamLink from "../components/TeamLink";
+import ResearchLink from "../components/ResearchLink";
 import { formatPitchTypeWithCode, pitchColor } from "../pitchTypes";
-import type { TeamScope } from "../routes";
+import { explorerHref, profileHref, type TeamScope } from "../routes";
 import { teamName } from "../teams";
 import { countLabel } from "../text";
 import { displayPitcherName } from "../pitcherNames";
@@ -199,13 +200,18 @@ export default function TeamView({ scope, onScopeChange, copyLink, shareNotice, 
                 </th>
               ))}<th scope="col"><span className="sr-only">Research</span></th>
               </tr></thead>
-              <tbody>{sortedPitchers.map(row => <tr key={row.pitcher}>
-                <th scope="row"><button className="player-link" type="button" disabled={!pitchersReady}
-                  onClick={() => onOpenPitcher(row.pitcher, scope.team, season, "profile")}>{displayPitcherName(row.player_name)}</button></th>
-                <td>{number(row.pitch_count)}</td><td>{number(row.game_count)}</td><td>{average(row.velocity)}</td><td>{rate(row.whiff_rate)}</td>
-                <td><button className="player-link" type="button" disabled={!pitchersReady} aria-label={`Explore ${displayPitcherName(row.player_name)} for ${scope.team}`}
-                  onClick={() => onOpenPitcher(row.pitcher, scope.team, season, "explorer")}>Explore</button></td>
-              </tr>)}</tbody>
+              <tbody>{sortedPitchers.map(row => {
+                const pitcherName = displayPitcherName(row.player_name);
+                const pitcherId = String(row.pitcher);
+                return <tr key={row.pitcher}>
+                  <th scope="row"><ResearchLink className="player-link" href={profileHref({ pitcherId, pitcherName, season, pitchType: "" })}
+                    onOpen={pitchersReady ? () => onOpenPitcher(row.pitcher, scope.team, season, "profile") : undefined}>{pitcherName}</ResearchLink></th>
+                  <td>{number(row.pitch_count)}</td><td>{number(row.game_count)}</td><td>{average(row.velocity)}</td><td>{rate(row.whiff_rate)}</td>
+                  <td><ResearchLink className="player-link" href={explorerHref({ pitcher_id: pitcherId, pitcher_name: pitcherName, team: scope.team, season })}
+                    aria-label={`Explore ${pitcherName} for ${scope.team}`}
+                    onOpen={pitchersReady ? () => onOpenPitcher(row.pitcher, scope.team, season, "explorer") : undefined}>Explore</ResearchLink></td>
+                </tr>;
+              })}</tbody>
             </table></div>
           </section>
           <div className="team-analysis-grid">

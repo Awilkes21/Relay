@@ -3977,7 +3977,7 @@ function App() {
         cacheMetadata={cacheMetadata}
         metadataError={metadataError}
         coverageRevision={coverageRevision}
-        onOpenPitcherSeason={(pitcher, season) => openPitcherProfileFromContext({ pitcher, season })}
+        onOpenPitcherSeason={(pitcher, season) => profileAction(pitcher, season, "").onOpen()}
         onOpenTeamSeason={(team, season) => openTeamSeason({ team, season })}
         formatDate={formatDate}
         hidden={activeView !== "data"}
@@ -4000,7 +4000,7 @@ function App() {
         onOpenPitcher={(id, team, season, view) => {
           const pitcher = pitchers.find(candidate => candidate.pitcher === id);
           if (!pitcher) return;
-          if (view === "profile") openPitcherProfileFromContext({ pitcher, season });
+          if (view === "profile") profileAction(pitcher, season, "").onOpen();
           else openPitchScopeInExplorer(pitcher, season, "", team);
         }}
         pitchersReady={pitchers.length > 0}

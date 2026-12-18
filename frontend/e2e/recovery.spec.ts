@@ -36,7 +36,7 @@ test('a linked profile recovers when the pitcher index becomes available', async
 test('a failed coverage refresh keeps the last successful pitcher rows and facts', async ({ page }) => {
   await page.goto('/?view=data');
   const coverage = page.getByRole('region', { name: 'Coverage by season' });
-  const g = coverage.getByRole('button', { name: 'Open Kevin Gausman, 2025', exact: true });
+  const g = coverage.getByRole('link', { name: 'Open Kevin Gausman, 2025', exact: true });
   await expect(g).toBeVisible();
   await expect(page.getByRole('button', { name: 'Refresh coverage' })).toBeEnabled();
   const facts = page.locator('.coverage-facts');

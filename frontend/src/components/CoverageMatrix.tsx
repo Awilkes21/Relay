@@ -2,6 +2,8 @@ import { useEffect, useMemo, useState } from "react";
 import { getTeamCoverage, type CachedPitcher, type TeamCoverage } from "../api";
 import { teamName } from "../teams";
 import { displayPitcherName } from "../pitcherNames";
+import { profileHref, teamHref } from "../routes";
+import ResearchLink from "./ResearchLink";
 
 type Props = {
   pitchers: CachedPitcher[];
@@ -36,6 +38,7 @@ export default function CoverageMatrix({ pitchers, pitchersUnavailable, pitchers
       id: String(pitcher.pitcher),
       name: displayPitcherName(pitcher.player_name),
       years: new Map((pitcher.seasons ?? []).map(year => [year, null as number | null])),
+      href: (year: number) => profileHref({ pitcherId: String(pitcher.pitcher), pitcherName: displayPitcherName(pitcher.player_name), season: String(year), pitchType: "" }),
       open: (year: number) => onPitcher(pitcher, String(year)),
     }));
     const clubs = new Map<string, Map<number, number>>();
@@ -47,6 +50,7 @@ export default function CoverageMatrix({ pitchers, pitchersUnavailable, pitchers
       id: code,
       name: code === "CLE" ? "Cleveland" : teamName(code),
       years,
+      href: (year: number) => teamHref({ team: code, season: String(year) }),
       open: (year: number) => onTeam(code, String(year)),
     })).sort((a, b) => a.name.localeCompare(b.name));
   }, [unit, pitchers, teams, onPitcher, onTeam]);
@@ -59,7 +63,7 @@ export default function CoverageMatrix({ pitchers, pitchersUnavailable, pitchers
       <div className="research-section-heading">
         <div>
           <h3 id="coverage-seasons-title">Coverage by season</h3>
-          <span>{unit === "pitchers" ? "Covered seasons open a pitcher profile" : "Counts reflect cached pitches, not full club seasons"}</span>
+          <span>{unit === "pitchers" ? "Cached pitcher seasons" : "Cached pitches by club"}</span>
         </div>
         <div className="coverage-matrix-tools">
           <div className="research-segments" aria-label="Coverage grouping">
@@ -113,9 +117,9 @@ export default function CoverageMatrix({ pitchers, pitchersUnavailable, pitchers
                 {years.map(year => {
                   const value = row.years.get(year);
                   return <td key={year} className={year === phoneSeason ? "is-phone-year" : ""}>
-                    {value !== undefined ? <button type="button" className="coverage-cell"
+                    {value !== undefined ? <ResearchLink className="coverage-cell" href={row.href(year)}
                       aria-label={`Open ${row.name}, ${year}${value == null ? "" : `, ${value.toLocaleString("en-US")} pitches`}`}
-                      onClick={() => row.open(year)}>{value == null ? "View" : value.toLocaleString("en-US")}</button>
+                      onOpen={() => row.open(year)}>{value == null ? "View" : value.toLocaleString("en-US")}</ResearchLink>
                     : <><span aria-hidden="true">-</span><span className="sr-only">Not cached</span></>}
                   </td>;
                 })}
