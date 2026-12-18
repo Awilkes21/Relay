@@ -341,10 +341,11 @@ test('data coverage reports measured samples and shares pitcher pins with Home',
 test('profile analysis tabs preserve pitch and disclose rate methodology', async ({ page }) => {
   await page.goto(profile);
   await page.getByRole('tab', { name: 'Outcomes', exact: true }).click();
-  await page.getByRole('button', { name: 'Month', exact: true }).click();
+  const month = page.getByRole('group', { name: 'Selected pitch trend interval' }).getByRole('button', { name: 'Month', exact: true });
+  await month.click();
   await page.reload();
   await expect(page.getByRole('tabpanel', { name: 'Outcomes', exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Month', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(month).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('.profile-arsenal-row.is-active')).toContainText('Splitter');
   await page.getByText('Data & methodology', { exact: true }).click();
   await expect(page.locator('.methodology')).toContainText('not swings');

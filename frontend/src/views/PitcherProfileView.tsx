@@ -4,6 +4,7 @@ import LoadingSkeleton from "../components/LoadingSkeleton";
 import BookmarkButton, { type BookmarkAction } from "../components/BookmarkButton";
 import PitcherCombobox from "../components/PitcherCombobox";
 import TeamLink from "../components/TeamLink";
+import ResearchLink from "../components/ResearchLink";
 import {
   TimeSeriesChart,
   TrendChart,
@@ -219,10 +220,9 @@ function buildSelectedPitchBucketSeriesFromRows({
   ];
 }
 
-function buildArmAngleDomainFromRows(rows: ProfileBucketRow[], pitchTypes: string[]) {
+function buildArmAngleDomainFromRows(rows: ProfileBucketRow[]) {
   const values = rows
-    .filter((row) => pitchTypes.includes(row.pitch_type) && row.arm_angle !== null)
-    .map((row) => row.arm_angle!);
+    .flatMap(row => row.arm_angle !== null && Number.isFinite(row.arm_angle) ? [row.arm_angle] : []);
 
   if (values.length === 0) return undefined;
 
@@ -231,6 +231,21 @@ function buildArmAngleDomainFromRows(rows: ProfileBucketRow[], pitchTypes: strin
   const padding = Math.max((max - min) * 0.12, 0.5);
 
   return { min: min - padding, max: max + padding };
+}
+
+function jumpToProfileSection(id: string) {
+  const section = document.getElementById(id);
+  section?.focus({ preventScroll: true });
+  section?.scrollIntoView({ block: "start", behavior: "instant" });
+}
+
+function TrendBucketControl({ value, onChange, label }: { value: TimeBucketMode; onChange: (mode: TimeBucketMode) => void; label: string }) {
+  return <div className="profile-time-toggle" role="group" aria-label={label}>
+    {(["game", "month"] as const).map(mode => (
+      <button key={mode} aria-pressed={mode === value} className={`profile-time-toggle-button${mode === value ? " is-active" : ""}`}
+        onClick={() => onChange(mode)} type="button">{mode === "game" ? "Game" : "Month"}</button>
+    ))}
+  </div>;
 }
 
 function buildOutcomeBucketContextFromRows({
@@ -409,8 +424,8 @@ function PitcherProfileView({ hidden, context }: PitcherProfileViewProps) {
     [timeRows, selectedTrendSummary, timeBuckets],
   );
   const timeArmDomain = useMemo(
-    () => buildArmAngleDomainFromRows(selectedTrendRows, selectedTrendSummary ? [selectedTrendSummary.pitchType] : []),
-    [selectedTrendRows, selectedTrendSummary],
+    () => buildArmAngleDomainFromRows(rowsForMode(profileSummary, "game")),
+    [profileSummary],
   );
   const timeOutcomeSeries = useMemo(
     () =>
@@ -426,7 +441,7 @@ function PitcherProfileView({ hidden, context }: PitcherProfileViewProps) {
   );
   const activeOutcomeBucket = inspectedOutcomeBucket && timeBuckets.includes(inspectedOutcomeBucket)
     ? inspectedOutcomeBucket
-    : timeBuckets.at(-1) ?? "";
+    : selectedTrendRows.at(-1)?.bucket ?? "";
   const selectedOutcomeContext = useMemo(
     () =>
       selectedTrendSummary
@@ -581,6 +596,11 @@ function PitcherProfileView({ hidden, context }: PitcherProfileViewProps) {
 
       {hasProfileData ? (
         <>
+          <nav className="profile-section-index" id="profile-section-index" tabIndex={-1} aria-label="Pitcher profile sections">
+            {[["profile-arsenal", "Arsenal"], ["profile-arsenal-trends", "Arsenal trends"], ["profile-pitch-trends", "Pitch trends"]].map(([id, label]) => (
+              <ResearchLink key={id} href={`#${id}`} onOpen={() => jumpToProfileSection(id)}>{label}</ResearchLink>
+            ))}
+          </nav>
           <section className="profile-metric-grid">
             <div className="metric-card">
               <span>Average Velocity</span>
@@ -603,9 +623,9 @@ function PitcherProfileView({ hidden, context }: PitcherProfileViewProps) {
               <strong>{formatRate(inZoneRate)}</strong>
             </div>
           </section>
-          <section className="chart-panel profile-arsenal">
+          <section className="chart-panel profile-arsenal profile-jump-target" id="profile-arsenal" tabIndex={-1} aria-labelledby="profile-arsenal-title">
             <div className="chart-heading">
-              <h3>Arsenal</h3>
+              <h3 id="profile-arsenal-title">Arsenal</h3>
               <span>{countLabel(summaries.length, "pitch type")}</span>
             </div>
             <div className="table-wrap compact-table-wrap">
@@ -664,7 +684,7 @@ function PitcherProfileView({ hidden, context }: PitcherProfileViewProps) {
               <div className="profile-arsenal-detail" aria-label="Selected pitch details">
                 <div className="profile-arsenal-detail-heading">
                   <h4>{formatPitchTypeWithCode(selectedTrendSummary.pitchType)}</h4>
-                  <button className="comparison-profile-link" type="button" onClick={() => document.getElementById("profile-pitch-trends")?.focus()}>
+                  <button className="comparison-profile-link" type="button" onClick={() => jumpToProfileSection("profile-pitch-trends")}>
                     Pitch trends
                   </button>
                 </div>
@@ -692,30 +712,13 @@ function PitcherProfileView({ hidden, context }: PitcherProfileViewProps) {
             </details>
           </section>
 
-          <section className="profile-time-section" aria-label="What changed over time">
+          <section className="profile-time-section profile-jump-target" id="profile-arsenal-trends" tabIndex={-1} aria-label="What changed over time">
             <div className="profile-time-heading">
               <div>
                 <h3>Arsenal Trends</h3>
               </div>
               <div className="profile-time-controls">
-                <div className="profile-time-toggle" aria-label="Trend bucket">
-                  <button
-                    aria-pressed={timeBucketMode === "game"}
-                    className={timeBucketMode === "game" ? "profile-time-toggle-button is-active" : "profile-time-toggle-button"}
-                    onClick={() => setTimeBucketMode("game")}
-                    type="button"
-                  >
-                    Game
-                  </button>
-                  <button
-                    aria-pressed={timeBucketMode === "month"}
-                    className={timeBucketMode === "month" ? "profile-time-toggle-button is-active" : "profile-time-toggle-button"}
-                    onClick={() => setTimeBucketMode("month")}
-                    type="button"
-                  >
-                    Month
-                  </button>
-                </div>
+                <TrendBucketControl value={timeBucketMode} onChange={setTimeBucketMode} label="Arsenal trend interval" />
               </div>
             </div>
             <p className="inline-note" title="Frontend display qualification only, not a baseball significance standard. Pitch mix denominators still include all pitches in each period.">
@@ -745,7 +748,7 @@ function PitcherProfileView({ hidden, context }: PitcherProfileViewProps) {
             </div>
           </section>
 
-          <section className="profile-trends-section" id="profile-pitch-trends" tabIndex={-1} aria-label="Pitch-specific game trends">
+          <section className="profile-trends-section profile-jump-target" id="profile-pitch-trends" tabIndex={-1} aria-label="Pitch-specific trends">
             <div className="profile-trends-heading">
               <div>
                 <h3>Pitch Trends</h3>
@@ -755,7 +758,7 @@ function PitcherProfileView({ hidden, context }: PitcherProfileViewProps) {
                     : "Choose a pitch type"}
                 </p>
               </div>
-              <div className="profile-trend-controls" aria-label="Trend pitch type">
+              <div className="profile-trend-controls" role="group" aria-label="Trend pitch type">
                 {trendSummaries.map((pitch) => (
                   <button
                     aria-pressed={pitch.pitchType === selectedTrendSummary?.pitchType}
@@ -779,6 +782,7 @@ function PitcherProfileView({ hidden, context }: PitcherProfileViewProps) {
                 {" "}Descriptive samples; small counts can produce unstable averages and rates.
               </p>
             ) : null}
+            <div className="profile-analysis-toolbar">
             <div className="profile-time-toggle profile-analysis-tabs" role="tablist" aria-label="Selected pitch analysis">
               {analysisViews.map((view, index) => (
                 <button
@@ -804,6 +808,8 @@ function PitcherProfileView({ hidden, context }: PitcherProfileViewProps) {
                 </button>
               ))}
             </div>
+            {analysisView !== "Tracking" ? <TrendBucketControl value={timeBucketMode} onChange={setTimeBucketMode} label="Selected pitch trend interval" /> : null}
+            </div>
             {selectedTrendSummary ? (
               <>
               <section className="profile-time-selected-block" role="tabpanel" id="profile-analysis-shape" aria-labelledby="profile-analysis-tab-shape" hidden={analysisView !== "Shape"} tabIndex={0}>
@@ -823,7 +829,7 @@ function PitcherProfileView({ hidden, context }: PitcherProfileViewProps) {
                     buckets={timeBuckets}
                     formatShortDate={formatShortDate}
                     series={timeArmSeries}
-                    subtitle={`${formatPitchTypeWithCode(selectedTrendSummary.pitchType)} release slot`}
+                    subtitle="Release slot on a shared season scale"
                     title="Arm Angle"
                     unit="deg"
                     yDomain={timeArmDomain}
@@ -879,8 +885,8 @@ function PitcherProfileView({ hidden, context }: PitcherProfileViewProps) {
                       </div>
                       <div>
                         <span>Exit Velocity</span>
-                        <strong>{formatNumber(selectedOutcomeContext?.averageExitVelocity ?? null)} mph</strong>
-                        <em>max {formatNumber(selectedOutcomeContext?.maxExitVelocity ?? null)} mph</em>
+                        <strong>{selectedOutcomeContext?.averageExitVelocity != null ? `${formatNumber(selectedOutcomeContext.averageExitVelocity)} mph` : "-"}</strong>
+                        <em>{selectedOutcomeContext?.maxExitVelocity != null ? `max ${formatNumber(selectedOutcomeContext.maxExitVelocity)} mph` : "No tracked contact"}</em>
                       </div>
                     </div>
                   </section>
@@ -926,6 +932,7 @@ function PitcherProfileView({ hidden, context }: PitcherProfileViewProps) {
             </details>
             </> : null}
             </section>
+            <button className="secondary-button compact-action-button profile-section-return" type="button" onClick={() => jumpToProfileSection("profile-section-index")}>Profile sections</button>
           </section>
         </>
       ) : !isProfileLoading && !profileError ? (

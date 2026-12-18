@@ -5,6 +5,11 @@ export type TeamScope = { team: string; season: string };
 export type ProfileScope = { pitcherId: string; pitcherName: string; season: string; pitchType: string };
 export type ProfileAnalysis = "Shape" | "Outcomes" | "Tracking";
 export type ExplorerTab = "overview" | "locations" | "movement" | "log";
+export type ExplorerLocationPanel = "heatmap" | "strike_zone";
+
+export function explorerLocationPanelForTarget(target: string | null): ExplorerLocationPanel | null {
+  return target === "heatmap" || target === "strike_zone" ? target : null;
+}
 export type CompareSection = "summary" | "movement" | "location_delta" | "period_heatmaps" | "comparison_table" | "period_tables";
 export type ComparePresentation = { section: CompareSection; pitchTypes: string[] | null };
 export const defaultComparePresentation: ComparePresentation = { section: "summary", pitchTypes: null };
@@ -72,6 +77,7 @@ export type RouteState = {
   activeView: ActiveView;
   pitchFilters: PitchFilters;
   explorerTab: ExplorerTab;
+  explorerLocationPanel: ExplorerLocationPanel | null;
   teamScope: TeamScope;
   compareFilters: CompareFilters;
   comparePresentation: ComparePresentation;
@@ -169,6 +175,7 @@ export function readRouteState(): RouteState {
     activeView,
     pitchFilters: pitchRoute.filters,
     explorerTab: tab === "locations" || tab === "movement" || tab === "log" ? tab : "overview",
+    explorerLocationPanel: tab === "locations" ? explorerLocationPanelForTarget(params.get("panel")) : null,
     teamScope: { team: params.get("team") ?? "", season: params.get("season") ?? "" },
     compareFilters: compareRoute.filters,
     comparePresentation: {
@@ -224,6 +231,7 @@ export function routeUrl(
   explorerTab: ExplorerTab = "overview",
   teamScope?: TeamScope,
   comparePresentation = defaultComparePresentation,
+  explorerLocationPanel: ExplorerLocationPanel | null = null,
 ) {
   const params = new URLSearchParams();
   if (activeView !== "home") params.set("view", activeView);
@@ -232,6 +240,7 @@ export function routeUrl(
     appendFilterParams(params, pitchFilters, initialFilters);
     if (heatmapMode !== "all") params.set("mode", heatmapMode);
     if (explorerTab !== "overview") params.set("tab", explorerTab);
+    if (explorerTab === "locations" && explorerLocationPanel) params.set("panel", explorerLocationPanel);
   }
 
   if (activeView === "compare") {

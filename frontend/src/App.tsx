@@ -54,7 +54,7 @@ import { displayPitcherName, exactPitcherMatch, normalizePitcherQuery, resolvePi
 import "./App.css";
 import "./workspace.css";
 
-import { initialFilters, initialCompareFilters, routeUrl, profileHref, readRouteState, explorerTabForTarget, compareSectionForTarget, defaultComparePresentation, type ComparePresentation, type ActiveView, type ExplorerTab, type ProfileAnalysis, type RouteState } from "./routes";
+import { initialFilters, initialCompareFilters, routeUrl, profileHref, readRouteState, explorerTabForTarget, explorerLocationPanelForTarget, compareSectionForTarget, defaultComparePresentation, type ComparePresentation, type ActiveView, type ExplorerLocationPanel, type ExplorerTab, type ProfileAnalysis, type RouteState } from "./routes";
 import { availableSeasons, COMPARE_SAMPLE_LIMIT, compareFiltersWithPreset, compareFiltersWithSeasonYears, swapComparePeriods, type ComparePreset } from "./comparisonPeriods";
 import { COMPARISON_NAME_LIMIT, readSavedComparisons, writeSavedComparisons } from "./savedComparisons";
 
@@ -673,6 +673,7 @@ function App() {
   );
   const [filters, setFilters] = useState<PitchFilters>(initialRoute.pitchFilters);
   const [explorerTab, setExplorerTab] = useState<ExplorerTab>(initialRoute.explorerTab);
+  const [explorerLocationPanel, setExplorerLocationPanel] = useState(initialRoute.explorerLocationPanel);
   const [teamScope, setTeamScope] = useState(initialRoute.teamScope);
   const [appliedPitchFilters, setAppliedPitchFilters] = useState<PitchFilters | null>(
     initialRoute.hasPitchFilters ? initialRoute.pitchFilters : null,
@@ -873,6 +874,7 @@ function App() {
       explorerTab,
       teamScope,
       comparePresentation,
+      explorerLocationPanel,
     );
   }
 
@@ -890,7 +892,7 @@ function App() {
     }
     previousView.current = activeView;
     restoringHistory.current = false;
-  }, [activeView, appliedPitchFilters, appliedCompareFilters, profilePitcherId, profilePitcherName, profileSeason, profilePitchType, heatmapMode, compareHeatmapMode, profileAnalysis, profileBucket, explorerTab, teamScope, comparePresentation]);
+  }, [activeView, appliedPitchFilters, appliedCompareFilters, profilePitcherId, profilePitcherName, profileSeason, profilePitchType, heatmapMode, compareHeatmapMode, profileAnalysis, profileBucket, explorerTab, teamScope, comparePresentation, explorerLocationPanel]);
 
   useEffect(() => {
     function applyRouteFromHistory() {
@@ -902,6 +904,7 @@ function App() {
 
       if (route.activeView === "explorer") {
         setExplorerTab(route.explorerTab);
+        setExplorerLocationPanel(route.explorerLocationPanel);
         setHeatmapMode(route.heatmapMode);
         resetExplorerResults();
         setFilters(route.pitchFilters);
@@ -964,6 +967,7 @@ function App() {
       if (!selectedPitcherForFilters(scope)) {
         setSearchError(missingPitcher);
       } else {
+        if (route.explorerLocationPanel) triggerExplorerFocus(route.explorerLocationPanel);
         void runPitchSearch(scope, route.heatmapMode);
       }
     } else if (route.activeView === "compare" && route.hasCompareFilters) {
@@ -1769,9 +1773,15 @@ function App() {
 
   function triggerExplorerFocus(target: string) {
     setExplorerTab(explorerTabForTarget(target));
-    if (target) {
-      setExplorerFocus({ target, nonce: Date.now() });
-    }
+    setExplorerLocationPanel(explorerLocationPanelForTarget(target));
+    setExplorerFocus(target ? { target, nonce: Date.now() } : null);
+  }
+
+  function selectExplorerTab(tab: ExplorerTab) {
+    if (tab === explorerTab) return;
+    setExplorerTab(tab);
+    setExplorerLocationPanel(null);
+    setExplorerFocus(null);
   }
 
   function triggerCompareFocus(target: string) {
@@ -2562,6 +2572,8 @@ function App() {
     setFilters(initialFilters);
     setAppliedPitchFilters(null);
     setExplorerTab("overview");
+    setExplorerLocationPanel(null);
+    setExplorerFocus(null);
     setHeatmapMode("all");
     setLastAppliedQuery("");
   }
@@ -4082,12 +4094,14 @@ function App() {
           bookmark: appliedPitchFilters && totalResultCount > 0 ? researchBookmarkAction(
             [appliedPitchFilters.pitcher_name || "Pitch Explorer", appliedPitchFilters.season].filter(Boolean).join(" | "),
             [
-              "Pitch Explorer", explorerTab === "log" ? "Pitch log" : explorerTab,
+              "Pitch Explorer", explorerTab === "locations" && explorerLocationPanel ? focusLabel(explorerLocationPanel) : explorerTab === "log" ? "Pitch log" : explorerTab,
               appliedPitchFilters.pitch_type ? formatPitchType(String(appliedPitchFilters.pitch_type)) : "",
               appliedPitchFilters.team ? teamName(appliedPitchFilters.team, appliedPitchFilters.season) : "",
             ].filter(Boolean).join(" / "),
           ) : undefined,
-          selectExplorerTab: setExplorerTab,
+          selectExplorerTab,
+          explorerLocationPanel,
+          selectExplorerLocationPanel: (panel: ExplorerLocationPanel) => triggerExplorerFocus(panel),
           openTeamSeason,
           appliedPitcher: appliedPitchFilters ? selectedPitcherForFilters(appliedPitchFilters) : undefined,
           hasUnappliedChanges: Boolean(appliedPitchFilters && !samePitchFilters(filters, appliedPitchFilters)),

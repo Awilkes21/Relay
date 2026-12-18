@@ -222,6 +222,10 @@ table thead th, .table-wrap table thead th.numeric {
 .cache-status.explorer-panel-status { margin-block: 12px 0; align-items: center; }
 .explorer-search-bar .explorer-scope-actions { display: flex; flex-wrap: wrap; column-gap: 6px; }
 .explorer-profile-link { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
+.explorer-location-index { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px; scroll-margin-top: 12px; }
+.explorer-location-index button[aria-current="location"] { color: var(--relay-primary); background: var(--relay-primary-soft); border-color: var(--relay-primary); }
+.location-index-return { margin-top: 8px; }
+@media (min-width: 901px) { .location-index-return { display: none; } }
 .location-filters .filter-field select:disabled,
 :root[data-theme="dark"] .location-filters .filter-field select:disabled {
   background: var(--relay-surface-soft); color: var(--relay-text); opacity: 1;
@@ -309,6 +313,14 @@ table thead th, .table-wrap table thead th.numeric {
 .profile-season-context ul { display: flex; flex-wrap: wrap; gap: 4px 12px; padding: 0; margin: 0; list-style: none; }
 .profile-season-context li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 6px; font-size: 13px; }
 .profile-season-context li span { color: var(--relay-muted); font-size: 12px; }
+.profile-section-index { display: flex; flex-wrap: wrap; gap: 4px 20px; border-bottom: 1px solid var(--relay-border); margin-bottom: 10px; }
+.profile-section-index a { color: var(--relay-link); font-size: 13px; padding: 8px 2px; text-underline-offset: 3px; }
+.profile-jump-target { scroll-margin-top: 12px; }
+.profile-analysis-toolbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px 8px; border-bottom: 1px solid var(--relay-border); }
+.profile-analysis-toolbar .profile-analysis-tabs { border-bottom: 0; background: transparent; }
+.profile-analysis-toolbar .profile-time-toggle:not(.profile-analysis-tabs) { border-radius: 5px; padding: 2px; }
+.profile-analysis-toolbar .profile-time-toggle:not(.profile-analysis-tabs) button { border-radius: 3px; padding-inline: 8px; }
+.profile-section-return { justify-self: start; }
 .pitcher-profile-page .profile-filter-panel { padding-bottom: 10px; margin-bottom: 8px; border-bottom: 0; }
 .pitcher-profile-page .profile-hero { align-items: center; padding-block: 4px 12px; margin-bottom: 10px; }
 .profile-arsenal-pick {

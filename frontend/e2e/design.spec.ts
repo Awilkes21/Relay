@@ -115,6 +115,51 @@ test('a Home example opens the relevant Explorer tab', async ({ page }) => {
   await expect(page.locator('#relay-pitch-heatmap canvas')).toBeVisible();
 });
 
+test('phone profile jumps to pitch analysis and holds the arm-angle scale when switching pitches or intervals', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.goto('/?view=profile&pitcher_id=592332&season=2025&pitch_type=FS');
+  const nav = page.getByRole('navigation', { name: 'Pitcher profile sections' });
+  await nav.getByRole('link', { name: 'Pitch trends', exact: true }).press('Enter');
+  const trends = page.getByRole('region', { name: 'Pitch-specific trends' });
+  await expect(trends).toBeFocused();
+  const arm = trends.getByRole('img', { name: /Arm Angle by/ });
+  const axes = arm.locator('.profile-trend-label:not(.profile-trend-label--date)');
+  const scale = await axes.allTextContents();
+  expect(scale).toHaveLength(2);
+  await trends.getByRole('button', { name: 'Four-Seam Fastball (FF)' }).click();
+  await expect(axes).toHaveText(scale);
+  const interval = trends.getByRole('group', { name: 'Selected pitch trend interval' });
+  await interval.getByRole('button', { name: 'Month' }).click();
+  await expect(arm).toHaveAccessibleName(/by month/);
+  await expect(axes).toHaveText(scale);
+  await expect(page.getByRole('group', { name: 'Arsenal trend interval' }).getByRole('button', { name: 'Month' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page).toHaveURL(/bucket=month/);
+  await trends.getByRole('button', { name: 'Profile sections' }).click();
+  await expect(nav).toBeFocused();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
+});
+
+test('missing tracking shows a compact state and sparse outcomes default to the last observed bucket', async ({ page }) => {
+  await page.route('**/pitches/profile/summary?*', async route => {
+    const response = await route.fetch();
+    const payload = await response.json();
+    for (const mode of ['game', 'month']) {
+      const last = payload.bucketed[mode].filter((row: { pitch_type: string }) => row.pitch_type === 'FS')[0];
+      payload.bucketed[mode] = payload.bucketed[mode].filter((row: { pitch_type: string }) => row.pitch_type !== 'FS');
+      payload.bucketed[mode].push({ ...last, velocity: null, spin: null, ivb: null, hb: null, arm_angle: null });
+    }
+    await route.fulfill({ response, json: payload });
+  });
+  await page.goto('/?view=profile&pitcher_id=592332&season=2025&pitch_type=FS&analysis=Tracking');
+  const tracking = page.getByRole('tabpanel', { name: 'Tracking' });
+  await expect(tracking.getByText(/No velocity measurements/)).toBeVisible();
+  await expect(tracking.locator('svg')).toHaveCount(0);
+  await page.getByRole('tab', { name: 'Outcomes' }).click();
+  const outcomes = page.getByRole('tabpanel', { name: 'Outcomes' });
+  await expect(outcomes.getByText('One observed period; no between-period trend available.')).toBeVisible();
+  await expect(outcomes.locator('.profile-outcome-context-grid').getByText('0 pitches', { exact: true })).toHaveCount(0);
+});
+
 test('mobile arsenal fits the viewport and exposes selected pitch metrics and trends', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 840 });
   await page.goto('/?view=profile&pitcher_name=Kevin+Gausman&season=2025');

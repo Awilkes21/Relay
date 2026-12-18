@@ -19,6 +19,34 @@ test('filter options are requested only for a pitcher in an active research form
 const explorer = '/?view=explorer&pitcher_name=Kevin+Gausman&season=2025';
 const log = explorer + '&tab=log';
 
+test('location panel jumps are shareable without changing the applied search', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.goto(explorer + '&tab=locations');
+  const nav = page.getByRole('navigation', { name: 'Location charts' });
+  await nav.getByRole('button', { name: 'Strike zone' }).click();
+  await expect(page.getByRole('group', { name: 'Strike zone panel' })).toBeFocused();
+  await expect(page).toHaveURL(/tab=locations&panel=strike_zone/);
+  await page.getByRole('button', { name: 'Location charts', exact: true }).click();
+  await expect(nav).toBeFocused();
+  await page.getByRole('button', { name: 'Copy Link' }).click();
+  await expect(page.getByText('Link copied')).toBeVisible();
+  const url = await page.evaluate(() => navigator.clipboard.readText());
+  const copy = await context.newPage();
+  try {
+    const applied = copy.waitForRequest(r => new URL(r.url()).pathname === '/pitches');
+    await copy.goto(url);
+    expect(new URL((await applied).url()).searchParams.has('panel')).toBe(false);
+    await expect(copy.getByRole('group', { name: 'Strike zone panel' })).toBeFocused();
+    await expect(copy.getByRole('navigation', { name: 'Location charts' }).getByRole('button', { name: 'Strike zone' })).toHaveAttribute('aria-current', 'location');
+  } finally { await copy.close(); }
+  await nav.getByRole('button', { name: 'Pitch heatmap' }).click();
+  await expect(page.getByRole('group', { name: 'Pitch heatmap panel' })).toBeFocused();
+  await expect(page).toHaveURL(/panel=heatmap/);
+  await page.getByRole('tab', { name: 'Pitch Log' }).click();
+  await expect(page).not.toHaveURL(/panel=/);
+});
+
 test('the applied Explorer scope opens the right profile and Back restores the exact tab', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 800 });
   await page.goto('/?view=explorer&pitcher_name=Kevin+Gausman&start_date=2024-04-01&end_date=2024-06-01&pitch_type=FS&tab=locations&mode=whiffs');

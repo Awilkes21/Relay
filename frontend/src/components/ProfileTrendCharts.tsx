@@ -47,18 +47,18 @@ const monthNames = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep
 
 export const trendMetrics: TrendMetric[] = ["velocity", "spin", "ivb", "hb"];
 
-function usePlotWidth() {
+function usePlotWidth(enabled = true) {
   const ref = useRef<SVGSVGElement | null>(null);
   const [width, setWidth] = useState(720);
   useEffect(() => {
     const element = ref.current;
-    if (!element) return;
+    if (!enabled || !element) return;
     const observer = new ResizeObserver(([entry]) => {
       setWidth(Math.max(260, Math.min(720, entry.contentRect.width)));
     });
     observer.observe(element);
     return () => observer.disconnect();
-  }, []);
+  }, [enabled]);
   return { ref, width };
 }
 
@@ -113,7 +113,6 @@ export function TrendChart({
   color?: string;
 }) {
   const panelRef = useRef<HTMLElement | null>(null);
-  const { ref: plotRef, width: chartWidth } = usePlotWidth();
   const [hoveredPointIndex, setHoveredPointIndex] = useState<number | null>(null);
   const [keyboardReadout, setKeyboardReadout] = useState("");
   const config = metricConfig(metric);
@@ -121,6 +120,7 @@ export function TrendChart({
     .map((datum, index) => ({ ...datum, index, value: datum[metric] }))
     .filter((datum): datum is TrendDatum & { index: number; value: number } => datum.value !== null);
   const values = points.map((point) => point.value);
+  const { ref: plotRef, width: chartWidth } = usePlotWidth(points.length > 0);
   const min = Math.min(...values);
   const max = Math.max(...values);
   const paddedMin = values.length ? min - Math.max((max - min) * 0.12, metric === "spin" ? 30 : 0.5) : 0;
@@ -202,7 +202,7 @@ export function TrendChart({
             <em title="All selected-type pitches in this game; some may lack this measurement.">{countLabel(inspectedPoint.count, "pitch")}</em>
           </div>
         ) : null}
-        {onToggleFocus ? (
+        {onToggleFocus && (points.length > 1 || isLarge) ? (
           <button
             aria-expanded={isLarge}
             aria-label={isLarge ? `Collapse ${config.label} trend chart` : `Expand ${config.label} trend chart`}
@@ -218,7 +218,7 @@ export function TrendChart({
       <span className="sr-only" aria-live="polite">{keyboardReadout}</span>
       {points.length === 0 ? <p className="inline-note">No {config.label.toLowerCase()} measurements for this pitch in the selected season.</p> : null}
       {points.length === 1 ? <p className="inline-note">One measured game; no between-game trend available.</p> : null}
-      <svg
+      {points.length > 0 ? <svg
         className="profile-trend-chart"
         ref={plotRef}
         aria-label={`${config.label} by game, ${points.length} games. Use left and right arrow keys to inspect values.`}
@@ -282,7 +282,7 @@ export function TrendChart({
             </text>
           </>
         ) : null}
-      </svg>
+      </svg> : null}
     </section>
   );
 }
@@ -312,19 +312,16 @@ export function TimeSeriesChart({
 }) {
   const [hoveredBucketIndex, setHoveredBucketIndex] = useState<number | null>(null);
   const [keyboardReadout, setKeyboardReadout] = useState("");
-  const { ref: plotRef, width: chartWidth } = usePlotWidth();
   useEffect(() => {
     setHoveredBucketIndex(null);
     setKeyboardReadout("");
   }, [buckets]);
-  const inspectedBucketIndex =
-    hoveredBucketIndex === null ? Math.max(buckets.length - 1, 0) : hoveredBucketIndex;
+  const measuredPoints = series.flatMap(line => line.points.filter(point => point.value !== null));
+  const measuredBuckets = new Set(measuredPoints.map(point => point.bucket));
+  const values = measuredPoints.map(point => point.value!);
+  const { ref: plotRef, width: chartWidth } = usePlotWidth(values.length > 0);
+  const inspectedBucketIndex = hoveredBucketIndex ?? buckets.reduce((latest, bucket, index) => measuredBuckets.has(bucket) ? index : latest, -1);
   const inspectedBucket = buckets[inspectedBucketIndex] ?? "";
-  const values = series.flatMap((line) =>
-    line.points
-      .map((point) => point.value)
-      .filter((value): value is number => value !== null),
-  );
   const min = Math.min(...values);
   const max = Math.max(...values);
   const isRateMetric = unit === "%";
@@ -398,7 +395,7 @@ export function TimeSeriesChart({
           <h3>{title}</h3>
           <p>{subtitle}</p>
         </div>
-        <div className="profile-time-inspector">
+        {values.length ? <div className="profile-time-inspector">
           <span>{formatBucketLabel(inspectedBucket, bucketMode, formatShortDate)}</span>
           <div>
             {series.map((line) => {
@@ -411,12 +408,12 @@ export function TimeSeriesChart({
               );
             })}
           </div>
-        </div>
+        </div> : null}
       </div>
       <span className="sr-only" aria-live="polite">{keyboardReadout}</span>
       {values.length === 0 ? <p className="inline-note">No {title.toLowerCase()} observations for this selection.</p> : null}
-      {values.length > 0 && new Set(series.flatMap((line) => line.points.filter((point) => point.value !== null).map((point) => point.bucket))).size === 1 ? <p className="inline-note">One observed period; no between-period trend available.</p> : null}
-      <svg
+      {measuredBuckets.size === 1 ? <p className="inline-note">One observed period; no between-period trend available.</p> : null}
+      {values.length > 0 ? <svg
         className="profile-time-series-chart"
         ref={plotRef}
         aria-label={`${title} by ${bucketMode}, ${buckets.length} periods. Use left and right arrow keys to inspect values.`}
@@ -481,7 +478,7 @@ export function TimeSeriesChart({
             </text>
           </>
         ) : null}
-      </svg>
+      </svg> : null}
     </section>
   );
 }

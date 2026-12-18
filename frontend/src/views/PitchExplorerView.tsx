@@ -12,7 +12,7 @@ import ResearchLink from "../components/ResearchLink";
 import type { PitchFilters, PitchResult } from "../api";
 import { formatPitchType, formatPitchTypeWithCode } from "../pitchTypes";
 import { countLabel, pitchSampleLabel } from "../text";
-import type { ExplorerTab, TeamScope } from "../routes";
+import type { ExplorerLocationPanel, ExplorerTab, TeamScope } from "../routes";
 import { teamName } from "../teams";
 
 const tabs = [
@@ -38,6 +38,8 @@ type PitchExplorerViewContext = Record<string, any> & {
   explorerTab: ExplorerTab;
   bookmark?: BookmarkAction;
   selectExplorerTab: (tab: ExplorerTab) => void;
+  explorerLocationPanel: ExplorerLocationPanel | null;
+  selectExplorerLocationPanel: (panel: ExplorerLocationPanel) => void;
   openTeamSeason: (scope: TeamScope) => void;
 };
 
@@ -67,6 +69,8 @@ function PitchExplorerView({ hidden, context }: PitchExplorerViewProps) {
     appliedFilters,
     explorerTab,
     selectExplorerTab,
+    explorerLocationPanel,
+    selectExplorerLocationPanel,
     appliedPitcher,
     hasUnappliedChanges,
     discardPitchEdits,
@@ -141,7 +145,7 @@ function PitchExplorerView({ hidden, context }: PitchExplorerViewProps) {
   }, [hasSearchResults]);
 
   useEffect(() => {
-    if (!activeFocusTarget || hidden) return;
+    if (!activeFocusTarget || hidden || !hasSearchResults) return;
 
     const targetMap: Record<string, { id: string; section?: keyof typeof collapsedSections }> = {
       summary: { id: "relay-arsenal-summary" },
@@ -162,13 +166,13 @@ function PitchExplorerView({ hidden, context }: PitchExplorerViewProps) {
       }));
     }
 
-    window.requestAnimationFrame(() => {
-      document.getElementById(target.id)?.scrollIntoView({
-        behavior: "smooth",
-        block: "start",
-      });
+    const frame = window.requestAnimationFrame(() => {
+      const section = document.getElementById(target.id);
+      section?.focus({ preventScroll: true });
+      section?.scrollIntoView({ behavior: "instant", block: "start" });
     });
-  }, [activeFocusTarget, explorerFocus, hidden]);
+    return () => window.cancelAnimationFrame(frame);
+  }, [activeFocusTarget, explorerFocus, hidden, hasSearchResults]);
 
   function toggleSection(section: keyof typeof collapsedSections) {
     setCollapsedSections((current) => ({
@@ -667,7 +671,14 @@ function PitchExplorerView({ hidden, context }: PitchExplorerViewProps) {
           aria-labelledby="explorer-tab-locations" hidden={!hasSearchResults || explorerTab !== "locations"} tabIndex={0}>
         {hasSearchResults && explorerTab === "locations" ? (
         <>
-        <div className="focus-scroll-target" id="relay-pitch-heatmap">
+        <nav className="explorer-location-index" id="explorer-location-index" tabIndex={-1} aria-label="Location charts">
+          {([["heatmap", "Pitch heatmap"], ["strike_zone", "Strike zone"]] as const).map(([panel, label]) => (
+            <button className="secondary-button compact-action-button" type="button" key={panel}
+              aria-current={explorerLocationPanel === panel ? "location" : undefined}
+              onClick={() => selectExplorerLocationPanel(panel)}>{label}</button>
+          ))}
+        </nav>
+        <div className="focus-scroll-target" id="relay-pitch-heatmap" tabIndex={-1} role="group" aria-label="Pitch heatmap panel">
           {heatmapMode === "hard_contact" ? battedBallQualityNote() : null}
           <PitchHeatmap
             heatmap={heatmap}
@@ -679,8 +690,13 @@ function PitchExplorerView({ hidden, context }: PitchExplorerViewProps) {
             subtitle="All matching locations for this mode"
           />
         </div>
-        <div className="focus-scroll-target" id="relay-strike-zone">
+        <div className="focus-scroll-target" id="relay-strike-zone" tabIndex={-1} role="group" aria-label="Strike zone panel">
           <StrikeZoneChart pitches={results} sampleLabel={sampleLabel} scope={resultFilters} />
+          <button className="secondary-button compact-action-button location-index-return" type="button" onClick={() => {
+            const index = document.getElementById("explorer-location-index");
+            index?.focus({ preventScroll: true });
+            index?.scrollIntoView({ block: "start", behavior: "instant" });
+          }}>Location charts</button>
         </div>
         </>
         ) : null}
