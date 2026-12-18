@@ -2,7 +2,7 @@
 
 Branch: `new-frontend`. The baseline checkpoint is `0dd755c`. Work is local; do not push or deploy.
 
-Latest local preview: `http://127.0.0.1:8039/` (production build and updated comparison API against the local Statcast cache, built-in query parser).
+Latest local preview: `http://127.0.0.1:8040/` (production build against the local Statcast cache, built-in query parser).
 
 ## Baseline verified in the preceding pass
 
@@ -65,14 +65,13 @@ Latest local preview: `http://127.0.0.1:8039/` (production build and updated com
 - Explorer movement fits every measured pitch on the radial scale. A 30-inch option appears only when there are pitches outside it, and reports the excluded count. It does not modify the sample or shared search. Missing measurements are counted separately, and expansion preserves selection in the same readout. Verified diagonal extreme and partial tracking fixtures plus real Gausman splitters in both themes at phone, tablet, and desktop widths. Recaptured all seven route states after the visualization pass.
 - Ask Relay keeps keyboard focus during requests and only moves to an inline answer if the user is still at the originating control. The chart has its own loading boundary, and individual answer removal takes focus to a neighbor or the question field. Strike-zone expansion is in-page, keeps the linked scope, and returns focus on Escape. Autocomplete scrolls its own option list without scrolling the document. Repeated keyboard checks across all seven routes at 320 px, inspected the changed workflows at 320/768/1280, and verified the skip link no longer covers the Profile heading on blur.
 - Profile, Explorer, Compare and club profiles share the same bookmark and copy controls. Compare bookmarks restore applied dates and chart presentation without including pending edits; named saves are unchanged. Copy feedback stays local to the view, and a denied clipboard request opens a dialog with the URL selected and restores focus on Escape. Revisited all seven routes in both themes and checked the header and fallback at 320, 768 and 1280 px.
+- Adversarial production review: a failed lazy route leaves the header and navigation usable; a failed inline chart leaves Home, its controls and other answers intact. Reload restores the deep-linked research after the files are available. The HTML shell revalidates and missing assets are not cached. Chromium forced-colors now retains selected-state affordances and heatmap color keys; tested keyboard focus and recaptured all seven views at three widths in both themes.
 
 ## Next audits
 
-- Extend the visualization review from location maps and club months to tracking and movement charts, including segment gaps, clipping, scope changes, and arm-angle comparability at narrow widths and zoom.
-- Review chart scales, denominators and missing measurements across Profile, Compare, Explorer and club-season views; include short seasons, rare pitches and no-location samples.
-- Review platform high-contrast and screen-reader behavior where available; keep these distinct from keyboard, touch and automated checks already run.
-- Conduct the final adversarial review covering slow and partially available data, lazy chunk failures after deploy, stale links, browser history, and chart scope. Verify all minimum goal criteria against the design audit rather than counting isolated fixes as route-wide passes.
-- Consolidate the styles touched by each pass; avoid unrelated CSS or backend changes.
+- Test native assistive technology where available, starting with Narrator or NVDA reading an Ask answer and the trend selection. Verify OS high-contrast separately from Chromium forced-colors emulation.
+- Review cross-browser use at actual 200% zoom, especially sticky columns, comparison tabs, and chart-control focus after browser Back.
+- Check club coverage with a multi-club player and a much larger real cache; don't describe a curated sample as a full roster.
 
 ## Verification checklist for each checkpoint
 

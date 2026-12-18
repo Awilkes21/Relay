@@ -2,6 +2,7 @@ import { useComparisonOptions } from "./useComparisonOptions";
 import { useExplorerPanels } from "./useExplorerPanels";
 import { samePitchFilters, skillArgsToCompareFilters, skillArgsToPitchFilters } from "./queryFilters";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import ResearchLoadBoundary from "./components/ResearchLoadBoundary";
 import {
   API_URL,
   type CachedPitcher,
@@ -3948,7 +3949,6 @@ function App() {
           {isDataRefreshing ? "Refreshing..." : "Retry pitcher index"}
         </button>
       </div> : null}
-      <Suspense fallback={<div className="route-loading" role="status">Opening workspace...</div>}>
       <section className="home-section" hidden={activeView !== "home"} aria-labelledby="home-title">
         <div className="home-copy">
           <h2 id="home-title">Research desk</h2>
@@ -4064,9 +4064,11 @@ function App() {
                     </div>
                   </header>
                   <div className="home-answer-content" id={`answer-${answer.id}`} hidden={isCollapsed}>
-                    {!isCollapsed && <Suspense fallback={<p className="inline-note" role="status">Loading answer chart...</p>}>
-                      {renderHomeAnswerContent(answer)}
-                    </Suspense>}
+                    <ResearchLoadBoundary scope="answer">
+                      {!isCollapsed && <Suspense fallback={<p className="inline-note" role="status">Loading answer chart...</p>}>
+                        {renderHomeAnswerContent(answer)}
+                      </Suspense>}
+                    </ResearchLoadBoundary>
                   </div>
                 </article>
               );
@@ -4120,6 +4122,8 @@ function App() {
         ))}
       </datalist>
 
+      <ResearchLoadBoundary key={activeView} scope="view">
+      <Suspense fallback={<div className="route-loading" role="status">Opening workspace...</div>}>
       {activeView === "data" ? <DataView
         cacheMetadata={cacheMetadata}
         metadataError={metadataError}
@@ -4379,6 +4383,7 @@ function App() {
         }}
       /> : null}
       </Suspense>
+      </ResearchLoadBoundary>
       <Methodology />
       </main>
       <footer className="workspace-footer"><span>Relay / Statcast analytics</span><span>{dataSummary ?? "Curated demo dataset"}</span></footer>

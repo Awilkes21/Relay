@@ -1,6 +1,6 @@
 # Frontend design audit
 
-Local production build at `http://127.0.0.1:8039/`, using the existing Statcast cache. No push or deploy. The detailed implementation history and live work list are in [frontend-progress.md](frontend-progress.md).
+Local production build at `http://127.0.0.1:8040/`, using the existing Statcast cache. No push or deploy. The detailed implementation history and live work list are in [frontend-progress.md](frontend-progress.md).
 
 ## Route inventory
 
@@ -38,14 +38,26 @@ Compared all three palettes on Home, Pitcher Profile and a loaded Compare result
 - **Accessibility pass:** revisited all seven route states at 320 px by keyboard, along with the existing two-theme axe checks and touch workflows. The first screenshots exposed a skip link covering the title after blur and a broken table-heading word; both were corrected and recaptured. With delayed Ask requests, the submit control keeps focus, the answer heading receives it only when the submitter is still there, and removing an answer restores it. The first chart download no longer hides the workspace. Strike-zone expansion keeps the existing page tab order, the original research scope, and a clear Escape path. Reviewed both changes at 320, 768 and 1280 px. This is browser verification, not a claim of full assistive-technology conformance.
 - **Cross-page consistency pass:** consolidated research share actions across Profile, Explorer, Compare, and club profiles. Comparison bookmarks persist in the Home library alongside those views, retaining the applied date range, selected section and displayed pitches independently of named saves. Clipboard rejection uses the same keyboard-dismissible manual link dialog across all four views. Recaptured the seven routes at three sizes in both themes; at 320 px, shortened the Compare heading to match navigation, moved descriptions below the action row, and replaced a horizontally clipped fallback field with a wrapping, selected URL.
 - **Prior implementation evidence:** [frontend-progress.md](frontend-progress.md) records targeted improvements, real-data comparisons and screenshots for every route. Those targeted changes are useful evidence, but do not on their own count as five comprehensive audit cycles.
-- **Open:** final adversarial production review. Revisit stale links, incomplete tracking, little cached data, delayed requests, and narrow or zoomed layouts against the full objective. Include interactive screen-reader and platform high-contrast checks where available; axe and narrow viewport reflow are not substitutes for those checks.
+
+## Adversarial production review
+
+| Risk exercised | Evidence and disposition |
+| --- | --- |
+| Open tab loses a versioned view or chart after a build | Aborting the Profile module initially left the document body empty. The route now offers reload while keeping the header, Home and history functional. Reload restored the linked 2025 Gausman splitter. Aborting the heatmap module left the Home prompt, index, and a subsequent strike-zone answer usable. Checked at 320, 768 and 1280 px. |
+| Reload fetches out-of-date HTML or caches a missing asset | HTTP checks verify the entry HTML revalidates, existing versioned chunks remain immutable, and missing assets are not cached. |
+| Selected states disappear in high contrast | Chromium forced-colors flattened the navigation and removed the heatmap scale while leaving canvas colors intact. Selected navigation, tabs and pressed controls now have an underline; the chart color swatches retain their scale. Tested keyboard switching and focus; this is not a native Windows or screen-reader audit. |
+| Empty, incomplete or slow data changes the story | Exercised a rejected season, missing club fields, incomplete tracking, a slow Explorer heatmap, a failed comparison rerun, and one empty comparison period. These keep the applied scope and distinguish missing data from true zero. |
+| Old links or Back restore the wrong scope | Browser tests exercise removed pitcher IDs, unavailable seasons, adding and removing bookmarks, Compare presentation links, and history restoring result data. |
+| Responsive regression after failure handling | `test-results/adversarial-route-final/audit.json`: seven states at 1440, 768 and 360 px in two themes; no page-level overflow or JavaScript errors. The browser suite also tests all seven at 320 and 1280 px. |
+
+The five comprehensive passes above were density, interaction, statistical visualization, accessibility and cross-page consistency. Each used a browser review and made at least one correction after inspection. The route inventory and palette trials cover all actual destinations and the three compared themes. The final review still leaves native screen-reader playback and OS high-contrast testing as distinct follow-up work; no cross-browser claim is made.
 
 ## Reproduce screenshots
 
 Run from `frontend` against the local production preview. Outputs in `test-results` are ignored. Omit `SNAPSHOT_VIEWPORT_ONLY` for full-page captures; omit `SNAPSHOT_SIZES` to include the 1280 px laptop size as well.
 
 ```powershell
-$env:RELAY_TEST_URL = 'http://127.0.0.1:8039'
+$env:RELAY_TEST_URL = 'http://127.0.0.1:8040'
 $env:SNAPSHOT_OUTPUT = 'test-results/route-audit'
 $env:SNAPSHOT_VIEWPORT_ONLY = '1'
 $env:SNAPSHOT_SIZES = 'desktop,tablet,mobile,dark,tablet-dark,mobile-dark'

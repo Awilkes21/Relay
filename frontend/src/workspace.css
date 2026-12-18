@@ -310,6 +310,9 @@ input[type="checkbox"] { accent-color: var(--relay-primary); width: 14px; height
 }
 .connection-retry { background: transparent; border: 0; color: var(--relay-primary); font-size: 12px; text-decoration: underline; padding: 4px; }
 .route-loading { min-height: 200px; padding: 32px 0; color: var(--relay-muted); font-size: 13px; }
+.research-load-error { display: flex; align-items: center; flex-wrap: wrap; gap: 12px 20px; border-inline-start: 3px solid var(--relay-danger); padding: 12px 16px; }
+.research-load-error--view { margin-block-start: 24px; }
+.research-load-error p { color: var(--relay-muted); font-size: 13px; margin: 4px 0 0; }
 @media (min-width: 1600px) { .app-shell { width: min(1600px, calc(100% - 100px)); } }
 @media (max-width: 1100px) {
   .explorer-chart-grid { grid-template-columns: 1fr; }
@@ -362,4 +365,17 @@ input[type="checkbox"] { accent-color: var(--relay-primary); width: 14px; height
   .form-actions { gap: 8px; }
   .form-actions .secondary-button, .form-actions .search-button { width: auto; flex: 1 1 auto; }
   .workspace-footer { flex-direction: column; gap: 4px; }
+}
+
+@media (forced-colors: active) {
+  .app-header a[aria-current="page"], [role="tab"][aria-selected="true"], button[aria-pressed="true"] {
+    text-decoration: underline;
+    text-decoration-thickness: 2px;
+    text-underline-offset: 3px;
+  }
+  button:focus-visible, a:focus-visible, select:focus-visible, input:focus-visible,
+  [tabindex]:focus-visible {
+    outline-color: Highlight;
+  }
+  .heatmap-gradient, .delta-heatmap-gradient { forced-color-adjust: none; }
 }

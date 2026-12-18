@@ -2,6 +2,62 @@ import { expect, test, type Route } from '@playwright/test';
 
 const profile = '/?view=profile&pitcher_id=592332&season=2025&pitch_type=FS';
 
+test('a missing view module preserves navigation and a reload restores the linked research', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 800 });
+  const profileModule = '**/assets/PitcherProfileView-*.js';
+  let attempts = 0;
+  await page.route(profileModule, route => {
+    attempts++;
+    return route.abort('failed');
+  });
+  await page.goto(profile);
+  await expect(page.getByText('Research view could not load')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Reload Relay' })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+
+  await page.getByRole('navigation').getByRole('link', { name: 'Home' }).click();
+  await expect(page.getByRole('region', { name: 'Pitcher index' })).toBeVisible();
+  await page.goBack();
+  await expect(page.getByText('Research view could not load')).toBeVisible();
+  await page.unroute(profileModule);
+  await page.getByRole('button', { name: 'Reload Relay' }).click();
+  await expect(page.locator('.profile-hero')).toContainText('Kevin Gausman | 2025');
+  await expect(page.locator('.profile-arsenal-row.is-active')).toContainText('Splitter');
+  expect(attempts).toBeGreaterThan(0);
+});
+
+test('a missing chart module does not replace the question, pitcher index or other answers', async ({ page }) => {
+  await page.route('**/assets/PitchHeatmap-*.js', route => route.abort('failed'));
+  await page.goto('/');
+  const input = page.getByRole('textbox', { name: 'What do you want to see?' });
+  const question = 'Kevin Gausman splitter heatmap 2025';
+  await input.fill(question);
+  await input.press('Enter');
+  const answer = page.locator('.home-answer-card').filter({ hasText: question });
+  await expect(answer.getByRole('alert')).toContainText('Answer chart could not load');
+  await expect(answer.getByRole('button', { name: 'Open Full Explorer' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Pitcher index' })).toBeVisible();
+
+  const nextQuestion = 'Where did Kevin Gausman locate his splitter against right-handed batters in 2024?';
+  await input.fill(nextQuestion);
+  await input.press('Enter');
+  await expect(page.locator('.home-answer-card').filter({ hasText: nextQuestion }).getByRole('region', { name: 'Strike Zone' })).toBeVisible();
+  await expect(answer.getByRole('alert')).toBeVisible();
+});
+
+test('the HTML shell revalidates while only available versioned assets are immutable', async ({ request }) => {
+  const shell = await request.get(profile);
+  expect(shell.headers()['cache-control']).toBe('no-cache');
+  const asset = (await shell.text()).match(/src="(\/assets\/index-[^"]+\.js)"/)?.[1];
+  expect(asset).toBeTruthy();
+  const chunk = await request.get(asset!);
+  expect(chunk.ok()).toBeTruthy();
+  expect(chunk.headers()['cache-control']).toContain('immutable');
+  const missing = await request.get('/assets/no-longer-in-this-build.js');
+  expect(missing.status()).toBe(404);
+  expect(missing.headers()['cache-control']).toBe('no-store');
+});
+
 test('the demo distinguishes a dropped connection from an empty dataset', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 800 });
   await page.route('**/pitchers', route => route.abort('internetdisconnected'));

@@ -1,5 +1,29 @@
 import { test, expect } from '@playwright/test';
 
+test('forced colors distinguish selected navigation, modes, tabs, and keyboard focus', async ({ page }) => {
+  await page.emulateMedia({ forcedColors: 'active' });
+  await page.setViewportSize({ width: 768, height: 900 });
+  await page.goto('/?view=explorer&pitcher_id=592332&season=2025&tab=locations&mode=whiffs');
+  const nav = page.getByRole('navigation', { name: 'Relay views' });
+  const explorer = nav.getByRole('link', { name: 'Pitch Explorer' });
+  const overview = page.getByRole('tab', { name: 'Overview' });
+  const locations = page.getByRole('tab', { name: 'Locations' });
+  const whiffs = page.getByRole('button', { name: 'Whiffs', exact: true });
+  const all = page.getByRole('button', { name: 'All Pitches', exact: true });
+  for (const choice of [explorer, locations, whiffs]) {
+    await expect(choice).toHaveCSS('text-decoration-thickness', '2px');
+    await expect(choice).toHaveCSS('text-decoration-line', 'underline');
+  }
+  for (const choice of [nav.getByRole('link', { name: 'Home' }), overview, all]) {
+    await expect(choice).not.toHaveCSS('text-decoration-thickness', '2px');
+  }
+  await expect(page.getByRole('group', { name: 'Heatmap color scale' }).locator('.heatmap-gradient')).toHaveCSS('background-image', /linear-gradient/);
+  await all.press('Enter');
+  await expect(all).toHaveCSS('text-decoration-thickness', '2px');
+  await expect(whiffs).not.toHaveCSS('text-decoration-thickness', '2px');
+  await expect(all).toHaveCSS('outline-style', 'solid');
+});
+
 test('scatter plots have one keyboard stop and expose pitch inspection without pointer access', async ({ page }) => {
   await page.goto('/?view=explorer&pitcher_name=Kevin+Gausman&season=2025&pitch_type=FS&tab=movement');
   for (const [tab, name] of [['Movement', 'Pitch movement scatter plot'], ['Locations', 'Strike zone pitch location scatter plot']]) {

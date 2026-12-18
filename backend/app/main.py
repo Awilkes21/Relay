@@ -41,7 +41,9 @@ async def add_process_time_header(request: Request, call_next):
     elapsed_ms = (time.perf_counter() - start) * 1000
     response.headers["X-Process-Time-ms"] = f"{elapsed_ms:.1f}"
     if request.url.path.startswith("/assets/"):
-        response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+        response.headers["Cache-Control"] = (
+            "public, max-age=31536000, immutable" if response.status_code < 400 else "no-store"
+        )
     elif request.url.path in {"/robots.txt", "/favicon.ico", "/favicon.svg", "/relay-preview.svg"}:
         response.headers["Cache-Control"] = "public, max-age=86400"
     if request.url.path.startswith(("/pitches", "/compare", "/pitchers", "/cache", "/query")):
@@ -99,4 +101,4 @@ if FRONTEND_INDEX.exists():
 
     @app.get("/{path:path}", include_in_schema=False)
     def serve_frontend(path: str) -> FileResponse:
-        return FileResponse(FRONTEND_INDEX)
+        return FileResponse(FRONTEND_INDEX, headers={"Cache-Control": "no-cache"})
