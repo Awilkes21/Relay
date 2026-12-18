@@ -52,6 +52,7 @@ test('a natural location question opens the strike-zone sample and does not inhe
   await input.press('Enter');
   const answer = page.locator('.home-answer-card');
   await expect(answer.getByRole('region', { name: 'Strike Zone' })).toBeVisible();
+  await expect(answer.getByRole('button', { name: 'Hide strike zone chart' })).toHaveCount(0);
   const lens = answer.getByRole('group', { name: 'Strike zone lens' });
   await expect(lens.getByLabel('Pitch type')).toHaveValue('FS');
   await expect(lens.getByLabel('Batter side')).toHaveValue('R');
@@ -59,9 +60,48 @@ test('a natural location question opens the strike-zone sample and does not inhe
   await expect(answer.locator('.heatmap-canvas')).toHaveCount(0);
   await answer.getByRole('button', { name: 'Open Full Explorer' }).click();
   await expect(page.getByRole('tab', { name: 'Locations' })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('button', { name: 'Hide strike zone chart' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'All Pitches', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await expect(page).toHaveURL(/season=2024.*pitch_type=FS.*batter_hand=R/);
   await expect(page).not.toHaveURL(/mode=whiffs/);
+});
+
+test('an inline strike-zone answer only requests pitches and Explorer loads the other panels on open', async ({ page }) => {
+  const requests: string[] = [];
+  page.on('request', request => {
+    const path = new URL(request.url()).pathname;
+    if (['/pitches', '/pitches/heatmap', '/pitches/data-quality', '/pitches/summary'].includes(path)) requests.push(path);
+  });
+  await page.goto('/');
+  const input = page.getByRole('textbox', { name: 'What do you want to see?' });
+  await input.fill('Where did Kevin Gausman locate his splitter against right-handed batters in 2024?');
+  await input.press('Enter');
+  const answer = page.locator('.home-answer-card');
+  await expect(answer.getByRole('region', { name: 'Strike Zone' })).toBeVisible();
+  expect(requests).toEqual(['/pitches']);
+  await answer.getByRole('button', { name: 'Open Full Explorer' }).click();
+  await expect(page.locator('#relay-pitch-heatmap canvas')).toBeVisible();
+  await expect(page).toHaveURL(/season=2024.*pitch_type=FS.*batter_hand=R.*panel=strike_zone/);
+  expect(requests.sort()).toEqual(['/pitches', '/pitches/data-quality', '/pitches/heatmap', '/pitches/summary']);
+});
+
+test('a failed initial Ask heatmap offers a retry without claiming there are no locations', async ({ page }) => {
+  let attempts = 0;
+  await page.route('**/pitches/heatmap?*', route => ++attempts === 1
+    ? route.fulfill({ status: 503, json: { detail: 'Temporary failure' } })
+    : route.continue());
+  await page.goto('/');
+  const input = page.getByRole('textbox', { name: 'What do you want to see?' });
+  await input.fill('Kevin Gausman splitter heatmap 2025');
+  await input.press('Enter');
+  const answer = page.locator('.home-answer-card');
+  const retry = answer.getByRole('button', { name: 'Retry pitch heatmap' });
+  await expect(retry).toBeVisible();
+  await expect(answer.getByText('No located pitches', { exact: false })).toHaveCount(0);
+  await retry.click();
+  await expect(answer.locator('canvas')).toBeVisible();
+  await expect(retry).toHaveCount(0);
+  expect(attempts).toBe(2);
 });
 
 test('Ask heatmap recovery stays with its answer and retries the requested mode', async ({ page }) => {

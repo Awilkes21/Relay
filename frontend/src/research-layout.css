@@ -321,6 +321,7 @@ table thead th, .table-wrap table thead th.numeric {
 .profile-analysis-toolbar .profile-time-toggle:not(.profile-analysis-tabs) { border-radius: 5px; padding: 2px; }
 .profile-analysis-toolbar .profile-time-toggle:not(.profile-analysis-tabs) button { border-radius: 3px; padding-inline: 8px; }
 .profile-section-return { justify-self: start; }
+.home-answer-content > .strike-zone-embedded { padding: 0; border: 0; background: transparent; }
 .profile-trend-grid--focused .profile-trend-panel--large { grid-column: 1 / -1; }
 .profile-trend-grid--focused .profile-trend-panel:not(.profile-trend-panel--large) { display: none; }
 .profile-trend-grid--focused .profile-trend-panel > .chart-heading { max-width: 960px; margin-inline: auto; }

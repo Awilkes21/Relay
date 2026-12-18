@@ -9,6 +9,7 @@ import {
   type CompareFilters,
   type HeatmapMode,
   type DataQualityMetric,
+  type PitchDataQualityResponse,
   type PitchHeatmapResponse,
   type PitchFilterOptions,
   type PitcherCompareResponse,
@@ -19,6 +20,7 @@ import {
   comparePitcher,
   downloadPitchCsv,
   getCacheMetadata,
+  getPitchDataQuality,
   getPitchHeatmap,
   getHealth,
   getPitchFilterOptions,
@@ -26,7 +28,6 @@ import {
   getProfileSummary,
   parseNaturalLanguageQuery,
   searchPitches,
-  type PitchSummaryResponse,
   type ProfileSummaryResponse,
 } from "./api";
 const PitchExplorerView = lazy(() => import("./views/PitchExplorerView"));
@@ -75,11 +76,11 @@ type ExplorerAnswerSnapshot = {
   results: PitchResult[];
   resultCount: number;
   totalResultCount: number;
-  pitchSummary: PitchSummaryResponse | null;
   heatmap: PitchHeatmapResponse | null;
   heatmapMode: HeatmapMode;
-  dataQualityMetrics: DataQualityMetric[];
-  dataQualityPitchCount: number;
+  heatmapError?: string;
+  dataQuality: PitchDataQualityResponse | null;
+  dataQualityError?: string;
   noResultsDiagnostics: NoResultsDiagnostic[];
   noResultsSuggestions: NoResultsSuggestion[];
 };
@@ -767,6 +768,7 @@ function App() {
   const profileSummaryRequest = useRef<AbortController | null>(null);
   const cacheRequest = useRef<AbortController | null>(null);
   const pitchSearchRequest = useRef<AbortController | null>(null);
+  const homePitchSearchRequest = useRef<AbortController | null>(null);
   const compareSearchRequestId = useRef(0);
   const compareSearchRequest = useRef<AbortController | null>(null);
   const compareMapRequest = useRef<AbortController | null>(null);
@@ -1858,7 +1860,11 @@ function App() {
     const snapshot = answer.explorer;
     if (!snapshot) return;
     await runHomeHeatmapRequest(answer.id, mode, async signal => {
-      const heatmapResponse = await getPitchHeatmap(pitcherIdQueryFilters(snapshot.filters), mode, signal);
+      const queryFilters = pitcherIdQueryFilters(snapshot.filters);
+      const [heatmapResponse, quality] = await Promise.all([
+        getPitchHeatmap(queryFilters, mode, signal),
+        mode === "hard_contact" && !snapshot.dataQuality ? getPitchDataQuality(queryFilters, signal).catch(() => null) : snapshot.dataQuality,
+      ]);
       if (signal.aborted) return;
       updateHomeAnswer(answer.id, (currentAnswer) =>
         currentAnswer.explorer
@@ -1868,6 +1874,8 @@ function App() {
                 ...currentAnswer.explorer,
                 heatmap: heatmapResponse,
                 heatmapMode: mode,
+                heatmapError: undefined,
+                dataQuality: quality,
               },
             }
           : currentAnswer,
@@ -1916,7 +1924,57 @@ function App() {
     setNoResultsSuggestions([]);
   }
 
-  async function runPitchSearch(searchFilters: PitchFilters, mode: HeatmapMode): Promise<ExplorerAnswerSnapshot | null> {
+  async function findSearchRecovery(queryFilters: PitchFilters, pitcher: CachedPitcher, signal: AbortSignal) {
+    const [filtered, scoped] = await Promise.allSettled([
+      getPitchFilterOptions(queryFilters, signal),
+      getPitchFilterOptions({ pitcher_id: String(pitcher.pitcher), team: queryFilters.team }, signal),
+    ]);
+    return {
+      diagnostics: filtered.status === "fulfilled" ? buildNoResultsDiagnostics(queryFilters, filtered.value, pitcher) : [],
+      suggestions: scoped.status === "fulfilled" ? buildNoResultsSuggestions(queryFilters, scoped.value, pitcher) : [],
+    };
+  }
+
+  async function loadHomePitchAnswer(searchFilters: PitchFilters, mode: HeatmapMode, target: string): Promise<ExplorerAnswerSnapshot | null> {
+    const filters = completePitcherName(searchFilters);
+    const pitcher = selectedPitcherForFilters(filters);
+    if (!pitcher) {
+      setAskNotice("Choose a cached pitcher before searching.");
+      return null;
+    }
+    homePitchSearchRequest.current?.abort();
+    const { signal } = homePitchSearchRequest.current = new AbortController();
+    const queryFilters = pitcherIdQueryFilters(filters);
+    try {
+      const response = await searchPitches(queryFilters, signal);
+      if (signal.aborted) return null;
+      const answer: ExplorerAnswerSnapshot = {
+        filters, results: response.results, resultCount: response.count, totalResultCount: response.total_count,
+        heatmap: null, heatmapMode: mode, dataQuality: null, noResultsDiagnostics: [], noResultsSuggestions: [],
+      };
+      if (response.total_count === 0) {
+        const { diagnostics, suggestions } = await findSearchRecovery(queryFilters, pitcher, signal);
+        answer.noResultsDiagnostics = diagnostics;
+        answer.noResultsSuggestions = suggestions;
+      } else {
+        const showQuality = target === "data_quality" || target === "movement" || target === "table" || (target === "heatmap" && mode === "hard_contact");
+        const [map, quality] = await Promise.allSettled([
+          target === "heatmap" ? getPitchHeatmap(queryFilters, mode, signal) : null,
+          showQuality ? getPitchDataQuality(queryFilters, signal) : null,
+        ]);
+        if (map.status === "fulfilled") answer.heatmap = map.value;
+        else answer.heatmapError = map.reason instanceof Error ? map.reason.message : "Heatmap couldn't be loaded.";
+        if (quality.status === "fulfilled") answer.dataQuality = quality.value;
+        else if (target === "data_quality") answer.dataQualityError = quality.reason instanceof Error ? quality.reason.message : "Data quality couldn't be loaded.";
+      }
+      return signal.aborted ? null : answer;
+    } catch (error) {
+      if (!signal.aborted) setAskNotice(error instanceof Error ? error.message : "Pitches couldn't be loaded.");
+      return null;
+    }
+  }
+
+  async function runPitchSearch(searchFilters: PitchFilters, mode: HeatmapMode): Promise<number | null> {
     const completedFilters = completePitcherName(searchFilters);
     const pitcher = selectedPitcherForFilters(completedFilters);
     if (!pitcher) {
@@ -1937,13 +1995,13 @@ function App() {
     setSearchError(null);
     setFailedPitchSearch(null);
 
-    const loadPanels = () => Promise.all([
-      heatmapPanel.load(queryFilters, mode),
-      qualityPanel.load(queryFilters),
-      arsenalPanel.load(queryFilters),
-    ]);
+    const loadPanels = () => {
+      void heatmapPanel.load(queryFilters, mode);
+      void qualityPanel.load(queryFilters);
+      void arsenalPanel.load(queryFilters);
+    };
     // For reruns, keep the current panels until the main search accepts the new scope.
-    const initialPanels = preserveResult ? null : loadPanels();
+    if (!preserveResult) loadPanels();
 
     try {
       const response = await searchPitches(queryFilters, signal);
@@ -1955,36 +2013,14 @@ function App() {
       setTotalResultCount(response.total_count);
       setNoResultsDiagnostics([]);
       setNoResultsSuggestions([]);
-      const panels = initialPanels ?? loadPanels();
-      let diagnostics: NoResultsDiagnostic[] = [];
-      let suggestions: NoResultsSuggestion[] = [];
+      if (preserveResult) loadPanels();
       if (response.total_count === 0) {
-        const [filtered, scoped] = await Promise.allSettled([
-          getPitchFilterOptions(queryFilters, signal),
-          getPitchFilterOptions({ pitcher_id: String(pitcher.pitcher), team: queryFilters.team }, signal),
-        ]);
+        const { diagnostics, suggestions } = await findSearchRecovery(queryFilters, pitcher, signal);
         if (signal.aborted) return null;
-        if (filtered.status === "fulfilled") diagnostics = buildNoResultsDiagnostics(queryFilters, filtered.value, pitcher);
-        if (scoped.status === "fulfilled") suggestions = buildNoResultsSuggestions(queryFilters, scoped.value, pitcher);
         setNoResultsDiagnostics(diagnostics);
         setNoResultsSuggestions(suggestions);
       }
-      setIsSearching(false);
-      const [heatmapResponse, dataQualityResponse, summaryResponse] = await panels;
-      if (signal.aborted) return null;
-      return {
-        filters: completedFilters,
-        results: response.results,
-        resultCount: response.count,
-        totalResultCount: response.total_count,
-        pitchSummary: summaryResponse,
-        heatmap: heatmapResponse,
-        heatmapMode: mode,
-        dataQualityMetrics: dataQualityResponse?.metrics ?? [],
-        dataQualityPitchCount: dataQualityResponse?.pitch_count ?? 0,
-        noResultsDiagnostics: diagnostics,
-        noResultsSuggestions: suggestions,
-      };
+      return response.total_count;
     } catch (error) {
       if (!signal.aborted) {
         if (!preserveResult) {
@@ -2113,7 +2149,6 @@ function App() {
     setAskNotice(null);
     setAskError(null);
     const focus = skillFocus(call.args);
-    setLastAppliedQuery(queryText);
 
     if (call.skill === "open_pitcher_profile") {
       const opened = openPitcherProfileFromContext({
@@ -2136,6 +2171,7 @@ function App() {
     }
 
     if (call.skill === "compare_pitcher_periods") {
+      setLastAppliedQuery(queryText);
       const shouldFocusAnswer = Boolean(focus) && !options.openFullPage;
       navigateToView(shouldFocusAnswer ? "home" : "compare");
       const scopedFilters = completePitcherName({
@@ -2248,18 +2284,23 @@ function App() {
       pitcher_id: "",
     };
 
-    navigateToView(shouldFocusAnswer ? "home" : "explorer");
-    if (!shouldFocusAnswer) setExplorerTab(explorerTabForTarget(explorerTarget));
-    const snapshot = await runPitchSearch(nextFilters, nextHeatmapMode);
-    if (shouldFocusAnswer && snapshot) {
+    if (shouldFocusAnswer) {
+      navigateToView("home");
+      const snapshot = await loadHomePitchAnswer(nextFilters, nextHeatmapMode, explorerTarget);
+      if (!snapshot) return "not_loaded";
       appendHomeAnswer({ view: "explorer", target: explorerTarget, query: queryText, explorer: snapshot });
-    } else if (!shouldFocusAnswer) {
-      triggerExplorerFocus(explorerTarget);
-    } else {
-      setAskNotice("Pitches couldn't be loaded. Try again or open Pitch Explorer.");
+      if (snapshot.totalResultCount === 0) return "no_matches";
+      if (snapshot.heatmapError || snapshot.dataQualityError) return "not_loaded";
+      return;
     }
-    if (!snapshot) return "not_loaded";
-    if (snapshot.totalResultCount === 0) return "no_matches";
+
+    navigateToView("explorer");
+    setExplorerTab(explorerTabForTarget(explorerTarget));
+    const total = await runPitchSearch(nextFilters, nextHeatmapMode);
+    if (total === null) return "not_loaded";
+    setLastAppliedQuery(queryText);
+    triggerExplorerFocus(explorerTarget);
+    if (total === 0) return "no_matches";
   }
 
   async function runQuestion(query: string, call: RelaySkillCall, openFullPage = false) {
@@ -3356,21 +3397,24 @@ function App() {
     }
 
     if (answer.view === "explorer" && answer.explorer) {
+      const snapshot = answer.explorer;
       resetExplorerResults();
-      setFilters(answer.explorer.filters);
-      setAppliedPitchFilters(answer.explorer.filters);
-      setResults(answer.explorer.results);
-      setResultCount(answer.explorer.resultCount);
-      setTotalResultCount(answer.explorer.totalResultCount);
-      arsenalPanel.reset(answer.explorer.pitchSummary);
-      heatmapPanel.reset(answer.explorer.heatmap);
-      setHeatmapMode(answer.explorer.heatmapMode);
-      qualityPanel.reset({
-        metrics: answer.explorer.dataQualityMetrics,
-        pitch_count: answer.explorer.dataQualityPitchCount,
-      });
-      setNoResultsDiagnostics(answer.explorer.noResultsDiagnostics);
-      setNoResultsSuggestions(answer.explorer.noResultsSuggestions ?? []);
+      setFilters(snapshot.filters);
+      setAppliedPitchFilters(snapshot.filters);
+      setResults(snapshot.results);
+      setResultCount(snapshot.resultCount);
+      setTotalResultCount(snapshot.totalResultCount);
+      setHeatmapMode(snapshot.heatmapMode);
+      if (snapshot.totalResultCount > 0) {
+        const queryFilters = pitcherIdQueryFilters(snapshot.filters);
+        void arsenalPanel.load(queryFilters);
+        if (snapshot.heatmap) heatmapPanel.reset(snapshot.heatmap);
+        else void heatmapPanel.load(queryFilters, snapshot.heatmapMode);
+        if (snapshot.dataQuality) qualityPanel.reset(snapshot.dataQuality);
+        else void qualityPanel.load(queryFilters);
+      }
+      setNoResultsDiagnostics(snapshot.noResultsDiagnostics);
+      setNoResultsSuggestions(snapshot.noResultsSuggestions);
       setLastAppliedQuery(answer.query);
       triggerExplorerFocus(answer.target);
       navigateToView("explorer");
@@ -3399,6 +3443,7 @@ function App() {
     const snapshot = answer.explorer;
     if (!snapshot) return null;
     const sampleLabel = pitchSampleLabel(snapshot.resultCount, snapshot.totalResultCount, snapshot.filters.result_order);
+    const qualityMetrics = snapshot.dataQuality?.metrics ?? [];
 
     if (snapshot.totalResultCount === 0) {
       return (
@@ -3417,17 +3462,18 @@ function App() {
 
     if (answer.target === "heatmap") {
       const request = homeHeatmapRequests[answer.id];
+      const error = request ? request.error : snapshot.heatmapError;
       return (
         <>
           {snapshot.heatmapMode === "hard_contact"
-            ? contextualQualityNote(battedBallQualityMessage(snapshot.dataQualityMetrics))
+            ? contextualQualityNote(battedBallQualityMessage(qualityMetrics))
             : null}
           <PitchHeatmap
             heatmap={snapshot.heatmap}
             mode={snapshot.heatmapMode}
             isLoading={Boolean(request && !request.error)}
-            error={request?.error}
-            onRetry={request?.error ? () => void updateHomeExplorerHeatmap(answer, request.mode) : undefined}
+            error={error}
+            onRetry={error ? () => void updateHomeExplorerHeatmap(answer, request?.mode ?? snapshot.heatmapMode) : undefined}
             onModeChange={(mode) => updateHomeExplorerHeatmap(answer, mode)}
             pitcherHand={snapshot.results.find((pitch) => pitch.p_throws)?.p_throws}
             collapsible={false}
@@ -3437,13 +3483,13 @@ function App() {
     }
 
     if (answer.target === "strike_zone") {
-      return <StrikeZoneChart pitches={snapshot.results} sampleLabel={sampleLabel} scope={snapshot.filters} />;
+      return <StrikeZoneChart pitches={snapshot.results} sampleLabel={sampleLabel} scope={snapshot.filters} embedded />;
     }
 
     if (answer.target === "movement") {
       return (
         <>
-          {contextualQualityNote(armAngleQualityMessage(snapshot.dataQualityMetrics))}
+          {contextualQualityNote(armAngleQualityMessage(qualityMetrics))}
           <MovementChart pitches={snapshot.results} sampleLabel={sampleLabel} />
         </>
       );
@@ -3456,13 +3502,12 @@ function App() {
             <div>
               <h3>Data Quality</h3>
               <p>
-                Availability across all {countLabel(snapshot.dataQualityPitchCount, "matching pitch")} for these filters,
-                independent of the display limit.
+                {snapshot.dataQuality ? `Availability across all ${countLabel(snapshot.dataQuality.pitch_count, "matching pitch")} for these filters, independent of the display limit.` : "Tracking availability is unavailable for this search."}
               </p>
             </div>
           </div>
           <div className="data-quality-grid">
-            {snapshot.dataQualityMetrics.map((metric) => (
+            {qualityMetrics.map((metric) => (
               <div className="data-quality-card" key={metric.key}>
                 <span>{metric.label}</span>
                 <strong>{formatQualityRate(metric.available_rate)}</strong>
@@ -3474,6 +3519,7 @@ function App() {
               </div>
             ))}
           </div>
+          {snapshot.dataQualityError && <p role="status">{snapshot.dataQualityError}</p>}
         </section>
       );
     }
@@ -3481,7 +3527,7 @@ function App() {
     if (answer.target === "table") {
       return (
         <>
-          {contextualQualityNote(battedBallQualityMessage(snapshot.dataQualityMetrics))}
+          {contextualQualityNote(battedBallQualityMessage(qualityMetrics))}
           <div className="table-wrap">
             <table>
               <thead>

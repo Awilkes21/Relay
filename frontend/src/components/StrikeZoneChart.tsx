@@ -10,6 +10,7 @@ type StrikeZoneChartProps = {
   pitches: PitchResult[];
   sampleLabel?: string;
   scope?: Pick<PitchFilters, "pitch_type" | "batter_hand">;
+  embedded?: boolean;
 };
 
 type PlottedPitch = PitchResult & {
@@ -393,7 +394,7 @@ function summaryRate(pitches: PlottedPitch[], predicate: (pitch: PlottedPitch) =
   return pitches.length ? pitches.filter(predicate).length / pitches.length : null;
 }
 
-function StrikeZoneChart({ pitches, sampleLabel, scope }: StrikeZoneChartProps) {
+function StrikeZoneChart({ pitches, sampleLabel, scope, embedded = false }: StrikeZoneChartProps) {
   const plottedPitches = useMemo(() => pitches.filter(hasLocation), [pitches]);
   const scopedTypes = Array.isArray(scope?.pitch_type) ? scope.pitch_type : (scope?.pitch_type ?? "").split(",").filter(Boolean);
   const scopedPitch = scopedTypes.length === 1 ? scopedTypes[0] : "";
@@ -514,7 +515,7 @@ function StrikeZoneChart({ pitches, sampleLabel, scope }: StrikeZoneChartProps) 
 
   return (
     <section
-      className={isExpanded ? "chart-panel chart-panel--expanded" : "chart-panel"}
+      className={`chart-panel${isExpanded ? " chart-panel--expanded" : ""}${embedded ? " strike-zone-embedded" : ""}`}
       aria-labelledby={`${inspection.id}-title`}
       onKeyDown={event => {
         if (event.key !== "Escape" || event.defaultPrevented || (!selectedPitch && !selectedBucket)) return;
@@ -526,14 +527,14 @@ function StrikeZoneChart({ pitches, sampleLabel, scope }: StrikeZoneChartProps) 
     >
       <div className="chart-heading collapsible-heading">
         <div>
-          <h3 id={`${inspection.id}-title`}>Strike Zone</h3>
+          <h3 className={embedded ? "sr-only" : undefined} id={`${inspection.id}-title`}>Strike Zone</h3>
           {sampleLabel && <p>{sampleLabel}</p>}
         </div>
         <div className="section-actions">
           <span>
             {visiblePitches.length} shown of {countLabel(plottedPitches.length, "located pitch")}
           </span>
-          <button
+          {!embedded && <button
             aria-label={isCollapsed ? "Show strike zone chart" : "Hide strike zone chart"}
             aria-controls={`${inspection.id}-body`}
             aria-expanded={!isCollapsed}
@@ -543,7 +544,7 @@ function StrikeZoneChart({ pitches, sampleLabel, scope }: StrikeZoneChartProps) 
             type="button"
           >
             <Icon name={isCollapsed ? "chevronRight" : "chevronDown"} />
-          </button>
+          </button>}
         </div>
       </div>
 
