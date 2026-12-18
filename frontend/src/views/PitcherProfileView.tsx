@@ -3,6 +3,7 @@ import type { CachedPitcher, ProfileBucketRow, ProfileSummaryResponse } from "..
 import LoadingSkeleton from "../components/LoadingSkeleton";
 import BookmarkButton, { type BookmarkAction } from "../components/BookmarkButton";
 import PitcherCombobox from "../components/PitcherCombobox";
+import TeamLink from "../components/TeamLink";
 import {
   TimeSeriesChart,
   TrendChart,
@@ -14,6 +15,8 @@ import {
 import { formatPitchTypeWithCode, pitchColor } from "../pitchTypes";
 import { countLabel } from "../text";
 import { velocityRank } from "../velocityReference";
+import type { TeamScope } from "../routes";
+import { teamName } from "../teams";
 
 type PitcherProfileViewContext = Record<string, any> & {
   pitchers: CachedPitcher[];
@@ -23,6 +26,7 @@ type PitcherProfileViewContext = Record<string, any> & {
   profilePitchType: string;
   profileSummary: ProfileSummaryResponse | null;
   profileTotalPitchCount: number;
+  openTeamSeason: (scope: TeamScope) => void;
   bookmark?: BookmarkAction;
 };
 
@@ -286,6 +290,7 @@ function PitcherProfileView({ hidden, context }: PitcherProfileViewProps) {
     averageNumbers,
     openProfileInExplorer,
     openProfileInCompare,
+    openTeamSeason,
     copyCurrentUrl,
     bookmark,
     shareNotice,
@@ -307,6 +312,8 @@ function PitcherProfileView({ hidden, context }: PitcherProfileViewProps) {
   const availableSeasons = profileSeasonOptions();
   const activeSeason = profileSeason || availableSeasons[0] || "";
   const hasProfileData = Boolean(profileSummary && profileTotalPitchCount > 0);
+  const clubs = profileSummary?.clubs ?? [];
+  const showClubCounts = clubs.length > 1 || Boolean(clubs.length && clubs[0].pitch_count !== profileTotalPitchCount);
   const [focusedTrendMetric, setFocusedTrendMetric] = useState<TrendMetric | null>(null);
   const analysisView = context.profileAnalysis as AnalysisView;
   const setAnalysisView = context.setProfileAnalysis as (view: AnalysisView) => void;
@@ -536,7 +543,17 @@ function PitcherProfileView({ hidden, context }: PitcherProfileViewProps) {
         <section className="profile-hero">
           <div className="profile-player-heading">
             <h3>{formatPersonName(selectedPitcher.player_name)}{activeSeason ? ` | ${activeSeason}` : ""}</h3>
-            {isProfileLoading ? <p>Loading season...</p> : profileSummary ? <p>{countLabel(profileTotalPitchCount, "pitch")}</p> : null}
+            {isProfileLoading ? <p role="status">Loading season...</p> : profileSummary ? (
+              <div className="profile-season-context">
+                <p>{countLabel(profileTotalPitchCount, "pitch")}</p>
+                {clubs.length > 0 ? <ul aria-label="Clubs in this cached season">
+                  {clubs.map(({ team, pitch_count }) => <li key={team}>
+                    <TeamLink className="scope-team-link" scope={{ team, season: activeSeason }} onOpen={openTeamSeason}>{teamName(team, activeSeason)}</TeamLink>
+                    {showClubCounts ? <span>{countLabel(pitch_count, "pitch")}</span> : null}
+                  </li>)}
+                </ul> : null}
+              </div>
+            ) : null}
           </div>
           <div className="profile-hero-side">
             <div className="profile-season-switcher" aria-label="Profile season">

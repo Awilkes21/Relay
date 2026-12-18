@@ -50,7 +50,7 @@ import { formatPitchType, formatPitchTypeWithCode } from "./pitchTypes";
 import { countLabel, pitchSampleLabel } from "./text";
 import { teamName } from "./teams";
 import { readResearchBookmarks, writeResearchBookmarks, type ResearchBookmark } from "./savedResearch";
-import { displayPitcherName, exactPitcherMatch, resolvePitcher } from "./pitcherNames";
+import { displayPitcherName, exactPitcherMatch, normalizePitcherQuery, resolvePitcher } from "./pitcherNames";
 import "./App.css";
 import "./workspace.css";
 
@@ -760,6 +760,7 @@ function App() {
   const [didAutoRunRoute, setDidAutoRunRoute] = useState(false);
   const [shareNotice, setShareNotice] = useState("");
   const [researchBookmarks, setResearchBookmarks] = useState(readResearchBookmarks);
+  const [researchFilter, setResearchFilter] = useState("");
   const [bookmarkNotice, setBookmarkNotice] = useState("");
   const profileLoadRequestId = useRef(0);
   const profileSummaryRequest = useRef<AbortController | null>(null);
@@ -3698,8 +3699,8 @@ function App() {
     if (queries.length === 0) return null;
 
     return (
-      <div className="query-library-group">
-        <span>{title}</span>
+      <section className="query-library-group" aria-label={`${title} questions`}>
+        <h4>{title} <small>{queries.length}</small></h4>
         <div className="query-library-list">
           {queries.map((query) => (
             <div className="query-library-item" key={query.id}>
@@ -3729,7 +3730,7 @@ function App() {
             </div>
           ))}
         </div>
-      </div>
+      </section>
     );
   }
 
@@ -3757,6 +3758,16 @@ function App() {
   }
 
   const hasHomeLibrary = Boolean(savedQueries.length || recentQueries.length || researchBookmarks.length);
+  const researchTerms = normalizePitcherQuery(researchFilter).split(" ").filter(Boolean);
+  const matchesResearch = (parts: string[]) => {
+    if (!researchTerms.length) return true;
+    const text = normalizePitcherQuery(parts.join(" "));
+    return researchTerms.every(term => text.includes(term));
+  };
+  const matchingBookmarks = researchBookmarks.filter(item => matchesResearch([item.title, item.detail]));
+  const matchingSavedQueries = savedQueries.filter(item => matchesResearch([item.query, storedQueryMeta(item)]));
+  const matchingRecentQueries = recentQueries.filter(item => matchesResearch([item.query, storedQueryMeta(item)]));
+  const matchingResearchCount = matchingBookmarks.length + matchingSavedQueries.length + matchingRecentQueries.length;
 
   return (
     <main className="app-shell" id="workspace">
@@ -3937,11 +3948,19 @@ function App() {
         <div className={hasHomeLibrary ? "home-research-layout home-research-layout--with-library" : "home-research-layout"}>
           <PitcherIndex pitchers={pitchers} loading={isDataRefreshing} unavailable={Boolean(pitcherError) && !pitcherIndexReady} pins={pins} onTogglePin={togglePin} onOpen={openIndexedPitcher} />
           {hasHomeLibrary ? <div className="home-research-library" id="home-research-library" tabIndex={-1} role="group" aria-label="Saved and recent research">
-            {researchBookmarks.length > 0 ? (
+            <div className="home-library-tools">
+              <h3>Saved &amp; recent</h3>
+              <label className="index-search">
+                <span className="sr-only">Filter saved and recent research</span>
+                <input type="search" value={researchFilter} placeholder="Filter research" onChange={event => setResearchFilter(event.target.value)} />
+              </label>
+              <p className="home-library-count" role="status">{matchingResearchCount ? countLabel(matchingResearchCount, "item") : "No matching research."}</p>
+            </div>
+            {matchingBookmarks.length > 0 ? (
               <section className="research-bookmarks" aria-labelledby="research-bookmarks-title">
-                <h3 id="research-bookmarks-title">Bookmarked views</h3>
+                <h4 id="research-bookmarks-title">Bookmarked views <small>{matchingBookmarks.length}</small></h4>
                 <ul>
-                  {researchBookmarks.map(item => (
+                  {matchingBookmarks.map(item => (
                     <li key={item.path}>
                       <a href={item.path}><strong>{item.title}</strong><small>{item.detail}</small></a>
                       <button className="icon-action-button" type="button" aria-label={`Remove bookmark: ${item.title}`}
@@ -3953,10 +3972,10 @@ function App() {
                 </ul>
               </section>
             ) : null}
-            {savedQueries.length > 0 || recentQueries.length > 0 ? (
+            {matchingSavedQueries.length > 0 || matchingRecentQueries.length > 0 ? (
               <section className="query-library" aria-label="Saved and recent questions">
-                {renderStoredQueryGroup("Saved", savedQueries, true)}
-                {renderStoredQueryGroup("Recent", recentQueries)}
+                {renderStoredQueryGroup("Saved", matchingSavedQueries, true)}
+                {renderStoredQueryGroup("Recent", matchingRecentQueries)}
               </section>
             ) : null}
           </div> : null}
@@ -4046,6 +4065,7 @@ function App() {
           averageNumbers,
           openProfileInExplorer,
           openProfileInCompare,
+          openTeamSeason,
           copyCurrentUrl,
           shareNotice,
         }}

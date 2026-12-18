@@ -620,6 +620,17 @@ def _get_pitcher_profile_summary_uncached(
             columns = [description[0] for description in cursor.description]
             bucketed[mode] = _rows_to_dicts(columns, cursor.fetchall())
 
+        clubs: list[dict[str, Any]] = []
+        if {"inning_topbot", "home_team", "away_team"}.issubset(table_columns(connection)):
+            cursor = connection.execute(
+                f"""SELECT team, count(*) AS pitch_count
+                FROM (SELECT {FIELDING_TEAM_SQL} AS team FROM statcast_pitches{where_sql}) AS profile_pitches
+                WHERE team IS NOT NULL AND team <> ''
+                GROUP BY team ORDER BY pitch_count DESC, team""",
+                params,
+            )
+            clubs = _rows_to_dicts([column[0] for column in cursor.description], cursor.fetchall())
+
     pitch_count = int(season_row["pitch_count"] or 0)
     located_count = int(season_row["located_count"] or 0)
 
@@ -634,6 +645,7 @@ def _get_pitcher_profile_summary_uncached(
         },
         "arsenal": arsenal,
         "bucketed": bucketed,
+        "clubs": clubs,
     }
 
 

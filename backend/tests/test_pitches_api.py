@@ -248,6 +248,7 @@ class PitchesApiTests(unittest.TestCase):
             },
             "arsenal": [],
             "bucketed": {"game": [], "month": []},
+            "clubs": [{"team": "DET", "pitch_count": 100}],
         }
 
         with patch("app.api.pitches.get_pitcher_profile_summary", return_value=summary) as get_summary:

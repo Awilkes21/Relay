@@ -3,6 +3,43 @@ import AxeBuilder from '@axe-core/playwright';
 
 const toronto = '/?view=teams&team=TOR&season=2025';
 
+test('a pitcher profile links to the clubs in the active cached season', async ({ page, context }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.goto('/?view=profile&pitcher_id=592332&season=2025&pitch_type=FS');
+  const header = page.locator('.profile-hero');
+  const tor = header.getByRole('link', { name: 'Toronto Blue Jays' });
+  await expect(tor).toHaveAttribute('href', '?view=teams&team=TOR&season=2025');
+  const [opened] = await Promise.all([context.waitForEvent('page'), tor.click({ modifiers: ['ControlOrMeta'] })]);
+  try {
+    await expect(opened.locator('.team-summary')).toContainText('3,030');
+    await expect(page).toHaveURL(/view=profile.*season=2025.*pitch_type=FS/);
+  } finally { await opened.close(); }
+  await header.getByRole('button', { name: '2021' }).click();
+  await expect(header.getByRole('link', { name: 'San Francisco Giants' })).toHaveAttribute('href', '?view=teams&team=SF&season=2021');
+  await expect(tor).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
+});
+
+test('profile club links show each observed club count and omit clubs from legacy responses', async ({ page }) => {
+  await page.route('**/pitches/profile/summary?*', async route => {
+    const response = await route.fetch();
+    const result = await response.json();
+    if (new URL(route.request().url()).searchParams.get('season') === '2025') {
+      result.clubs = [{ team: 'TOR', pitch_count: 2800 }, { team: 'SF', pitch_count: 230 }];
+    } else {
+      delete result.clubs;
+    }
+    await route.fulfill({ response, json: result });
+  });
+  await page.goto('/?view=profile&pitcher_id=592332&season=2025');
+  const clubs = page.getByRole('list', { name: 'Clubs in this cached season' });
+  await expect(clubs.getByRole('listitem')).toHaveText(['Toronto Blue Jays2,800 pitches', 'San Francisco Giants230 pitches']);
+  await page.locator('.profile-hero').getByRole('button', { name: '2024' }).click();
+  await expect(page.locator('.profile-hero h3')).toHaveText('Kevin Gausman | 2024');
+  await expect(page.locator('.profile-season-context')).toContainText('2,868 pitches');
+  await expect(clubs).toHaveCount(0);
+});
+
 test('team directory, profile links and an Explorer drilldown retain the club and year', async ({ page, request, context }) => {
   await page.goto('/?view=teams&season=2025');
   await page.getByRole('searchbox', { name: 'Club' }).fill('toronto');

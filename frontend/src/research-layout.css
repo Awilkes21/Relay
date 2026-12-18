@@ -43,7 +43,20 @@
 .home-library-jump { color: var(--relay-link); font-size: 12px; padding-block: 6px; }
 .query-examples button { min-height: 56px; }
 .home-research-layout { display: grid; gap: 20px; min-width: 0; align-items: start; }
-.home-research-library { display: grid; gap: 16px; min-width: 0; }
+.home-research-library { display: grid; gap: 12px; min-width: 0; border-top: 1px solid var(--relay-border); padding-top: 12px; }
+.home-library-tools { display: grid; gap: 6px; }
+.home-library-tools h3 { margin: 0; font-size: 16px; }
+.home-library-tools .index-search input { width: 100%; font-size: 16px; }
+.home-library-count { margin: 0; font-size: 12px; color: var(--relay-muted); }
+.home-research-library h4 { margin: 0 0 4px; color: var(--relay-muted); font-size: 12px; font-weight: 600; }
+.home-research-library h4 small { margin-left: 4px; font-size: inherit; font-variant-numeric: tabular-nums; }
+.home-research-library .query-library { padding: 0; border: 0; gap: 12px; }
+.home-research-library .query-library-list { grid-template-columns: minmax(0, 1fr); gap: 0; }
+.home-research-library .query-library-group { gap: 0; }
+.home-research-library .query-library-item { border: 0; border-bottom: 1px solid var(--relay-border-soft); border-radius: 0; background: transparent; }
+.home-research-library .query-library-button { padding: 8px 4px; }
+.home-research-library .query-library-button :is(strong,small) { white-space: normal; overflow-wrap: anywhere; }
+.home-research-library .query-library-remove { border: 0; }
 @media (min-width: 1120px) {
   .home-research-layout--with-library { grid-template-columns: minmax(0, 1fr) 280px; }
 }
@@ -51,8 +64,7 @@
 .query-examples button small { color: var(--relay-muted); }
 .research-bookmark-button[aria-pressed="true"] { color: var(--relay-primary); background: var(--relay-selected); border-color: var(--relay-primary); }
 .research-bookmark-button[aria-pressed="true"] svg { fill: currentColor; }
-.research-bookmarks { padding: 12px 0 4px; border-top: 1px solid var(--relay-border); }
-.research-bookmarks h3 { margin: 0 0 9px; font-size: 15px; }
+.research-bookmarks { min-width: 0; }
 .research-bookmarks ul {
   display: grid; grid-template-columns: repeat(auto-fit, minmax(min(245px, 100%), 1fr));
   gap: 4px 18px; padding: 0; margin: 0; list-style: none;
@@ -289,6 +301,10 @@ table thead th, .table-wrap table thead th.numeric {
 .team-error { border-inline-start: 3px solid var(--relay-danger); padding: 0 12px; margin-bottom: 14px; }
 .team-error p { margin: 0 0 7px; }
 .profile-player-heading p { margin: 0; color: var(--relay-muted); font-size: 13px; }
+.profile-season-context { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; }
+.profile-season-context ul { display: flex; flex-wrap: wrap; gap: 4px 12px; padding: 0; margin: 0; list-style: none; }
+.profile-season-context li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 6px; font-size: 13px; }
+.profile-season-context li span { color: var(--relay-muted); font-size: 12px; }
 .pitcher-profile-page .profile-filter-panel { padding-bottom: 10px; margin-bottom: 8px; border-bottom: 0; }
 .pitcher-profile-page .profile-hero { align-items: center; padding-block: 4px 12px; margin-bottom: 10px; }
 .profile-arsenal-pick {

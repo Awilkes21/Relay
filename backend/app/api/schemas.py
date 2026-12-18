@@ -53,6 +53,7 @@ class ProfileSummaryResponse(BaseModel):
     metrics: dict[str, Any]
     arsenal: list[dict[str, Any]]
     bucketed: dict[str, list[dict[str, Any]]]
+    clubs: list[dict[str, Any]] = Field(default_factory=list)
 
 
 class PitchDataQualityResponse(BaseModel):

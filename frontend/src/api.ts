@@ -242,6 +242,7 @@ export type ProfileSummaryResponse = {
   pitch_count: number;
   metrics: ProfileSummaryMetrics;
   arsenal: ProfileArsenalPitch[];
+  clubs?: { team: string; pitch_count: number }[];
   bucketed: {
     game: ProfileBucketRow[];
     month: ProfileBucketRow[];
