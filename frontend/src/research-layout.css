@@ -326,7 +326,7 @@ table thead th, .table-wrap table thead th.numeric {
 .home-answer-content > .strike-zone-embedded { padding: 0; border: 0; background: transparent; }
 .profile-trend-grid--focused .profile-trend-panel--large { grid-column: 1 / -1; }
 .profile-trend-grid--focused .profile-trend-panel:not(.profile-trend-panel--large) { display: none; }
-.profile-trend-grid--focused .profile-trend-panel > .chart-heading { max-width: 960px; margin-inline: auto; }
+.profile-trend-grid--focused .profile-trend-panel > .chart-heading { width: min(100%, 960px); margin-inline: auto; }
 .profile-trend-grid--focused .profile-trend-chart { display: block; width: min(100%, 960px); height: 360px; margin-inline: auto; }
 @media (max-width: 620px) { .profile-trend-grid--focused .profile-trend-chart { height: 310px; } }
 .pitcher-profile-page .profile-filter-panel { padding-bottom: 10px; margin-bottom: 8px; border-bottom: 0; }

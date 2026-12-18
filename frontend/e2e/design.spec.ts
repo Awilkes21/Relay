@@ -193,7 +193,12 @@ for (const width of [360, 1280]) {
     await expect(plot).toBeFocused();
     await expect(date).toHaveText(inspected!);
     await expect(page.locator('.profile-trend-panel:visible')).toHaveCount(1);
-    if (width === 1280) await expect.poll(() => plot.evaluate((svg: SVGSVGElement) => svg.viewBox.baseVal.width)).toBeGreaterThan(900);
+    if (width === 1280) {
+      await expect.poll(() => plot.evaluate((svg: SVGSVGElement) => svg.viewBox.baseVal.width)).toBeGreaterThan(900);
+      const heading = await panel.locator('.chart-heading').boundingBox();
+      const chart = await plot.boundingBox();
+      expect(heading?.width).toBe(chart?.width);
+    }
     await plot.press('ArrowRight');
     await expect(date).not.toHaveText(inspected!);
     const next = await date.textContent();
