@@ -65,7 +65,9 @@ function PitcherCombobox({
     const optionBounds = activeOptionRef.current.getBoundingClientRect();
     const menuBounds = menuRef.current.getBoundingClientRect();
     if (optionBounds.top < menuBounds.top || optionBounds.bottom > menuBounds.bottom) {
-      activeOptionRef.current.scrollIntoView({ block: "nearest", inline: "nearest" });
+      menuRef.current.scrollTop += optionBounds.top < menuBounds.top
+        ? optionBounds.top - menuBounds.top
+        : optionBounds.bottom - menuBounds.bottom;
     }
   }, [activeOptionId, isExpanded, options]);
 
@@ -96,7 +98,8 @@ function PitcherCombobox({
       event.preventDefault();
       if (match) selectPitcher(match);
       else if (options.length > 1) setSelectionHint("Choose one of the matching pitchers.");
-    } else if (event.key === "Escape") {
+    } else if (event.key === "Escape" && isOpen) {
+      event.preventDefault();
       setIsOpen(false);
       setActiveIndex(-1);
     }

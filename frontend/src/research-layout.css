@@ -32,6 +32,7 @@
 .ask-relay-input, .ask-relay-form .search-button { min-height: 44px; }
 .ask-relay-input { min-width: 0; padding: 8px 10px; }
 .ask-relay-form .search-button { padding-inline: 12px; white-space: nowrap; }
+.ask-relay-panel button[aria-disabled="true"] { cursor: wait; }
 :root[data-theme="dark"] .ask-relay-form .search-button:disabled { color: var(--relay-text); }
 .query-example-disclosure > summary {
   width: fit-content; padding-block: 6px; color: var(--relay-link); cursor: pointer; font-size: 12px;
@@ -199,6 +200,9 @@ table thead th, .table-wrap table thead th.numeric {
 .research-tablist button:focus-visible { outline-offset: -3px; }
 .explorer-tabpanel[hidden] { display: none; }
 .explorer-locations:not([hidden]) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; }
+.explorer-locations:has(.strike-zone-panel--wide) { grid-template-columns: minmax(0, 1fr); }
+.strike-zone-panel--wide .strike-zone-chart, .strike-zone-panel--wide .scatter-readout { width: min(100%, 850px); }
+@media (max-width: 540px) { .chart-panel.strike-zone-panel--wide { padding-inline: 0; border-inline: 0; } }
 .movement-chart { max-width: 640px; margin-inline: auto; }
 .movement-chart.movement-chart--wide { max-width: 920px; }
 .movement-chart .movement-plot-frame { min-height: 0; }
@@ -296,7 +300,7 @@ table thead th, .table-wrap table thead th.numeric {
 .team-table tbody th { position: static; text-transform: none; box-shadow: none; color: var(--relay-text); }
 .team-table :is(th, td):not(:first-child) { text-align: right; font-variant-numeric: tabular-nums; }
 .team-table .player-link { min-height: 28px; }
-.team-pitchers .table-sort-button { white-space: normal; }
+.team-pitchers .table-sort-button { white-space: normal; overflow-wrap: normal; }
 .team-sort-mark { margin-inline-start: 3px; color: var(--relay-primary); }
 .team-pitch-swatch { border-inline-start: 3px solid; padding-inline-start: 7px; }
 .team-analysis-grid { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 24px; }

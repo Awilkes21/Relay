@@ -758,6 +758,7 @@ function App() {
   const [explorerFocus, setExplorerFocus] = useState<QueryFocusTarget | null>(null);
   const [compareFocus, setCompareFocus] = useState<QueryFocusTarget | null>(null);
   const [homeAnswers, setHomeAnswers] = useState<HomeAnswer[]>([]);
+  const pendingAnswerFocus = useRef<{ id: string; origin: Element; navigation: number } | null>(null);
   const [collapsedHomeAnswers, setCollapsedHomeAnswers] = useState<Record<string, boolean>>({});
   const [homeHeatmapRequests, setHomeHeatmapRequests] = useState<Record<string, HomeHeatmapRequest>>({});
   const homeMapRequests = useRef(new Map<string, AbortController>());
@@ -1639,6 +1640,7 @@ function App() {
     const query = askQuery.trim();
     if (!query || isParsingQuery) return;
     const navigationAtSubmit = navigationVersion.current;
+    const focusOrigin = document.activeElement;
 
     setIsParsingQuery(true);
     setAskError(null);
@@ -1648,7 +1650,7 @@ function App() {
       if (needsQueryClarification(parsedSkillCall)) return;
       setSkillCall(parsedSkillCall);
       if (navigationAtSubmit === navigationVersion.current) {
-        await runQuestion(query, parsedSkillCall);
+        await runQuestion(query, parsedSkillCall, false, focusOrigin);
       } else {
         rememberRecentQuery(query, parsedSkillCall, "not_loaded");
         setAskNotice("Your question is ready. Open its result when you're ready.");
@@ -1796,18 +1798,28 @@ function App() {
     setCompareFocus({ target: section, nonce: Date.now() });
   }
 
-  function appendHomeAnswer(answer: Omit<HomeAnswer, "id" | "createdAt">) {
-    setHomeAnswers((current) => [
-      {
-        ...answer,
-        id: crypto.randomUUID(),
-        createdAt: Date.now(),
-      },
-      ...current,
-    ]);
+  useEffect(() => {
+    const pending = pendingAnswerFocus.current;
+    if (!pending || activeView !== "home") return;
+    pendingAnswerFocus.current = null;
+    if (pending.navigation === navigationVersion.current && pending.origin === document.activeElement) {
+      document.getElementById(`answer-heading-${pending.id}`)?.focus();
+    }
+  }, [activeView, homeAnswers]);
+
+  function appendHomeAnswer(answer: Omit<HomeAnswer, "id" | "createdAt">, focusOrigin?: Element | null) {
+    const id = crypto.randomUUID();
+    if (focusOrigin && focusOrigin === document.activeElement) {
+      pendingAnswerFocus.current = { id, origin: focusOrigin, navigation: navigationVersion.current };
+    }
+    setHomeAnswers(current => [{ ...answer, id, createdAt: Date.now() }, ...current]);
   }
 
   function removeHomeAnswer(answerId: string) {
+    const index = homeAnswers.findIndex(answer => answer.id === answerId);
+    const nextAnswer = homeAnswers[index + 1] ?? homeAnswers[index - 1];
+    const nextFocus = nextAnswer ? `answer-heading-${nextAnswer.id}` : "ask-relay-question";
+    document.getElementById(nextFocus)?.focus();
     homeMapRequests.current.get(answerId)?.abort();
     homeMapRequests.current.delete(answerId);
     clearHomeHeatmapRequest(answerId);
@@ -2178,11 +2190,12 @@ function App() {
   async function applyParsedSkillCall(
     queryText: string,
     call: RelaySkillCall,
-    options: { openFullPage?: boolean } = {},
+    options: { openFullPage?: boolean; focusOrigin?: Element | null } = {},
   ): Promise<QueryOutcome | undefined> {
     setAskNotice(null);
     setAskError(null);
     const focus = skillFocus(call.args);
+    const answerOrigin = options.focusOrigin?.closest(".ask-relay-panel") ? options.focusOrigin : null;
 
     if (call.skill === "open_pitcher_profile") {
       const opened = openPitcherProfileFromContext({
@@ -2226,7 +2239,7 @@ function App() {
           : await runCompareSearch(filters, "all", { ...defaultComparePresentation, section: target });
         const result = snapshot?.comparison;
         if (shouldFocusAnswer && snapshot) {
-          appendHomeAnswer({ view: "compare", target: focus, query: queryText, compare: snapshot });
+          appendHomeAnswer({ view: "compare", target: focus, query: queryText, compare: snapshot }, answerOrigin);
         }
         if (!result) return "not_loaded";
         if (!result.period_a.metrics.pitch_count || !result.period_b.metrics.pitch_count) return "no_matches";
@@ -2329,7 +2342,7 @@ function App() {
       navigateToView("home");
       const snapshot = await loadHomePitchAnswer(nextFilters, nextHeatmapMode, explorerTarget);
       if (!snapshot) return "not_loaded";
-      appendHomeAnswer({ view: "explorer", target: explorerTarget, query: queryText, explorer: snapshot });
+      appendHomeAnswer({ view: "explorer", target: explorerTarget, query: queryText, explorer: snapshot }, answerOrigin);
       if (snapshot.totalResultCount === 0) return "no_matches";
       if (snapshot.heatmapError || snapshot.dataQualityError) return "not_loaded";
       return;
@@ -2344,8 +2357,8 @@ function App() {
     if (total === 0) return "no_matches";
   }
 
-  async function runQuestion(query: string, call: RelaySkillCall, openFullPage = false) {
-    const outcome = await applyParsedSkillCall(query, call, { openFullPage });
+  async function runQuestion(query: string, call: RelaySkillCall, openFullPage = false, focusOrigin?: Element | null) {
+    const outcome = await applyParsedSkillCall(query, call, { openFullPage, focusOrigin });
     rememberRecentQuery(query, call, outcome);
   }
 
@@ -2353,7 +2366,7 @@ function App() {
     if (!skillCall || isParsingQuery) return;
     setIsParsingQuery(true);
     try {
-      await runQuestion(askQuery.trim(), skillCall);
+      await runQuestion(askQuery.trim(), skillCall, false, document.activeElement);
     } finally {
       setIsParsingQuery(false);
     }
@@ -3968,11 +3981,12 @@ function App() {
               placeholder="e.g. Gausman splitters"
               type="text"
             />
-            <button className="search-button" disabled={isParsingQuery || !askQuery.trim()} type="submit">
+            <button className="search-button" disabled={!askQuery.trim()} aria-disabled={isParsingQuery || undefined} type="submit">
               {isParsingQuery ? "Working..." : "Ask Relay"}
             </button>
           </form>
-          {askError ? <div className="error-banner">{askError}</div> : null}
+          <span className="sr-only" role="status">{isParsingQuery ? "Working on your question." : ""}</span>
+          {askError ? <div className="error-banner" role="alert">{askError}</div> : null}
           {askNotice ? <div className="inline-note" role="status">{askNotice}</div> : null}
           {skillCall?.warnings.length ? (
             <div className="query-warning-row" aria-live="polite">
@@ -3992,7 +4006,7 @@ function App() {
                   <button className="secondary-button" disabled={isParsingQuery} onClick={saveCurrentQuery} type="button">
                     Save Query
                   </button>
-                  <button className="secondary-button" disabled={isParsingQuery} onClick={applySkillCall} type="button">
+                  <button className="secondary-button" aria-disabled={isParsingQuery || undefined} onClick={applySkillCall} type="button">
                     {skillActionLabel(skillCall)}
                   </button>
                 </div>
@@ -4025,7 +4039,7 @@ function App() {
             {homeAnswers.map((answer) => {
               const isCollapsed = Boolean(collapsedHomeAnswers[answer.id]);
               return (
-                <article className="home-answer-card" key={answer.id}>
+                <article className="home-answer-card" key={answer.id} aria-labelledby={`answer-heading-${answer.id}`}>
                   <header className="focused-answer-header">
                     <button
                       aria-label={isCollapsed ? "Expand answer" : "Collapse answer"}
@@ -4039,8 +4053,8 @@ function App() {
                       <Icon name={isCollapsed ? "chevronRight" : "chevronDown"} />
                     </button>
                     <div className="focused-answer-summary">
-                      <h3>{focusLabel(answer.target)}</h3>
-                      <p>{answer.query}</p>
+                      <h3 id={`answer-heading-${answer.id}`} tabIndex={-1} aria-describedby={`answer-query-${answer.id}`}>{focusLabel(answer.target)}</h3>
+                      <p id={`answer-query-${answer.id}`}>{answer.query}</p>
                     </div>
                     <div className="focused-answer-actions">
                       <button
@@ -4062,7 +4076,9 @@ function App() {
                     </div>
                   </header>
                   <div className="home-answer-content" id={`answer-${answer.id}`} hidden={isCollapsed}>
-                    {!isCollapsed && renderHomeAnswerContent(answer)}
+                    {!isCollapsed && <Suspense fallback={<p className="inline-note" role="status">Loading answer chart...</p>}>
+                      {renderHomeAnswerContent(answer)}
+                    </Suspense>}
                   </div>
                 </article>
               );

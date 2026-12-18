@@ -83,6 +83,25 @@ test('Explorer movement keeps extreme measurements visible or explicitly outside
   await expect(plot.locator('.pitch-point')).toHaveCount(2);
 });
 
+test('expanded strike zone stays in keyboard order and Escape restores the control', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 800 });
+  await page.goto('/?view=explorer&pitcher_id=592332&season=2025&tab=locations&panel=strike_zone');
+  const chart = page.getByRole('region', { name: 'Strike Zone', exact: true });
+  const plot = chart.getByRole('img', { name: 'Strike zone pitch location scatter plot' });
+  const expand = chart.getByRole('button', { name: 'Expand strike zone chart', exact: true });
+  const original = (await plot.boundingBox())!.width;
+  await expand.press('Enter');
+  const collapse = chart.getByRole('button', { name: 'Collapse expanded strike zone chart', exact: true });
+  await expect(collapse).toBeFocused();
+  await expect(collapse).toHaveAttribute('aria-expanded', 'true');
+  expect((await plot.boundingBox())!.width).toBeGreaterThan(original);
+  await page.keyboard.press('Tab');
+  await expect(chart.locator(':focus')).toBeInViewport();
+  await page.keyboard.press('Escape');
+  await expect(expand).toBeFocused();
+  await expect(page).toHaveURL(/panel=strike_zone/);
+});
+
 test('the phone location lens keeps active selections visible and reset restores zoom', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 850 });
   await page.goto('/?view=explorer&pitcher_name=Kevin+Gausman&season=2025&tab=locations');

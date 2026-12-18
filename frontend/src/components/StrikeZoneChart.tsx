@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { PitchFilters, PitchResult } from "../api";
 import { formatPitchType, pitchColor } from "../pitchTypes";
 import { countLabel } from "../text";
@@ -407,6 +407,7 @@ function StrikeZoneChart({ pitches, sampleLabel, scope, embedded = false }: Stri
   const [selectedBucket, setSelectedBucket] = useState<BucketSummary | null>(null);
   const [zoom, setZoom] = useState<(typeof zoomLevels)[number]>(1);
   const [isExpanded, setIsExpanded] = useState(false);
+  const expandButton = useRef<HTMLButtonElement>(null);
   const [colorMode, setColorMode] = useState<ColorMode>("pitch");
   const [countFilter, setCountFilter] = useState<CountFilter>("all");
   const [batterHand, setBatterHand] = useState<"all" | "L" | "R">("all");
@@ -515,10 +516,17 @@ function StrikeZoneChart({ pitches, sampleLabel, scope, embedded = false }: Stri
 
   return (
     <section
-      className={`chart-panel${isExpanded ? " chart-panel--expanded" : ""}${embedded ? " embedded-answer-chart" : ""}`}
+      className={`chart-panel strike-zone-panel${isExpanded ? " strike-zone-panel--wide" : ""}${embedded ? " embedded-answer-chart" : ""}`}
       aria-labelledby={`${inspection.id}-title`}
       onKeyDown={event => {
-        if (event.key !== "Escape" || event.defaultPrevented || (!selectedPitch && !selectedBucket)) return;
+        if (event.key !== "Escape" || event.defaultPrevented) return;
+        if (!selectedPitch && !selectedBucket) {
+          if (!isExpanded) return;
+          event.preventDefault();
+          setIsExpanded(false);
+          expandButton.current?.focus();
+          return;
+        }
         event.preventDefault();
         setSelectedPitch(null);
         setSelectedBucket(null);
@@ -539,7 +547,7 @@ function StrikeZoneChart({ pitches, sampleLabel, scope, embedded = false }: Stri
             aria-controls={`${inspection.id}-body`}
             aria-expanded={!isCollapsed}
             className="disclosure-button"
-            onClick={() => setIsCollapsed((current) => !current)}
+            onClick={() => { setIsCollapsed((current) => !current); setIsExpanded(false); }}
             title={isCollapsed ? "Expand" : "Collapse"}
             type="button"
           >
@@ -609,8 +617,13 @@ function StrikeZoneChart({ pitches, sampleLabel, scope, embedded = false }: Stri
           </button>
           <button
             aria-label={isExpanded ? "Collapse expanded strike zone chart" : "Expand strike zone chart"}
+            aria-expanded={isExpanded}
             className="secondary-button compact-action-button"
-            onClick={() => setIsExpanded((current) => !current)}
+            ref={expandButton}
+            onClick={() => {
+              setIsExpanded(current => !current);
+              requestAnimationFrame(() => expandButton.current?.scrollIntoView({ block: "nearest", behavior: "instant" }));
+            }}
             title={isExpanded ? "Collapse" : "Expand"}
             type="button"
           >

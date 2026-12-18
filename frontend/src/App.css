@@ -2934,16 +2934,6 @@ button:disabled {
   scroll-margin-top: 96px;
 }
 
-.chart-panel--expanded {
-  position: fixed;
-  inset: 24px;
-  z-index: 20;
-  display: grid;
-  grid-template-rows: auto auto minmax(0, 1fr) auto;
-  overflow: auto;
-  box-shadow: 0 24px 80px rgba(16, 24, 39, 0.24);
-}
-
 .chart-heading {
   display: flex;
   align-items: baseline;
@@ -3145,10 +3135,6 @@ button:disabled {
   aspect-ratio: 560 / 460;
 }
 
-.chart-panel--expanded .heatmap-canvas-wrap {
-  width: min(100%, 1040px);
-}
-
 .heatmap-canvas,
 .heatmap-overlay {
   position: absolute;
@@ -3317,10 +3303,6 @@ button:disabled {
 .strike-zone-chart {
   width: min(100%, 640px);
   height: auto;
-}
-
-.chart-panel--expanded .strike-zone-chart {
-  width: min(100%, 1040px);
 }
 
 .plot-background {
@@ -3710,7 +3692,6 @@ button:disabled {
   font-size: 13px;
 }
 
-.chart-panel--expanded .scatter-readout { width: min(100%, 1040px); }
 .scatter-readout strong { font-weight: 650; overflow-wrap: anywhere; }
 .scatter-readout dl { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; margin: 0; min-width: 0; }
 .scatter-readout dt { color: var(--relay-muted); font-size: 11px; }

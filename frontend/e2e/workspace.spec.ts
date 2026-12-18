@@ -35,11 +35,64 @@ test('keyboard skip reaches each active workspace without creating history or re
     await expect(skip).toBeFocused();
     await page.keyboard.press('Enter');
     await expect(main).toBeFocused();
+    expect(await skip.evaluate(link => link.getBoundingClientRect().bottom)).toBeLessThanOrEqual(0);
     await expect(page).toHaveURL(href);
     expect(await page.evaluate(() => history.length)).toBe(historyLength);
     await page.keyboard.press('Tab');
     await expect(main.locator(':focus')).toBeInViewport();
   }
+});
+
+test('Ask Relay keeps focus while working, leads to its result and restores focus on removal', async ({ page }) => {
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  let parses = 0;
+  await page.route('**/query', async route => {
+    parses++;
+    await held;
+    await route.continue();
+  });
+  await page.setViewportSize({ width: 320, height: 800 });
+  await page.goto('/');
+  await waitForWorkspace(page, '/');
+  const input = page.getByRole('textbox', { name: 'What do you want to see?' });
+  await input.fill('Where did Kevin Gausman locate his splitter in 2025?');
+  const ask = page.getByRole('button', { name: 'Ask Relay', exact: true });
+  await ask.press('Enter');
+  try {
+    const busy = page.getByRole('button', { name: 'Working...' });
+    await expect(busy).toBeFocused();
+    await expect(busy).toHaveAttribute('aria-disabled', 'true');
+    await page.keyboard.press('Enter');
+  } finally { release(); }
+  const answer = page.getByRole('article', { name: 'Strike Zone', exact: true });
+  await expect(answer.locator('.focused-answer-summary h3')).toBeFocused();
+  await expect(answer.locator('.focused-answer-summary h3')).toHaveAccessibleDescription('Where did Kevin Gausman locate his splitter in 2025?');
+  await answer.getByRole('button', { name: 'Remove Strike Zone answer' }).press('Enter');
+  await expect(answer).toHaveCount(0);
+  await expect(input).toBeFocused();
+  expect(parses).toBe(1);
+});
+
+test('an inline answer does not steal focus after the user moves on', async ({ page }) => {
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  await page.route('**/pitches?*', async route => {
+    await held;
+    await route.continue();
+  });
+  await page.goto('/');
+  await waitForWorkspace(page, '/');
+  const input = page.getByRole('textbox', { name: 'What do you want to see?' });
+  await input.fill('Where did Kevin Gausman locate his splitter in 2025?');
+  await input.press('Enter');
+  const directory = page.getByRole('searchbox', { name: 'Find a pitcher' });
+  try {
+    await expect(page.getByRole('button', { name: 'Working...' })).toBeVisible();
+    await directory.focus();
+  } finally { release(); }
+  await expect(page.getByRole('article', { name: 'Strike Zone', exact: true })).toBeVisible();
+  await expect(directory).toBeFocused();
 });
 
 test('narrow Home puts pitcher search and all workspace links in the first viewport', async ({ page }) => {
@@ -263,7 +316,7 @@ test('an ambiguous question stays editable and is not saved as a successful sear
   const input = page.getByRole('textbox', { name: 'What do you want to see?' });
   await input.fill('Compare Kevin Gausman and Dylan Cease');
   await input.press('Enter');
-  await expect(page.locator('.ask-relay-panel [role="status"]')).toContainText('one shared season');
+  await expect(page.getByRole('region', { name: 'Ask Relay' }).getByRole('status').filter({ hasText: 'one shared season' })).toBeVisible();
   await expect(input).toHaveValue('Compare Kevin Gausman and Dylan Cease');
   await expect(page.locator('.query-library')).toHaveCount(0);
   await input.fill('Kevin Gausman splitter profile');
@@ -562,7 +615,7 @@ test('trend keyboard navigation changes readout and heatmap canvas is painted', 
   await expect(page.locator('.heatmap-selection-panel')).toHaveCount(0);
 });
 
-for (const width of [360, 768, 1280]) {
+for (const width of [320, 360, 768, 1280]) {
   test(`all pages fit ${width}px and report no JavaScript errors`, async ({ page }) => {
     await page.setViewportSize({ width, height: 1000 });
     const errors: string[] = [];

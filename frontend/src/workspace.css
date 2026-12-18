@@ -9,7 +9,7 @@ button:focus-visible, a:focus-visible, select:focus-visible, input:focus-visible
   outline-offset: 3px;
 }
 [hidden] { display: none !important; }
-.skip-link { position: fixed; left: 16px; top: -80px; z-index: 100; background: var(--relay-surface); color: var(--relay-primary); padding: 12px; }
+.skip-link { position: fixed; left: 16px; top: -80px; z-index: 100; background: var(--relay-surface); color: var(--relay-primary); padding: 12px; transition: none; }
 .skip-link:focus { top: 12px; }
 .app-shell { width: min(1680px, calc(100% - 64px)); padding: 0 0 24px; }
 .app-header, :root[data-theme="dark"] .app-header {
