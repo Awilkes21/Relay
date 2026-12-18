@@ -125,6 +125,34 @@ test('latest heatmap mode wins even when the previous response is delayed', asyn
   await expect(chart).toContainText(count + ' located pitches | in zone');
 });
 
+test('a failed Explorer mode keeps the applied map, linked scope, and keyboard selection until retry', async ({ page }) => {
+  let attempts = 0;
+  await page.route('**/pitches/heatmap?*', route => {
+    if (new URL(route.request().url()).searchParams.get('mode') === 'whiffs' && ++attempts === 1) {
+      return route.fulfill({ status: 503 });
+    }
+    return route.continue();
+  });
+  await page.setViewportSize({ width: 320, height: 800 });
+  await page.goto(explorer + '&tab=locations&panel=heatmap');
+  const chart = page.locator('#relay-pitch-heatmap');
+  const plot = chart.getByRole('img', { name: 'Pitch location heatmap' });
+  await expect(plot).toBeVisible();
+  await plot.press('Enter');
+  const originalSelection = chart.getByRole('region', { name: 'Selected heatmap area' });
+  await expect(originalSelection).toBeVisible();
+  await chart.getByRole('button', { name: 'Whiffs', exact: true }).press('Enter');
+  await expect(chart).toContainText('Could not load Whiffs. Still showing All Pitches.');
+  await expect(originalSelection).toBeVisible();
+  await expect(page).not.toHaveURL(/mode=whiffs/);
+  await expect(chart.getByRole('group', { name: 'Heatmap color scale' })).toBeVisible();
+  await chart.getByRole('button', { name: 'Retry pitch heatmap' }).press('Enter');
+  await expect(chart.getByRole('button', { name: 'Whiffs', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page).toHaveURL(/mode=whiffs.*panel=heatmap/);
+  await expect(originalSelection).toHaveCount(0);
+  expect(attempts).toBe(2);
+});
+
 test('the table and sample charts render before a slow heatmap, which can fail and be retried', async ({ page }) => {
   let releaseError!: () => void;
   const pending = new Promise<void>(resolve => { releaseError = resolve; });
@@ -142,6 +170,8 @@ test('the table and sample charts render before a slow heatmap, which can fail a
     await page.getByRole('tab', { name: 'Locations' }).click();
     await expect(page.locator('#relay-strike-zone')).toContainText('Latest: 500 of 3,030 matching pitches');
     await expect(page.locator('#relay-pitch-heatmap')).toContainText('Loading...');
+    await expect(page.locator('#relay-pitch-heatmap .heatmap-placeholder')).toBeVisible();
+    await expect(page.locator('#relay-pitch-heatmap')).not.toContainText('No located pitches');
   } finally {
     releaseError();
   }
@@ -150,6 +180,20 @@ test('the table and sample charts render before a slow heatmap, which can fail a
   await expect(page.getByRole('button', { name: 'Retry pitch heatmap' })).toHaveCount(0);
   await page.getByRole('tab', { name: 'Pitch Log' }).click();
   await expect(page.locator('.table-disclosure-bar')).toBeVisible();
+});
+
+test('a successful zero-location response does not draw an empty plot or scale', async ({ page }) => {
+  await page.route('**/pitches/heatmap?*', async route => {
+    const response = await route.fetch();
+    const result = await response.json();
+    await route.fulfill({ response, json: { ...result, total_count: 0, cells: [] } });
+  });
+  await page.goto(explorer + '&tab=locations');
+  const chart = page.locator('#relay-pitch-heatmap');
+  await expect(chart.getByText('No located pitches for this heatmap.')).toBeVisible();
+  await expect(chart.locator('canvas')).toHaveCount(0);
+  await expect(chart.getByRole('group', { name: 'Heatmap color scale' })).toHaveCount(0);
+  await expect(chart.getByRole('button', { name: 'Retry pitch heatmap' })).toHaveCount(0);
 });
 
 test('a delayed Ask Relay result respects navigation and stays available on Home', async ({ page }) => {

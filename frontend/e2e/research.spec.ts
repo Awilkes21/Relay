@@ -97,28 +97,46 @@ test('paired mode submits one request per period and retries a shared failure in
   await page.setViewportSize({ width: 360, height: 800 });
   const whiffRequests: string[] = [];
   let fail = true;
+  let releaseFailure!: () => void;
+  const holdFailure = new Promise<void>(resolve => { releaseFailure = resolve; });
   await page.route('**/pitches/heatmap?*', async route => {
     const query = new URL(route.request().url()).searchParams;
     if (query.get('mode') !== 'whiffs') return route.continue();
     whiffRequests.push(query.get('start_date') ?? '');
-    if (fail && query.get('start_date') === '2025-04-01') return route.fulfill({ status: 503, json: { detail: 'Unavailable' } });
+    if (fail && query.get('start_date') === '2025-04-01') {
+      await holdFailure;
+      return route.fulfill({ status: 503, json: { detail: 'Unavailable' } });
+    }
     return route.continue();
   });
   await page.goto(compare + '&section=period_heatmaps');
   const modes = page.getByRole('group', { name: 'Mode for both heatmaps' });
   await expect(modes).toHaveCount(1);
   expect(await modes.getByRole('button').evaluateAll(buttons => new Set(buttons.map(button => button.getBoundingClientRect().top)).size)).toBe(1);
-  await modes.getByRole('button', { name: 'Whiffs' }).click();
-  const header = page.getByRole('group', { name: 'Period Heatmaps', exact: true });
-  const retry = header.getByRole('button', { name: 'Retry Heatmaps' });
+  const maps = page.locator('.paired-heatmaps canvas');
+  await expect(maps).toHaveCount(2);
+  const original = await maps.evaluateAll(items => items.map(item => (item as HTMLCanvasElement).toDataURL()));
+  try {
+    await modes.getByRole('button', { name: 'Whiffs' }).click();
+    await expect(page.locator('.paired-heatmaps').getByText('Loading Whiffs... Still showing All Pitches.')).toBeVisible();
+    await expect(page).not.toHaveURL(/mode=whiffs/);
+    await expect(modes.getByRole('button', { name: 'All Pitches' })).toHaveAttribute('aria-pressed', 'true');
+  } finally {
+    releaseFailure();
+  }
+  const retry = page.locator('.paired-heatmaps').getByRole('button', { name: 'Retry Heatmaps' });
   await expect(retry).toBeVisible();
   await expect.poll(() => whiffRequests.length).toBe(2);
   await expect(page.locator('.compare-context')).toBeVisible();
-  await expect(page.locator('.paired-heatmaps canvas')).toHaveCount(0);
+  await expect(maps).toHaveCount(2);
+  expect(await maps.evaluateAll(items => items.map(item => (item as HTMLCanvasElement).toDataURL()))).toEqual(original);
+  await expect(page.locator('.paired-heatmaps')).toContainText('Could not load Whiffs. Still showing All Pitches.');
+  await expect(page).not.toHaveURL(/mode=whiffs/);
   fail = false;
   await retry.click();
   await expect(page.locator('.paired-heatmaps canvas')).toHaveCount(2);
   await expect(modes.getByRole('button', { name: 'Whiffs' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page).toHaveURL(/mode=whiffs/);
   expect(whiffRequests.sort()).toEqual(['2024-04-01', '2024-04-01', '2025-04-01', '2025-04-01']);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
 });

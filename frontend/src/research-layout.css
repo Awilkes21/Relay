@@ -390,9 +390,14 @@ table thead th, .table-wrap table thead th.numeric {
 .paired-heatmap-error { display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; margin-bottom: 10px; }
 .paired-heatmap-error p { flex: 1 1 245px; margin: 0; }
 .paired-heatmap-legend { font-weight: 500; text-transform: none; font-variant-numeric: tabular-nums; }
+.heatmap-request-note { margin: 6px 0; color: var(--relay-text); font-size: 13px; }
+.heatmap-request-note p { margin: 0; }
 .paired-heatmap-legend .heatmap-gradient { width: 68px; }
 .paired-heatmaps .comparison-panels { margin-top: 0; }
-.paired-heatmaps .strike-zone-frame { width: 100%; max-width: 490px; margin-inline: auto; }
+.strike-zone-frame.heatmap-frame { min-height: 0; }
+.paired-heatmaps .heatmap-frame, .paired-heatmaps .heatmap-placeholder { max-width: 490px; }
+.paired-heatmaps .heatmap-frame, .heatmap-placeholder { width: 100%; margin-inline: auto; }
+.heatmap-placeholder { aspect-ratio: 560 / 460; margin-top: 12px; border: 1px solid var(--relay-border-soft); background: var(--relay-surface-soft); }
 .delta-heatmap-legend .delta-heatmap-gradient {
   background: linear-gradient(90deg,var(--relay-delta-low),var(--relay-delta-zero),var(--relay-delta-high));
   border-radius: 1px;

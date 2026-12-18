@@ -13,10 +13,10 @@ function usePanel<Args extends unknown[], T>(fetchData: (...args: [...Args, Abor
     setState({ ...empty, data });
   }
 
-  async function load(...args: Args): Promise<T | null> {
+  async function requestPanel(keepData: boolean, args: Args): Promise<T | null> {
     request.current?.abort();
     const { signal } = request.current = new AbortController();
-    setState({ ...empty, loading: true });
+    setState(previous => ({ ...empty, data: keepData ? previous.data : null, loading: true }));
     try {
       const data = await fetchData(...args, signal);
       if (signal.aborted) return null;
@@ -24,13 +24,13 @@ function usePanel<Args extends unknown[], T>(fetchData: (...args: [...Args, Abor
       return data;
     } catch (error) {
       if (!signal.aborted) {
-        setState({ ...empty, error: error instanceof Error ? error.message : "Unable to load this panel." });
+        setState(previous => ({ ...previous, loading: false, error: error instanceof Error ? error.message : "Unable to load this panel." }));
       }
       return null;
     }
   }
 
-  return { ...state, reset, load };
+  return { ...state, reset, load: (...args: Args) => requestPanel(false, args), keepDataWhileLoading: (...args: Args) => requestPanel(true, args) };
 }
 
 export function useExplorerPanels() {

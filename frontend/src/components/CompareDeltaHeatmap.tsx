@@ -1,17 +1,18 @@
 import { canvasScale } from "../chartScale";
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
-import type { PitchHeatmapCell, PitchHeatmapResponse } from "../api";
+import type { HeatmapMode, PitchHeatmapCell, PitchHeatmapResponse } from "../api";
 import Icon from "./Icon";
 import ScatterInspection from "./ScatterInspection";
 import { useScatterInspection } from "./useScatterInspection";
 import { formatPitchType } from "../pitchTypes";
 import { countLabel } from "../text";
-import { heatmapModeLabel } from "./PitchHeatmap";
+import { heatmapModeLabel, heatmapRequestMessage } from "./PitchHeatmap";
 
 type CompareDeltaHeatmapProps = {
   periodA: PitchHeatmapResponse | null;
   periodB: PitchHeatmapResponse | null;
   isLoading: boolean;
+  requestedMode?: HeatmapMode | null;
   error?: string | null;
   onLoadHeatmaps?: () => void;
   onSectionIndex?: () => void;
@@ -219,6 +220,7 @@ function CompareDeltaHeatmap({
   periodA,
   periodB,
   isLoading,
+  requestedMode,
   error,
   periodAEnd,
   periodAStart,
@@ -242,6 +244,7 @@ function CompareDeltaHeatmap({
   const emptyPeriodLabel = !periodA?.total_count && !periodB?.total_count ? "Neither period has any" :
               !periodA?.total_count ? `${periodALabel} has none` : `${periodBLabel} has none`;
   const baseHeatmap = periodA?.total_count && periodB?.total_count ? periodB : null;
+  const requestMessage = requestedMode ? heatmapRequestMessage(periodB?.mode ?? requestedMode, requestedMode, Boolean(periodA && periodB), isLoading) : null;
   const sideLabels = horizontalSideLabels(pitcherHand);
   const deltaCells = useMemo(
     () => (periodA?.total_count && periodB?.total_count ? buildDeltaCells(periodA, periodB)
@@ -364,7 +367,8 @@ function CompareDeltaHeatmap({
           <dt>{name}</dt><dd>{dates}{typeof count === "number" ? <span>{countLabel(count, "located pitch")}</span> : null}</dd>
         </div>)}
       </dl> : null}
-      {baseHeatmap && error ? <div className="error-banner" role="status">{error} {onLoadHeatmaps ? (
+      {baseHeatmap && isLoading && requestMessage ? <p className="heatmap-request-note" role="status">{requestMessage}</p> : null}
+      {baseHeatmap && error ? <div className="error-banner" role="status">{requestMessage ? `${requestMessage} ` : ""}{error} {onLoadHeatmaps ? (
         <button className="secondary-button compact-action-button" onClick={onLoadHeatmaps} type="button">Retry Heatmaps</button>
       ) : null}</div> : null}
       {!isCollapsed && baseHeatmap ? <div className="delta-heatmap-tools">
@@ -448,7 +452,7 @@ function CompareDeltaHeatmap({
       ) : (
           <div className="empty-state delta-heatmap-empty" role="status">
             <p>
-              {isLoading ? "Loading period heatmaps..." : error ? error :
+              {isLoading ? requestMessage ?? "Loading period heatmaps..." : error ? `${requestMessage ? `${requestMessage} ` : ""}${error}` :
                 hasEmptyPeriod ? `Location share needs located pitches in both periods. ${emptyPeriodLabel} for this scope.` :
                 isMissingHeatmaps ? "Load period heatmaps to see location deltas." : "Run a comparison to see location deltas."}
             </p>

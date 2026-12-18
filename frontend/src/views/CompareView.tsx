@@ -141,6 +141,7 @@ function CompareView({ hidden, context }: CompareViewProps) {
     compareHeatmapA,
     compareHeatmapB,
     compareHeatmapMode,
+    requestedCompareHeatmapMode,
     isCompareHeatmapLoading,
     compareHeatmapError,
     loadCompareHeatmaps,
@@ -1061,11 +1062,12 @@ function CompareView({ hidden, context }: CompareViewProps) {
                   periodA={compareHeatmapA?.mode === compareHeatmapMode ? compareHeatmapA : null}
                   periodB={compareHeatmapB?.mode === compareHeatmapMode ? compareHeatmapB : null}
                   isLoading={isCompareHeatmapLoading}
+                  requestedMode={requestedCompareHeatmapMode}
                   error={compareHeatmapError}
                   periodALabel={labelA}
                   periodBLabel={labelB}
                   onSectionIndex={!isFocusedResult ? () => jumpToSection("relay-compare-section-index") : undefined}
-                  onLoadHeatmaps={() => void loadCompareHeatmaps(resultCompareFilters, compareHeatmapMode)}
+                  onLoadHeatmaps={() => void loadCompareHeatmaps(resultCompareFilters)}
                   periodAStart={comparison.period_a.start}
                   periodAEnd={comparison.period_a.end}
                   periodBStart={comparison.period_b.start}
@@ -1083,10 +1085,10 @@ function CompareView({ hidden, context }: CompareViewProps) {
                 <h3 id="period-heatmaps-heading">Period Heatmaps</h3>
                 <div className="results-header-actions">
                   {!isFocusedResult ? <button className="secondary-button compact-action-button" type="button" onClick={() => jumpToSection("relay-compare-section-index")}>Section index</button> : null}
-                  <button
+                  {!compareHeatmapError || collapsedSections.periodHeatmaps ? <button
                     className="secondary-button compact-action-button"
                     disabled={isCompareHeatmapLoading}
-                    onClick={() => void loadCompareHeatmaps(resultCompareFilters, compareHeatmapMode)}
+                    onClick={() => void loadCompareHeatmaps(resultCompareFilters)}
                     type="button"
                   >
                     {isCompareHeatmapLoading
@@ -1096,7 +1098,7 @@ function CompareView({ hidden, context }: CompareViewProps) {
                           : hasCompareHeatmaps
                         ? "Refresh Heatmaps"
                         : "Load Heatmaps"}
-                  </button>
+                  </button> : null}
                   <button
                     aria-expanded={!collapsedSections.periodHeatmaps}
                     aria-label={collapsedSections.periodHeatmaps ? "Expand period heatmaps" : "Collapse period heatmaps"}
@@ -1113,11 +1115,13 @@ function CompareView({ hidden, context }: CompareViewProps) {
 
               {shouldShowResult(["heatmap", "period_heatmaps"]) && !collapsedSections.periodHeatmaps ? (
               <div>
-                {compareHeatmapError ? <p className="error-banner" role="status">{compareHeatmapError}</p> : null}
                 <PairedPitchHeatmaps
                   first={{ heatmap: compareHeatmapA, title: `${labelA} Heatmap`, dates: formatShortDateRange(comparison.period_a.start, comparison.period_a.end), pitcherHand: comparison.period_a.metrics.pitcher_hand }}
                   second={{ heatmap: compareHeatmapB, title: `${labelB} Heatmap`, dates: formatShortDateRange(comparison.period_b.start, comparison.period_b.end), pitcherHand: comparison.period_b.metrics.pitcher_hand }}
                   mode={compareHeatmapMode}
+                  requestedMode={requestedCompareHeatmapMode}
+                  error={compareHeatmapError}
+                  onRetry={() => void loadCompareHeatmaps(resultCompareFilters)}
                   isLoading={isCompareHeatmapLoading}
                   onModeChange={updateCompareHeatmapMode}
                   scope={[!resultSecondPitcher && comparisonNameLabel(), comparePitchScopeLabel(), batterSideLabel(resultCompareFilters.batter_hand)].filter(Boolean).join(" | ")}

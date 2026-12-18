@@ -101,6 +101,7 @@ function PitchExplorerView({ hidden, context }: PitchExplorerViewProps) {
     formatRate,
     heatmap,
     heatmapMode,
+    requestedHeatmapMode,
     isHeatmapLoading,
     heatmapError,
     arsenalStatus,
@@ -683,6 +684,7 @@ function PitchExplorerView({ hidden, context }: PitchExplorerViewProps) {
           <PitchHeatmap
             heatmap={heatmap}
             mode={heatmapMode}
+            requestedMode={requestedHeatmapMode}
             isLoading={isHeatmapLoading}
             error={heatmapError}
             onModeChange={updateHeatmapMode}

@@ -685,6 +685,7 @@ function App() {
   const explorerPanels = useExplorerPanels();
   const { arsenal: arsenalPanel, heatmap: heatmapPanel, quality: qualityPanel } = explorerPanels;
   const [heatmapMode, setHeatmapMode] = useState<HeatmapMode>(initialRoute.heatmapMode);
+  const [requestedHeatmapMode, setRequestedHeatmapMode] = useState<HeatmapMode | null>(null);
   const [noResultsDiagnostics, setNoResultsDiagnostics] = useState<NoResultsDiagnostic[]>([]);
   const [noResultsSuggestions, setNoResultsSuggestions] = useState<NoResultsSuggestion[]>([]);
   const [isSearching, setIsSearching] = useState(false);
@@ -734,6 +735,7 @@ function App() {
   const [compareHeatmapA, setCompareHeatmapA] = useState<PitchHeatmapResponse | null>(null);
   const [compareHeatmapB, setCompareHeatmapB] = useState<PitchHeatmapResponse | null>(null);
   const [compareHeatmapMode, setCompareHeatmapMode] = useState<HeatmapMode>(initialRoute.compareHeatmapMode);
+  const [requestedCompareHeatmapMode, setRequestedCompareHeatmapMode] = useState<HeatmapMode | null>(null);
   const [isCompareHeatmapLoading, setIsCompareHeatmapLoading] = useState(false);
   const [compareHeatmapError, setCompareHeatmapError] = useState<string | null>(null);
   const [drilldownPitchType, setDrilldownPitchType] = useState<string | null>(null);
@@ -1914,6 +1916,7 @@ function App() {
     pitchSearchRequest.current?.abort();
     arsenalPanel.reset();
     heatmapPanel.reset();
+    setRequestedHeatmapMode(null);
     qualityPanel.reset();
     setResults([]);
     setResultCount(0);
@@ -2009,6 +2012,7 @@ function App() {
       if (signal.aborted) return null;
       setAppliedPitchFilters(completedFilters);
       setHeatmapMode(mode);
+      setRequestedHeatmapMode(null);
       setResults(response.results);
       setResultCount(response.count);
       setTotalResultCount(response.total_count);
@@ -2139,6 +2143,7 @@ function App() {
       compareMapRequest.current?.abort();
       setIsCompareHeatmapLoading(false);
       setCompareHeatmapError(null);
+      setRequestedCompareHeatmapMode(null);
       resetDrilldown();
       setAppliedCompareFilters(searchFilters);
       setCompareHeatmapMode(mode);
@@ -2432,6 +2437,7 @@ function App() {
     setCompareHeatmapA(null);
     setCompareHeatmapB(null);
     setCompareHeatmapError(null);
+    setRequestedCompareHeatmapMode(null);
     setComparisonName("");
     setComparisonSaveNotice("");
   }
@@ -3166,8 +3172,11 @@ function App() {
 
   async function updateHeatmapMode(mode: HeatmapMode) {
     if (!appliedPitchFilters) return;
-    setHeatmapMode(mode);
-    await heatmapPanel.load(pitcherIdQueryFilters(appliedPitchFilters), mode);
+    setRequestedHeatmapMode(mode);
+    const result = await heatmapPanel.keepDataWhileLoading(pitcherIdQueryFilters(appliedPitchFilters), mode);
+    if (!result) return;
+    setHeatmapMode(result.mode);
+    setRequestedHeatmapMode(null);
   }
 
   function comparePeriodPitchFilters(
@@ -3189,11 +3198,12 @@ function App() {
     };
   }
 
-  async function loadCompareHeatmaps(filters: CompareFilters, mode = compareHeatmapMode) {
+  async function loadCompareHeatmaps(filters: CompareFilters, mode = requestedCompareHeatmapMode ?? compareHeatmapMode) {
     compareMapRequest.current?.abort();
     compareMapRequest.current = new AbortController();
     const { signal } = compareMapRequest.current;
     setIsCompareHeatmapLoading(true);
+    setRequestedCompareHeatmapMode(mode);
     setCompareHeatmapError(null);
     try {
       const [periodA, periodB] = await Promise.all([
@@ -3203,6 +3213,8 @@ function App() {
       if (signal.aborted) return;
       setCompareHeatmapA(periodA);
       setCompareHeatmapB(periodB);
+      setCompareHeatmapMode(mode);
+      setRequestedCompareHeatmapMode(null);
     } catch (error) {
       if (signal.aborted) return;
       setCompareHeatmapError(error instanceof Error ? error.message : "Compare heatmaps failed");
@@ -3212,7 +3224,6 @@ function App() {
   }
 
   async function updateCompareHeatmapMode(mode: HeatmapMode) {
-    setCompareHeatmapMode(mode);
     if (!comparison || !appliedCompareFilters) return;
 
     await loadCompareHeatmaps(appliedCompareFilters, mode);
@@ -3512,6 +3523,7 @@ function App() {
           <PitchHeatmap
             heatmap={snapshot.heatmap}
             mode={snapshot.heatmapMode}
+            requestedMode={request?.mode}
             isLoading={Boolean(request && !request.error)}
             error={error}
             onRetry={error ? () => void updateHomeExplorerHeatmap(answer, request?.mode ?? snapshot.heatmapMode) : undefined}
@@ -3683,6 +3695,7 @@ function App() {
           first={{ heatmap: snapshot.heatmapA, title: `${periodALabel} Heatmap`, dates: formatShortDateRange(comparison.period_a.start, comparison.period_a.end), pitcherHand: comparison.period_a.metrics.pitcher_hand }}
           second={{ heatmap: snapshot.heatmapB, title: `${periodBLabel} Heatmap`, dates: formatShortDateRange(comparison.period_b.start, comparison.period_b.end), pitcherHand: comparison.period_b.metrics.pitcher_hand }}
           mode={snapshot.heatmapMode}
+          requestedMode={request?.mode}
           isLoading={isSnapshotHeatmapLoading}
           error={request?.error}
           onRetry={requestHeatmaps}
@@ -3702,6 +3715,7 @@ function App() {
           periodA={snapshot.heatmapA}
           periodB={snapshot.heatmapB}
           isLoading={isSnapshotHeatmapLoading}
+          requestedMode={request?.mode}
           error={request?.error}
           onLoadHeatmaps={requestHeatmaps}
           periodALabel={periodALabel}
@@ -4236,6 +4250,7 @@ function App() {
           formatRate,
           heatmap: heatmapPanel.data,
           heatmapMode,
+          requestedHeatmapMode,
           isHeatmapLoading: heatmapPanel.loading,
           heatmapError: heatmapPanel.error,
           arsenalStatus: arsenalPanel,
@@ -4329,6 +4344,7 @@ function App() {
           compareHeatmapA,
           compareHeatmapB,
           compareHeatmapMode,
+          requestedCompareHeatmapMode,
           isCompareHeatmapLoading,
           compareHeatmapError,
           loadCompareHeatmaps,

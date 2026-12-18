@@ -9,6 +9,7 @@ type PitchHeatmapProps = {
   collapsible?: boolean;
   heatmap: PitchHeatmapResponse | null;
   mode: HeatmapMode;
+  requestedMode?: HeatmapMode | null;
   isLoading: boolean;
   error?: string | null;
   onModeChange?: (mode: HeatmapMode) => void;
@@ -103,21 +104,38 @@ export function prepareHeatmap(heatmap: PitchHeatmapResponse | null): DensityFie
   return { values, peak };
 }
 
-export function HeatmapModeControls({ mode, onChange, label = "Heatmap mode" }: {
+export function HeatmapModeControls({ mode, onChange, label = "Heatmap mode", requestedMode }: {
   mode: HeatmapMode;
   onChange: (mode: HeatmapMode) => void;
   label?: string;
+  requestedMode?: HeatmapMode | null;
 }) {
   return (
     <div className="heatmap-mode-controls" role="group" aria-label={label}>
       {heatmapModes.map(item => (
         <button aria-pressed={mode === item.value} className={`heatmap-mode-button${mode === item.value ? " is-active" : ""}`}
-          key={item.value} onClick={() => { if (item.value !== mode) onChange(item.value); }} type="button">
+          key={item.value} onClick={() => { if (item.value !== (requestedMode ?? mode)) onChange(item.value); }} type="button">
           {item.label}
         </button>
       ))}
     </div>
   );
+}
+
+export function heatmapRequestMessage(mode: HeatmapMode, requestedMode: HeatmapMode, hasMap: boolean, loading: boolean) {
+  const requestedLabel = heatmapModeLabel(requestedMode);
+  const message = loading ? `Loading ${requestedLabel}...` : `Could not load ${requestedLabel}.`;
+  return hasMap && requestedMode !== mode ? `${message} Still showing ${heatmapModeLabel(mode)}.` : message;
+}
+
+export function HeatmapLegend({ peak, paired = false }: { peak: number; paired?: boolean }) {
+  if (!peak) return null;
+  return <div className="heatmap-legend paired-heatmap-legend" role="group"
+    aria-label={paired ? "Shared color scale for both periods" : "Heatmap color scale"}
+    title="The color at each point is weighted by nearby pitches as a share of all located pitches in the map.">
+    <span>Smoothed share</span><span>0%</span><span className="heatmap-gradient" aria-hidden="true" />
+    <span>{(peak * 100).toFixed(1)}%</span>
+  </div>;
 }
 
 function scaleX(value: number, heatmap: PitchHeatmapResponse) {
@@ -217,15 +235,10 @@ function drawHeatmapCanvas(
   if (!field || maxValue <= 0) return;
 
   const image = new ImageData(sampleWidth, sampleHeight);
-  const cutoff = sharedPeak !== undefined ? 0 : mode === "hard_contact" || mode === "whiffs" ? 0.09 : 0.065;
   for (let index = 0; index < field.values.length; index += 1) {
     const normalized = field.values[index] / maxValue;
-    const visibleValue = normalized <= cutoff ? 0 : (normalized - cutoff) / (1 - cutoff);
-    const color = colorAt(Math.pow(visibleValue, 0.72));
-    const alpha =
-      sharedPeak !== undefined
-        ? Math.round(Math.pow(visibleValue, 0.92) * 228)
-        : visibleValue <= 0 ? 0 : Math.min(232, 18 + Math.pow(visibleValue, 0.92) * 210);
+    const color = colorAt(Math.pow(normalized, 0.72));
+    const alpha = Math.round(Math.pow(normalized, 0.92) * 228);
     const imageIndex = index * 4;
 
     image.data[imageIndex] = color[0];
@@ -364,6 +377,7 @@ function PitchHeatmap({
   collapsible = true,
   heatmap: response,
   mode,
+  requestedMode,
   isLoading,
   error,
   onModeChange,
@@ -558,13 +572,8 @@ function PitchHeatmap({
         </div>
         <div className="section-actions">
           <span>
-            {isLoading
-              ? "Loading..."
-              : error
-                ? heatmap ? `${countLabel(heatmap.total_count, "located pitch")} | ${modeLabel.toLowerCase()}` : "Unavailable"
-                : heatmap
-                  ? `${countLabel(heatmap.total_count, "located pitch")}${onModeChange ? ` | ${modeLabel.toLowerCase()}` : ""}`
-                  : "Not loaded"}
+            {heatmap ? `${countLabel(heatmap.total_count, "located pitch")}${onModeChange ? ` | ${modeLabel.toLowerCase()}` : ""}` :
+              isLoading ? "Loading..." : error ? "Unavailable" : "Not loaded"}
           </span>
           {collapsible ? (
             <button
@@ -584,16 +593,16 @@ function PitchHeatmap({
 
       <div className="chart-body" id={`${titleId}-body`} hidden={collapsible && isCollapsed}>
       {onModeChange ? <div className="heatmap-tools">
-        <HeatmapModeControls mode={mode} onChange={onModeChange} />
-        <div className="heatmap-legend" aria-label="Heatmap intensity legend">
-          <span>Less</span>
-          <div className="heatmap-gradient" />
-          <span>More</span>
-        </div>
+        <HeatmapModeControls mode={mode} onChange={onModeChange} requestedMode={isLoading ? requestedMode : null} />
+        <HeatmapLegend peak={field?.peak ?? 0} />
+      </div> : null}
+      {onModeChange && isLoading && requestedMode ? <p className="heatmap-request-note" role="status">{heatmapRequestMessage(mode, requestedMode, Boolean(heatmap), true)}</p> : null}
+      {error ? <div className="explorer-panel-status heatmap-request-note">
+        <p role="status">{requestedMode ? `${heatmapRequestMessage(mode, requestedMode, Boolean(heatmap), false)} ` : ""}{error}</p>
+        {onModeChange ? <button className="secondary-button compact-action-button" type="button" onClick={onRetry ?? (() => onModeChange(requestedMode ?? mode))}>Retry pitch heatmap</button> : null}
       </div> : null}
 
-      <div className="strike-zone-frame">
-        {heatmap ? (
+      {heatmap && cells.length ? <div className="strike-zone-frame heatmap-frame">
           <div className="heatmap-canvas-wrap">
             <canvas
               aria-hidden="true"
@@ -693,17 +702,8 @@ function PitchHeatmap({
               </text>
             </svg>
           </div>
-        ) : null}
-
-        {error ? (
-          <div className="explorer-panel-status">
-            <p role="status">{error}</p>
-            {onModeChange ? <button className="secondary-button" type="button" onClick={onRetry ?? (() => onModeChange(mode))}>Retry pitch heatmap</button> : null}
-          </div>
-        ) : !isLoading && cells.length === 0 ? (
-          <p className="chart-empty">No located pitches for this heatmap.</p>
-        ) : null}
-      </div>
+      </div> : heatmap ? <p className="chart-empty" role="status">No located pitches for this heatmap.</p> :
+        isLoading ? <div className="heatmap-placeholder" aria-hidden="true" /> : null}
 
       <span className="sr-only" id={`${titleId}-brush-instructions`}>Enter starts a region selection. Arrow keys move it. Plus and minus resize it. Escape clears it.</span>
       <span className="sr-only" role="status" aria-atomic="true">{selectionCircle ?
