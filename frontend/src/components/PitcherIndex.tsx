@@ -57,13 +57,13 @@ export default function PitcherIndex({ pitchers, loading, unavailable, pins, onT
     <div className="research-section-heading">
       <div><h3 id={headingId}>Pitcher index</h3><span>{pitchers.length} pitchers / {pitchers.reduce((total, pitcher) => total + pitcher.pitch_count, 0).toLocaleString()} pitches in dataset</span></div>
       <div className="index-controls">
-        <div className="research-segments" aria-label="Pitcher list scope">
-          <button aria-pressed={!onlyPinned} onClick={() => setOnlyPinned(false)} type="button">All pitchers</button>
-          <button aria-pressed={onlyPinned} onClick={() => setOnlyPinned(true)} type="button">Pinned ({pins.filter((id) => pitchers.some((pitcher) => pitcher.pitcher === id)).length})</button>
-        </div>
         <label className="index-search"><span className="sr-only">Find a pitcher</span><input type="search" placeholder="Find a pitcher" value={query} onChange={(event) => setQuery(event.target.value)} onKeyDown={(event) => {
           if (event.key === "Enter" && !event.nativeEvent.isComposing && query.trim() && rows.length === 1) onOpen(rows[0], "profile");
         }} /></label>
+        <div className="research-segments" role="group" aria-label="Pitcher list scope">
+          <button aria-pressed={!onlyPinned} onClick={() => setOnlyPinned(false)} type="button">All pitchers</button>
+          <button aria-pressed={onlyPinned} onClick={() => setOnlyPinned(true)} type="button">Pinned ({pins.filter((id) => pitchers.some((pitcher) => pitcher.pitcher === id)).length})</button>
+        </div>
         <label className="index-coverage-toggle"><input type="checkbox" checked={showCoverage} onChange={(event) => setShowCoverage(event.target.checked)} />Coverage columns</label>
       </div>
     </div>

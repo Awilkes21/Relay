@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import CompareDeltaHeatmap from "../components/CompareDeltaHeatmap";
 import CompareMovementChart from "../components/CompareMovementChart";
 import PairedPitchHeatmaps from "../components/PairedPitchHeatmaps";
+import ResearchLink from "../components/ResearchLink";
 import Icon from "../components/Icon";
 import LoadingSkeleton from "../components/LoadingSkeleton";
 import PitcherCombobox from "../components/PitcherCombobox";
@@ -116,6 +117,7 @@ function CompareView({ hidden, context }: CompareViewProps) {
     canCompare,
     clearCompareFilters,
     openComparePitcherProfile,
+    compareProfileAction,
     compareError,
     comparison,
     searchFiltersPitcherName,
@@ -550,11 +552,11 @@ function CompareView({ hidden, context }: CompareViewProps) {
                   {(["a", "b"] as const).map(side => {
                     const label = side === "a" ? labelA : labelB;
                     const { start, end } = comparison[`period_${side}`];
+                    const profile = compareProfileAction(side);
                     return (
                       <div className={`matchup-side matchup-side--${side}`} key={side}>
-                        <dt><button className="comparison-profile-link" type="button"
-                          onClick={() => openComparePitcherProfile(side)}
-                          aria-label={`Open ${label} profile`}>{label}</button></dt>
+                        <dt>{profile ? <ResearchLink className="comparison-profile-link" {...profile}
+                          aria-label={`Open ${label} profile`}>{label}</ResearchLink> : label}</dt>
                         <dd>{formatShortDateRange(start, end)}</dd>
                       </div>
                     );

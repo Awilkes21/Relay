@@ -108,6 +108,7 @@ test('Explorer tabs use the applied search and support keyboard navigation and r
 
 test('a Home example opens the relevant Explorer tab', async ({ page }) => {
   await page.goto('/');
+  await page.getByText('Example questions', { exact: true }).click();
   await page.getByRole('button', { name: /Where does Gausman locate his splitter/ }).click();
   await expect(page.getByRole('tab', { name: 'Locations' })).toHaveAttribute('aria-selected', 'true');
   await expect(page).toHaveURL(/pitch_type=FS.*tab=locations/);

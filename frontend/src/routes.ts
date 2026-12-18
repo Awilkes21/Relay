@@ -2,6 +2,7 @@ import type { CompareFilters, HeatmapMode, PitchFilters } from "./api";
 
 export type ActiveView = "home" | "data" | "profile" | "explorer" | "compare" | "teams";
 export type TeamScope = { team: string; season: string };
+export type ProfileScope = { pitcherId: string; pitcherName: string; season: string; pitchType: string };
 export type ProfileAnalysis = "Shape" | "Outcomes" | "Tracking";
 export type ExplorerTab = "overview" | "locations" | "movement" | "log";
 export type CompareSection = "summary" | "movement" | "location_delta" | "period_heatmaps" | "comparison_table" | "period_tables";
@@ -98,6 +99,18 @@ function appendTeamScope(params: URLSearchParams, scope: TeamScope) {
 export function teamHref(scope: TeamScope) {
   const params = new URLSearchParams({ view: "teams" });
   appendTeamScope(params, scope);
+  return `?${params}`;
+}
+
+function appendProfileScope(params: URLSearchParams, scope: ProfileScope) {
+  for (const [key, value] of [["pitcher_id", scope.pitcherId], ["pitcher_name", scope.pitcherName], ["season", scope.season], ["pitch_type", scope.pitchType]]) {
+    if (value.trim()) params.set(key, value.trim());
+  }
+}
+
+export function profileHref(scope: ProfileScope) {
+  const params = new URLSearchParams({ view: "profile" });
+  appendProfileScope(params, scope);
   return `?${params}`;
 }
 
@@ -229,10 +242,7 @@ export function routeUrl(
   }
 
   if (activeView === "profile") {
-    if (profilePitcherId.trim()) params.set("pitcher_id", profilePitcherId.trim());
-    if (profilePitcherName.trim()) params.set("pitcher_name", profilePitcherName.trim());
-    if (profileSeason.trim()) params.set("season", profileSeason.trim());
-    if (profilePitchType.trim()) params.set("pitch_type", profilePitchType.trim());
+    appendProfileScope(params, { pitcherId: profilePitcherId, pitcherName: profilePitcherName, season: profileSeason, pitchType: profilePitchType });
     if (profileAnalysis !== "Shape") params.set("analysis", profileAnalysis);
     if (profileBucket !== "game") params.set("bucket", profileBucket);
   }

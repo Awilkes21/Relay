@@ -478,7 +478,7 @@ test('saved matchups open from a blank workspace with their mode and can be remo
   await expect(page).toHaveURL(/section=period_tables&show_pitches=CH/);
   await expect(page.locator('#relay-period-tables')).toBeFocused();
   await expect(page.getByRole('region', { name: 'Kevin Gausman pitch metrics' }).getByRole('rowheader')).toHaveText('Changeup');
-  await page.getByRole('button', { name: 'Open Kevin Gausman profile' }).click();
+  await page.getByRole('link', { name: 'Open Kevin Gausman profile' }).click();
   await expect(page.locator('.profile-hero h3')).toHaveText('Kevin Gausman | 2025');
   await page.goBack();
   await expect(page).toHaveURL(/mode=whiffs/);
@@ -489,6 +489,28 @@ test('saved matchups open from a blank workspace with their mode and can be remo
   await page.reload();
   await expect(page.locator('.compare-result-header')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Expand saved comparisons' })).toHaveCount(0);
+});
+
+test('each matchup profile link carries its pitcher, season and scoped pitch into a new tab', async ({ page, context }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.goto(compare + '&b_pitcher_id=592332&pitch_type=FF&section=location_delta');
+  const header = page.locator('.compare-result-header');
+  const first = header.getByRole('link', { name: 'Open Tarik Skubal profile' });
+  const second = header.getByRole('link', { name: 'Open Kevin Gausman profile' });
+  await expect(first).toHaveAttribute('href', /pitcher_id=669373.*season=2024.*pitch_type=FF/);
+  await expect(second).toHaveAttribute('href', /pitcher_id=592332.*season=2025.*pitch_type=FF/);
+  const [other] = await Promise.all([context.waitForEvent('page'), first.click({ modifiers: ['ControlOrMeta'] })]);
+  try {
+    await expect(other.locator('.profile-hero h3')).toHaveText('Tarik Skubal | 2024');
+    await expect(other.locator('.profile-arsenal-row.is-active')).toContainText('Four-Seam Fastball');
+    await expect(page).toHaveURL(/section=location_delta/);
+  } finally { await other.close(); }
+  await second.click();
+  await expect(page.locator('.profile-hero h3')).toHaveText('Kevin Gausman | 2025');
+  await expect(page.locator('.profile-arsenal-row.is-active')).toContainText('Four-Seam Fastball');
+  await page.goBack();
+  await expect(page.locator('#relay-delta-heatmap')).toBeFocused();
+  await expect(page).toHaveURL(/b_pitcher_id=592332.*section=location_delta/);
 });
 
 test('swapping a matchup reverses the deltas and keeps dates attached to each pitcher', async ({ page }) => {

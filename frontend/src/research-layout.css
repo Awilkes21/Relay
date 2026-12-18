@@ -26,10 +26,27 @@
 .page-section, .home-section { padding-top: 22px; }
 .section-heading { margin-bottom: 16px; }
 .home-section { gap: 16px; }
-.ask-relay-form { max-width: 960px; }
-.ask-relay-field input, .ask-relay-form .search-button { min-height: 44px; }
+.ask-relay-panel { gap: 6px; }
+.ask-relay-form { max-width: 960px; gap: 6px 8px; }
+.ask-relay-label { grid-column: 1 / -1; }
+.ask-relay-input, .ask-relay-form .search-button { min-height: 44px; }
+.ask-relay-input { min-width: 0; padding: 8px 10px; }
+.ask-relay-form .search-button { padding-inline: 12px; white-space: nowrap; }
+:root[data-theme="dark"] .ask-relay-form .search-button:disabled { color: var(--relay-text); }
+.query-example-disclosure > summary {
+  width: fit-content; padding-block: 6px; color: var(--relay-link); cursor: pointer; font-size: 12px;
+}
+.query-example-disclosure[open] > summary { margin-bottom: 4px; }
+.query-example-disclosure[open] .query-examples { border-block: 1px solid var(--relay-border); }
+.home-query-tools { display: flex; flex-wrap: wrap; align-items: start; gap: 0 18px; }
+.home-query-tools details[open] { flex-basis: 100%; }
+.home-library-jump { color: var(--relay-link); font-size: 12px; padding-block: 6px; }
 .query-examples button { min-height: 56px; }
-.query-examples > span { display: block; padding: 2px 0 8px; text-transform: none; font-weight: 600; }
+.home-research-layout { display: grid; gap: 20px; min-width: 0; align-items: start; }
+.home-research-library { display: grid; gap: 16px; min-width: 0; }
+@media (min-width: 1120px) {
+  .home-research-layout--with-library { grid-template-columns: minmax(0, 1fr) 280px; }
+}
 .query-examples button:is(:hover,:focus-visible):not(:disabled) { background: var(--relay-hover); }
 .query-examples button small { color: var(--relay-muted); }
 .research-bookmark-button[aria-pressed="true"] { color: var(--relay-primary); background: var(--relay-selected); border-color: var(--relay-primary); }
@@ -48,7 +65,12 @@
 .research-bookmarks a small { color: var(--relay-muted); text-transform: capitalize; }
 .research-bookmarks .icon-action-button { flex-shrink: 0; }
 .demo-link-arrow { color: var(--relay-link); }
-.pitcher-index { border-top: 1px solid var(--relay-border); padding-top: 16px; }
+.pitcher-index { border-top: 1px solid var(--relay-border); padding-top: 12px; }
+@media (max-width: 480px) {
+  .pitcher-index .research-section-heading { gap: 9px; }
+  .pitcher-index .index-controls { gap: 6px 10px; }
+  .pitcher-index .index-search { flex: 1 0 100%; }
+}
 .player-link, .index-row-actions button, .methodology a, .connection-retry { color: var(--relay-link); }
 .research-segments button[aria-pressed="true"] { background: var(--relay-selected); color: var(--relay-primary); }
 .search-button:not(:disabled):hover { background: var(--relay-primary-hover); }
@@ -187,6 +209,7 @@ table thead th, .table-wrap table thead th.numeric {
 .scope-team-link { color: var(--relay-primary); text-decoration: underline; text-underline-offset: 3px; }
 .cache-status.explorer-panel-status { margin-block: 12px 0; align-items: center; }
 .explorer-search-bar .explorer-scope-actions { display: flex; flex-wrap: wrap; column-gap: 6px; }
+.explorer-profile-link { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
 .error-banner.explorer-panel-status { align-items: center; }
 .error-banner.explorer-panel-status p { margin: 0; color: inherit; }
 .compare-section-index { display: flex; flex-wrap: wrap; gap: 4px 12px; border-block: 1px solid var(--relay-border); margin: 14px 0; padding: 4px 0; }
@@ -382,4 +405,8 @@ table thead th, .table-wrap table thead th.numeric {
   .profile-arsenal-detail dl { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 8px; margin: 10px 0; }
   .profile-arsenal-detail dt { color: var(--relay-muted); font-size: 11px; }
   .profile-arsenal-detail dd { margin: 2px 0 0; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
+}
+@media (max-width: 360px) {
+  .app-header .view-tabs { justify-content: space-between; }
+  .app-header .view-tab { padding-inline: 3px; font-size: 11px; }
 }

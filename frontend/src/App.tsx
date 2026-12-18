@@ -54,7 +54,7 @@ import { displayPitcherName, exactPitcherMatch, resolvePitcher } from "./pitcher
 import "./App.css";
 import "./workspace.css";
 
-import { initialFilters, initialCompareFilters, routeUrl, readRouteState, explorerTabForTarget, compareSectionForTarget, defaultComparePresentation, type ComparePresentation, type ActiveView, type ExplorerTab, type ProfileAnalysis, type RouteState } from "./routes";
+import { initialFilters, initialCompareFilters, routeUrl, profileHref, readRouteState, explorerTabForTarget, compareSectionForTarget, defaultComparePresentation, type ComparePresentation, type ActiveView, type ExplorerTab, type ProfileAnalysis, type RouteState } from "./routes";
 import { availableSeasons, COMPARE_SAMPLE_LIMIT, compareFiltersWithPreset, compareFiltersWithSeasonYears, swapComparePeriods, type ComparePreset } from "./comparisonPeriods";
 import { COMPARISON_NAME_LIMIT, readSavedComparisons, writeSavedComparisons } from "./savedComparisons";
 
@@ -2838,41 +2838,55 @@ function App() {
   }
 
   function openExplorerPitcherProfile() {
-    const scope = appliedPitchFilters ?? filters;
-    const pitcher = appliedPitchFilters ? selectedPitcherForFilters(scope) : resolvableExplorerPitcher();
-    if (!pitcher) {
+    const action = explorerProfileAction();
+    if (!action) {
       setSearchError("Choose a cached pitcher before opening a profile.");
       return;
     }
+    action.onOpen();
+  }
+
+  function profileAction(pitcher: CachedPitcher, season: string | undefined, pitchType: string) {
+    const scope = {
+      pitcherId: String(pitcher.pitcher),
+      pitcherName: formatPersonName(pitcher.player_name),
+      season: season || latestProfileSeason(pitcher),
+      pitchType,
+    };
+    return {
+      href: profileHref(scope),
+      onOpen: () => openPitcherProfileFromContext({ pitcher, season: scope.season, pitchType, resetPresentation: true }),
+    };
+  }
+
+  function explorerProfileAction() {
+    const scope = appliedPitchFilters ?? filters;
+    const pitcher = appliedPitchFilters ? selectedPitcherForFilters(scope) : resolvableExplorerPitcher();
+    if (!pitcher) return null;
     const pitchTypes = splitPitchTypes(scope.pitch_type);
     const startYear = scope.start_date?.slice(0, 4);
     const endYear = scope.end_date?.slice(0, 4);
-    openPitcherProfileFromContext({
-      pitcher,
-      season: scope.season || scope.single_game?.slice(0, 4) || (startYear === endYear ? startYear : ""),
-      pitchType: pitchTypes.length === 1 ? pitchTypes[0] : "",
-    });
+    return profileAction(pitcher, scope.season || scope.single_game?.slice(0, 4) || (startYear === endYear ? startYear : ""), pitchTypes.length === 1 ? pitchTypes[0] : "");
   }
 
-  function openComparePitcherProfile(period?: "a" | "b") {
+  function compareProfileAction(period?: "a" | "b") {
     const filters = period && appliedCompareFilters ? appliedCompareFilters : compareFilters;
     const followingSecond = period === "b" && resultSecondPitcher;
     const pitcher = followingSecond || (period ? resultFirstPitcher : resolvableComparePitcher());
-    if (!pitcher) {
-      setCompareError("Choose a cached pitcher before opening a profile.");
-      return;
-    }
+    if (!pitcher) return null;
     const pitchType = filters.pitch_type && !filters.pitch_type.includes(",")
       ? filters.pitch_type
       : "";
     const date = period === "b" || (!period && !secondPitcher)
       ? filters.b_end || filters.a_end
       : filters.a_end;
-    openPitcherProfileFromContext({
-      pitcher,
-      season: date.slice(0, 4),
-      pitchType,
-    });
+    return profileAction(pitcher, date.slice(0, 4), pitchType);
+  }
+
+  function openComparePitcherProfile() {
+    const action = compareProfileAction();
+    if (action) action.onOpen();
+    else setCompareError("Choose a cached pitcher before opening a profile.");
   }
 
   function openPitcherProfileFromContext({
@@ -2881,12 +2895,14 @@ function App() {
     season = "",
     pitchType = "",
     appliedQuery = "",
+    resetPresentation = false,
   }: {
     pitcher?: CachedPitcher | null;
     pitcherName?: string;
     season?: string;
     pitchType?: string;
     appliedQuery?: string;
+    resetPresentation?: boolean;
   }) {
     const match = pitcher ?? (pitcherName ? bestPitcherNameMatch(pitcherName) : null);
     if (!match) {
@@ -2900,6 +2916,10 @@ function App() {
     setProfilePitcherName(formatPersonName(match.player_name));
     setProfileSeason(activeSeason);
     setProfilePitchType(pitchType);
+    if (resetPresentation) {
+      setProfileAnalysis("Shape");
+      setProfileBucket("game");
+    }
     setProfileTotalPitchCount(0);
     setProfileSummary(null);
     setProfileSeasonSummaries({});
@@ -3716,23 +3736,27 @@ function App() {
   function renderQueryExamples() {
     if (sampleQueries.length === 0) return null;
     return (
-      <div className="query-examples" role="group" aria-label="Example questions">
-        <span>Example questions</span>
-        {sampleQueries.map((example) => (
-          <button
-            key={example.label}
-            disabled={isParsingQuery || pitchers.length === 0}
-            type="button"
-            onClick={() => void openStoredQuery({ id: example.label, query: example.query, skill: "search_pitches", target: "", view: "explorer", created_at: "" })}
-          >
-            <strong>{example.label}</strong>
-            <small>{example.detail}</small>
-            <span aria-hidden="true" className="demo-link-arrow">&rarr;</span>
-          </button>
-        ))}
-      </div>
+      <details className="query-example-disclosure">
+        <summary>Example questions</summary>
+        <div className="query-examples" role="group" aria-label="Example questions">
+          {sampleQueries.map((example) => (
+            <button
+              key={example.label}
+              disabled={isParsingQuery || pitchers.length === 0}
+              type="button"
+              onClick={() => void openStoredQuery({ id: example.label, query: example.query, skill: "search_pitches", target: "", view: "explorer", created_at: "" })}
+            >
+              <strong>{example.label}</strong>
+              <small>{example.detail}</small>
+              <span aria-hidden="true" className="demo-link-arrow">&rarr;</span>
+            </button>
+          ))}
+        </div>
+      </details>
     );
   }
+
+  const hasHomeLibrary = Boolean(savedQueries.length || recentQueries.length || researchBookmarks.length);
 
   return (
     <main className="app-shell" id="workspace">
@@ -3795,27 +3819,24 @@ function App() {
         </div>
         <section className="ask-relay-panel" aria-label="Ask Relay">
           <form className="ask-relay-form" onSubmit={handleAskRelay}>
-            <label className="ask-relay-field">
-              <span>What do you want to see?</span>
-              <input
-                value={askQuery}
-                maxLength={1000}
-                readOnly={isParsingQuery}
-                onChange={(event) => {
-                  setAskQuery(event.target.value);
-                  setSkillCall(null);
-                  setAskError(null);
-                  setAskNotice(null);
-                }}
-                placeholder="Skenes fastballs over 97 as a heatmap"
-                type="text"
-              />
-            </label>
+            <label className="ask-relay-label" htmlFor="ask-relay-question">What do you want to see?</label>
+            <input className="ask-relay-input" id="ask-relay-question"
+              value={askQuery}
+              maxLength={1000}
+              readOnly={isParsingQuery}
+              onChange={(event) => {
+                setAskQuery(event.target.value);
+                setSkillCall(null);
+                setAskError(null);
+                setAskNotice(null);
+              }}
+              placeholder="e.g. Gausman splitters"
+              type="text"
+            />
             <button className="search-button" disabled={isParsingQuery || !askQuery.trim()} type="submit">
               {isParsingQuery ? "Working..." : "Ask Relay"}
             </button>
           </form>
-          {homeAnswers.length === 0 ? renderQueryExamples() : null}
           {askError ? <div className="error-banner">{askError}</div> : null}
           {askNotice ? <div className="inline-note" role="status">{askNotice}</div> : null}
           {skillCall?.warnings.length ? (
@@ -3854,6 +3875,14 @@ function App() {
               )}
             </div>
           ) : null}
+          <div className="home-query-tools">
+            {renderQueryExamples()}
+            {hasHomeLibrary ? <ResearchLink className="home-library-jump" href="#home-research-library" onOpen={() => {
+              const library = document.getElementById("home-research-library");
+              library?.focus({ preventScroll: true });
+              library?.scrollIntoView({ block: "start" });
+            }}>Saved &amp; recent</ResearchLink> : null}
+          </div>
         </section>
         <span className="sr-only" role="status" hidden={activeView !== "home"}>{bookmarkNotice}</span>
         {homeAnswers.length > 0 ? (
@@ -3905,30 +3934,33 @@ function App() {
             })}
           </section>
         ) : null}
-        {homeAnswers.length > 0 ? renderQueryExamples() : null}
-        {savedQueries.length > 0 || recentQueries.length > 0 ? (
-          <section className="query-library" aria-label="Saved and recent questions">
-            {renderStoredQueryGroup("Saved", savedQueries, true)}
-            {renderStoredQueryGroup("Recent", recentQueries)}
-          </section>
-        ) : null}
-        {researchBookmarks.length > 0 ? (
-          <section className="research-bookmarks" aria-labelledby="research-bookmarks-title">
-            <h3 id="research-bookmarks-title">Bookmarked views</h3>
-            <ul>
-              {researchBookmarks.map(item => (
-                <li key={item.path}>
-                  <a href={item.path}><strong>{item.title}</strong><small>{item.detail}</small></a>
-                  <button className="icon-action-button" type="button" aria-label={`Remove bookmark: ${item.title}`}
-                    title="Remove bookmark" onClick={() => changeResearchBookmarks(
-                      researchBookmarks.filter(bookmark => bookmark.path !== item.path), "Bookmark removed.",
-                    )}><Icon name="x" /></button>
-                </li>
-              ))}
-            </ul>
-          </section>
-        ) : null}
-        <PitcherIndex pitchers={pitchers} loading={isDataRefreshing} unavailable={Boolean(pitcherError) && !pitcherIndexReady} pins={pins} onTogglePin={togglePin} onOpen={openIndexedPitcher} />
+        <div className={hasHomeLibrary ? "home-research-layout home-research-layout--with-library" : "home-research-layout"}>
+          <PitcherIndex pitchers={pitchers} loading={isDataRefreshing} unavailable={Boolean(pitcherError) && !pitcherIndexReady} pins={pins} onTogglePin={togglePin} onOpen={openIndexedPitcher} />
+          {hasHomeLibrary ? <div className="home-research-library" id="home-research-library" tabIndex={-1} role="group" aria-label="Saved and recent research">
+            {researchBookmarks.length > 0 ? (
+              <section className="research-bookmarks" aria-labelledby="research-bookmarks-title">
+                <h3 id="research-bookmarks-title">Bookmarked views</h3>
+                <ul>
+                  {researchBookmarks.map(item => (
+                    <li key={item.path}>
+                      <a href={item.path}><strong>{item.title}</strong><small>{item.detail}</small></a>
+                      <button className="icon-action-button" type="button" aria-label={`Remove bookmark: ${item.title}`}
+                        title="Remove bookmark" onClick={() => changeResearchBookmarks(
+                          researchBookmarks.filter(bookmark => bookmark.path !== item.path), "Bookmark removed.",
+                        )}><Icon name="x" /></button>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            ) : null}
+            {savedQueries.length > 0 || recentQueries.length > 0 ? (
+              <section className="query-library" aria-label="Saved and recent questions">
+                {renderStoredQueryGroup("Saved", savedQueries, true)}
+                {renderStoredQueryGroup("Recent", recentQueries)}
+              </section>
+            ) : null}
+          </div> : null}
+        </div>
       </section>
       <datalist id="pitch-descriptions">
         {pitchOptions.descriptions.map((description) => (
@@ -4056,6 +4088,7 @@ function App() {
           isSearching,
           clearPitchFilters,
           openExplorerPitcherProfile,
+          explorerProfileLink: appliedPitchFilters ? explorerProfileAction() : null,
           handleSearch,
           searchError,
           totalResultCount,
@@ -4135,6 +4168,7 @@ function App() {
           canCompare,
           clearCompareFilters,
           openComparePitcherProfile,
+          compareProfileAction,
           compareError,
           comparison,
           searchFiltersPitcherName,

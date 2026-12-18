@@ -55,5 +55,8 @@ test('bookmarks pin the selected profile pitch and team year', async ({ page }) 
   const list = page.getByRole('region', { name: 'Bookmarked views' });
   await expect(list.getByRole('link', { name: /Kevin Gausman/ })).toHaveAttribute('href', /season=2025.*pitch_type=FS.*analysis=Tracking/);
   await expect(list.getByRole('link', { name: /Toronto Blue Jays/ })).toHaveAttribute('href', /team=TOR&season=\d{4}/);
+  await page.getByRole('link', { name: 'Saved & recent' }).press('Enter');
+  await expect(page.getByRole('group', { name: 'Saved and recent research' })).toBeFocused();
+  await expect(page).not.toHaveURL(/#home-research-library/);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
 });

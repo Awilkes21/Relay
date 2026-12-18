@@ -8,6 +8,7 @@ import NoResultsSuggestions, { type NoResultsSuggestion } from "../components/No
 import TeamLink from "../components/TeamLink";
 import BookmarkButton, { type BookmarkAction } from "../components/BookmarkButton";
 import ResearchTable from "../components/ResearchTable";
+import ResearchLink from "../components/ResearchLink";
 import type { PitchFilters, PitchResult } from "../api";
 import { formatPitchType, formatPitchTypeWithCode } from "../pitchTypes";
 import { countLabel, pitchSampleLabel } from "../text";
@@ -80,6 +81,7 @@ function PitchExplorerView({ hidden, context }: PitchExplorerViewProps) {
     isSearching,
     clearPitchFilters,
     openExplorerPitcherProfile,
+    explorerProfileLink,
     handleSearch,
     searchError,
     retryPitchSearch,
@@ -353,7 +355,7 @@ function PitchExplorerView({ hidden, context }: PitchExplorerViewProps) {
               </> : null}{collapsedSearchSummary()}</strong>
             </div>
             <div className="explorer-scope-actions">
-              {appliedPitcher ? <button className="secondary-button compact-action-button" onClick={openExplorerPitcherProfile} type="button">Open Pitcher Profile</button> : null}
+              {explorerProfileLink ? <ResearchLink className="secondary-button compact-action-button explorer-profile-link" {...explorerProfileLink}>Open Pitcher Profile</ResearchLink> : null}
               <button className="secondary-button compact-action-button" onClick={() => setIsSearchCollapsed((current) => !current)} type="button"
                 aria-expanded={!isSearchCollapsed} aria-controls="explorer-search-form">
                 {isSearchCollapsed ? "Edit Search" : "Hide Search"}

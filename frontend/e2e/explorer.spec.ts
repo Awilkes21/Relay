@@ -23,7 +23,7 @@ test('the applied Explorer scope opens the right profile and Back restores the e
   await page.setViewportSize({ width: 360, height: 800 });
   await page.goto('/?view=explorer&pitcher_name=Kevin+Gausman&start_date=2024-04-01&end_date=2024-06-01&pitch_type=FS&tab=locations&mode=whiffs');
   const bar = page.locator('.explorer-search-bar');
-  const profile = bar.getByRole('button', { name: 'Open Pitcher Profile' });
+  const profile = bar.getByRole('link', { name: 'Open Pitcher Profile' });
   await expect(profile).toBeVisible();
   await expect(page.getByRole('tab', { name: 'Locations' })).toHaveAttribute('aria-selected', 'true');
   await bar.getByRole('button', { name: 'Edit Search' }).click();

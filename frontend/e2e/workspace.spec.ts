@@ -5,8 +5,30 @@ const profile = '/?view=profile&pitcher_name=Kevin+Gausman&season=2025&pitch_typ
 const explorer = '/?view=explorer&pitcher_name=Dylan+Cease&season=2025&pitch_type=KC';
 const compare = '/?view=compare&pitcher_name=Tarik+Skubal&a_start=2024-04-01&a_end=2024-06-01&b_start=2025-04-01&b_end=2025-06-01';
 
+test('narrow Home puts pitcher search and all workspace links in the first viewport', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.goto('/');
+  const search = page.getByRole('searchbox', { name: 'Find a pitcher' });
+  const ask = page.getByRole('textbox', { name: 'What do you want to see?' });
+  const submit = page.getByRole('button', { name: 'Ask Relay', exact: true });
+  await expect(search).toBeVisible();
+  expect((await search.boundingBox())!.y).toBeLessThan(420);
+  expect(Math.abs((await ask.boundingBox())!.y - (await submit.boundingBox())!.y)).toBeLessThan(3);
+  const nav = page.getByRole('navigation', { name: 'Relay views' });
+  expect(await nav.evaluate(el => el.scrollWidth)).toBe(await nav.evaluate(el => el.clientWidth));
+  const examples = page.locator('.query-example-disclosure');
+  await expect(examples.locator('.query-examples')).toBeHidden();
+  await examples.locator('summary').press('Enter');
+  await expect(examples.getByRole('button', { name: /How does Gausman's splitter look/ })).toBeVisible();
+  await examples.locator('summary').press('Enter');
+  await search.fill('cease');
+  await search.press('Enter');
+  await expect(page.locator('.profile-hero h3')).toContainText('Dylan Cease');
+});
+
 test('demo profile opens directly and preserves splitter through reload', async ({ page }) => {
   await page.goto('/');
+  await page.getByText('Example questions', { exact: true }).click();
   await page.getByRole('button', { name: /How does Gausman's splitter look/ }).click();
   await expect(page.locator('.profile-arsenal-row.is-active')).toContainText('Splitter');
   await expect(page).toHaveURL(/pitch_type=FS/);
