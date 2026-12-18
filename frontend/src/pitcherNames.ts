@@ -11,8 +11,8 @@ export function normalizePitcherQuery(value: string) {
     .replace(/['\u2019]/g, "").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 }
 
-function matches(pitcher: CachedPitcher, normalized: string) {
-  const name = normalizePitcherQuery(pitcher.player_name);
+export function matchesPitcherName(value: string, normalized: string) {
+  const name = normalizePitcherQuery(value);
   if (!normalized) return true;
   const tokens = name.split(" ");
   return normalized.split(" ").every(term => tokens.some(token => token.startsWith(term)));
@@ -20,7 +20,7 @@ function matches(pitcher: CachedPitcher, normalized: string) {
 
 export function matchingPitchers(pitchers: readonly CachedPitcher[], value: string) {
   const query = normalizePitcherQuery(value);
-  return pitchers.filter(pitcher => matches(pitcher, query));
+  return pitchers.filter(pitcher => matchesPitcherName(pitcher.player_name, query));
 }
 
 export function exactPitcherMatch(pitcher: CachedPitcher, value: string) {

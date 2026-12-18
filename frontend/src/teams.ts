@@ -1,3 +1,5 @@
+import { normalizePitcherQuery } from "./pitcherNames";
+
 const names: Record<string, string> = {
   ATH: "Athletics", OAK: "Oakland Athletics", ATL: "Atlanta Braves", AZ: "Arizona Diamondbacks",
   BAL: "Baltimore Orioles", BOS: "Boston Red Sox", CHC: "Chicago Cubs", CIN: "Cincinnati Reds",
@@ -12,4 +14,18 @@ const names: Record<string, string> = {
 export function teamName(code: string, season?: string | number) {
   if (code === "CLE" && season && Number(season) <= 2021) return "Cleveland (2021)";
   return names[code] ?? code;
+}
+
+const searchAliases: Record<string, string> = {
+  AZ: "ARI Dbacks D-backs", CWS: "CHW", KC: "KCR", SD: "SDP", SF: "SFG", TB: "TBR", WSH: "WAS Nats",
+};
+
+export function matchesTeamSearch(code: string, season: string | number, query: string) {
+  if (!query) return true;
+  const name = normalizePitcherQuery(teamName(code, season));
+  const aliases = normalizePitcherQuery(searchAliases[code] ?? "").split(" ");
+  const words = name.split(" ");
+  return query.split(" ").every(term =>
+    code.toLowerCase() === term || aliases.includes(term) || words.some(word => word.startsWith(term)),
+  );
 }

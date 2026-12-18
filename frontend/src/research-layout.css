@@ -309,6 +309,9 @@ table thead th, .table-wrap table thead th.numeric {
 .team-section { min-width: 0; margin: 18px 0; }
 .team-section h3 { margin: 0 0 10px; font-size: 16px; }
 .team-pitcher-scope { margin: -4px 0 10px; }
+.team-pitcher-tools:has(.index-search) { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px 12px; margin-bottom: 12px; }
+.team-pitcher-tools:has(.index-search) h3 { margin: 0; }
+.team-pitcher-tools .index-search input { max-width: 100%; font-size: 16px; }
 .team-table-wrap { max-height: none; scrollbar-gutter: auto; border-radius: 0; }
 .team-table { min-width: 0; font-size: 13px; }
 .team-table :is(th, td) { padding: 9px 10px; vertical-align: middle; overflow-wrap: anywhere; }

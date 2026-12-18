@@ -191,6 +191,74 @@ test('phone team directory keeps filters on one line and opens a long club name 
   }
 });
 
+test('club search recognizes alternate codes and opens only an unambiguous match on Enter', async ({ page }) => {
+  await page.route('**/teams', async route => {
+    const response = await route.fetch();
+    const body = await response.json();
+    const covered = new Set(body.results.filter((row: { season: number }) => row.season === 2026).map((row: { team: string }) => row.team));
+    for (const team of ['LAA', 'STL']) {
+      if (!covered.has(team)) body.results.push({ team, season: 2026, pitch_count: 1, pitcher_count: 1, game_count: 1 });
+    }
+    await route.fulfill({ response, json: body });
+  });
+  await page.goto('/?view=teams&season=2026');
+  const filter = page.getByRole('searchbox', { name: 'Club' });
+  await filter.fill('Los Angeles');
+  await expect(page.getByRole('link', { name: 'Los Angeles Dodgers' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Los Angeles Angels' })).toBeVisible();
+  await filter.press('Enter');
+  await expect(page.getByRole('heading', { name: 'Team pitching' })).toBeVisible();
+  await filter.fill('jays tor');
+  await expect(page.locator('.team-table tbody tr')).toHaveCount(1);
+  await expect(page.getByRole('link', { name: 'Toronto Blue Jays' })).toBeVisible();
+  await filter.fill('st louis');
+  await expect(page.getByRole('link', { name: 'St. Louis Cardinals' })).toBeVisible();
+  await filter.fill('not cached');
+  await expect(page.getByRole('status').filter({ hasText: 'No teams match this search.' })).toBeVisible();
+  await filter.fill('ARI');
+  await expect(page.getByRole('link', { name: 'Arizona Diamondbacks' })).toBeVisible();
+  await filter.press('Enter');
+  await expect(page.getByRole('heading', { name: 'Arizona Diamondbacks', exact: true })).toBeFocused();
+  await expect(page).toHaveURL(/team=AZ&season=2026/);
+});
+
+test('larger club tables filter by pitcher name without changing club totals or scope', async ({ page, request }) => {
+  await page.setViewportSize({ width: 320, height: 840 });
+  const index = await (await request.get('/pitchers')).json();
+  await page.route('**/teams/TOR?season=2026', async route => {
+    const response = await route.fetch();
+    const profile = await response.json();
+    const present = new Set(profile.pitchers.map((row: { pitcher: number }) => row.pitcher));
+    const extras = index.results.filter((row: { pitcher: number }) => !present.has(row.pitcher));
+    // Expand only the list in this browser fixture to exercise layout, not to model a real Toronto roster.
+    profile.pitchers.push(...extras.map(({ pitcher, player_name }: { pitcher: number; player_name: string }) => ({
+      pitcher, player_name, pitch_count: 0, game_count: 0, velocity: null, whiff_rate: null,
+    })));
+    await route.fulfill({ response, json: profile });
+  });
+  await page.goto('/?view=teams&team=TOR&season=2026');
+  const filter = page.getByRole('searchbox', { name: 'Filter club pitchers' });
+  const table = page.locator('.team-pitchers');
+  const summary = page.locator('.team-summary');
+  await expect(table.locator('tbody tr')).toHaveCount(index.results.length);
+  const totals = await summary.innerText();
+  await filter.fill('gaus, ke');
+  await expect(table.locator('tbody tr')).toHaveCount(1);
+  await expect(table.getByRole('link', { name: 'Kevin Gausman', exact: true })).toBeVisible();
+  await expect(page.getByText(`1 of ${index.results.length} cached pitchers`, { exact: true })).toBeVisible();
+  await filter.fill('not cached');
+  await expect(page.getByText('No cached pitchers match this search.')).toBeVisible();
+  expect(await summary.innerText()).toBe(totals);
+  await filter.fill('cease');
+  await table.getByRole('link', { name: 'Explore Dylan Cease for TOR' }).click();
+  await expect(page).toHaveURL(/team=TOR/);
+  await expect(page.locator('.explorer-search-bar')).toContainText('Dylan Cease');
+  await page.goto(toronto);
+  await expect(page.locator('.team-pitchers tbody tr')).toHaveCount(1);
+  await expect(filter).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+});
+
 test('missing club season recovers by selecting a covered season', async ({ page }) => {
   await page.goto('/?view=teams&team=TOR&season=2030');
   await expect(page.getByText('No cached pitches for this club and season.')).toBeVisible();
