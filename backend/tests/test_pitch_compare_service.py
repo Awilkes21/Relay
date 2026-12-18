@@ -21,6 +21,23 @@ from app.services.pitch_compare_service import (
 
 
 class PitchCompareServiceTests(unittest.TestCase):
+    def test_movement_samples_report_each_axis_without_changing_averages(self):
+        summary = _summarize_period([
+            {"pitch_type": "FF", "pfx_x": -0.5, "pfx_z": 1.0},
+            {"pitch_type": "FF", "pfx_x": 0.0, "pfx_z": None},
+            {"pitch_type": "FF", "pfx_x": None, "pfx_z": 1.5},
+            {"pitch_type": "FF", "pfx_z": 2.0},
+            {"pitch_type": "SL"},
+        ])
+        self.assertEqual(summary["pitch_usage"]["FF"]["count"], 4)
+        self.assertEqual(summary["movement_samples"], {
+            "FF": {"horizontal": 2, "vertical": 3},
+            "SL": {"horizontal": 0, "vertical": 0},
+        })
+        self.assertEqual(summary["average_horizontal_break"]["FF"], -3.0)
+        self.assertEqual(summary["average_induced_vertical_break"]["FF"], 18.0)
+        self.assertNotIn("SL", summary["average_horizontal_break"])
+
     def test_usage_delta_distinguishes_an_empty_sample_from_no_pitches_of_a_type(self):
         fastballs = _summarize_period([{"pitch_type": "FF"}])
         sliders = _summarize_period([{"pitch_type": "SL"}])

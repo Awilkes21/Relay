@@ -168,6 +168,13 @@ def _summarize_period(pitches: list[dict[str, Any]]) -> dict[str, Any]:
         "average_horizontal_break": _average_by_pitch_type(
             horizontal_break_by_pitch_type
         ),
+        "movement_samples": {
+            pitch_type: {
+                "horizontal": len(horizontal_break_by_pitch_type[pitch_type]),
+                "vertical": len(ivb_by_pitch_type[pitch_type]),
+            }
+            for pitch_type in sorted(pitch_type_counts)
+        },
         "average_arm_angle": _average_by_pitch_type(arm_angle_by_pitch_type),
         "strike_rate_by_pitch_type": {
             pitch_type: _rate(strike_by_pitch_type[pitch_type], count)

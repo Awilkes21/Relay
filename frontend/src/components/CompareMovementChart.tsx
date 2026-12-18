@@ -20,13 +20,20 @@ type MovementPoint = {
   period: "A" | "B";
   horizontalBreak: number;
   inducedVerticalBreak: number;
+};
+
+type MovementSample = {
   count: number;
+  horizontalBreak?: number;
+  inducedVerticalBreak?: number;
+  measurements?: { horizontal: number; vertical: number };
 };
 
 type MovementPair = {
   pitchType: string;
   a: MovementPoint | null;
   b: MovementPoint | null;
+  samples: [MovementSample, MovementSample];
   distance: number | null;
   lowSample: boolean;
   status: "both" | "new" | "missing";
@@ -94,25 +101,41 @@ function movementDistance(a: MovementPoint | null, b: MovementPoint | null) {
   );
 }
 
-function movementPoint(
+function movementSample(
   comparison: PitcherCompareResponse,
   pitchType: string,
   period: "A" | "B",
-): MovementPoint | null {
+): MovementSample {
   const metrics =
     period === "A" ? comparison.period_a.metrics : comparison.period_b.metrics;
   const rawHorizontal = metrics.average_horizontal_break[pitchType];
-  const vertical = metrics.average_induced_vertical_break[pitchType];
-
-  if (rawHorizontal === undefined || vertical === undefined) return null;
-
+  const rawVertical = metrics.average_induced_vertical_break[pitchType];
   return {
-    pitchType,
-    period,
-    horizontalBreak: rawHorizontal * -1,
-    inducedVerticalBreak: vertical,
     count: metrics.pitch_usage[pitchType]?.count ?? 0,
+    horizontalBreak: Number.isFinite(rawHorizontal) ? -rawHorizontal : undefined,
+    inducedVerticalBreak: Number.isFinite(rawVertical) ? rawVertical : undefined,
+    measurements: metrics.movement_samples?.[pitchType],
   };
+}
+
+function movementPoint(sample: MovementSample, pitchType: string, period: "A" | "B"): MovementPoint | null {
+  const { horizontalBreak, inducedVerticalBreak } = sample;
+  if (horizontalBreak === undefined || inducedVerticalBreak === undefined) return null;
+  return { pitchType, period, horizontalBreak, inducedVerticalBreak };
+}
+
+function movementReadout(sample: MovementSample) {
+  if (!sample.count) return "No pitches thrown";
+  if (sample.horizontalBreak === undefined && sample.inducedVerticalBreak === undefined) {
+    return `${countLabel(sample.count, "pitch")} thrown; movement unavailable`;
+  }
+  const axis = (label: string, value: number | undefined, count?: number) =>
+    value === undefined ? `${label} unavailable` : `${label} ${formatNumber(value)} in${count === undefined ? "" : ` (${count} measured)`}`;
+  const { horizontal, vertical } = sample.measurements ?? {};
+  if (horizontal === sample.count && vertical === sample.count) {
+    return `${countLabel(sample.count, "measured pitch")} / ${axis("HB", sample.horizontalBreak)} / ${axis("IVB", sample.inducedVerticalBreak)}`;
+  }
+  return `${countLabel(sample.count, "pitch")} thrown / ${axis("HB", sample.horizontalBreak, horizontal)} / ${axis("IVB", sample.inducedVerticalBreak, vertical)}`;
 }
 
 function compareMovementClass(pair: MovementPair, selected: boolean) {
@@ -213,32 +236,34 @@ function CompareMovementChart({
   const handA = comparison.period_a.metrics.pitcher_hand;
   const handB = comparison.period_b.metrics.pitcher_hand;
   const sideLabels = horizontalSideLabels(handA === handB ? handA : null);
-  const movementPairs = useMemo(
+  const allPairs = useMemo(
     () =>
       visiblePitchTypes
         .map((pitchType): MovementPair => {
-          const a = movementPoint(comparison, pitchType, "A");
-          const b = movementPoint(comparison, pitchType, "B");
-          const aCount = comparison.period_a.metrics.pitch_usage[pitchType]?.count ?? 0;
-          const bCount = comparison.period_b.metrics.pitch_usage[pitchType]?.count ?? 0;
-          const counts = [a?.count, b?.count].filter(
-            (count): count is number => count !== undefined,
-          );
+          const sampleA = movementSample(comparison, pitchType, "A");
+          const sampleB = movementSample(comparison, pitchType, "B");
+          const a = movementPoint(sampleA, pitchType, "A");
+          const b = movementPoint(sampleB, pitchType, "B");
 
           return {
             pitchType,
             a,
             b,
+            samples: [sampleA, sampleB],
             distance: movementDistance(a, b),
-            lowSample: counts.some((count) => count > 0 && count < lowSampleThreshold),
-            status: aCount === 0 && bCount > 0 ? "new" : aCount > 0 && bCount === 0 ? "missing" : "both",
+            lowSample: [sampleA, sampleB].some(sample => sample.measurements
+              ? [sample.measurements.horizontal, sample.measurements.vertical].some(count => count > 0 && count < lowSampleThreshold)
+              : sample.count > 0 && sample.count < lowSampleThreshold),
+            status: sampleA.count === 0 && sampleB.count > 0 ? "new" : sampleA.count > 0 && sampleB.count === 0 ? "missing" : "both",
           };
-        })
-        .filter((pair) => pair.a || pair.b),
+        }),
     [comparison, visiblePitchTypes],
   );
+  const movementPairs = useMemo(() => allPairs.filter(pair => pair.a || pair.b), [allPairs]);
+  const unplottedTypes = allPairs.filter(pair => !pair.a && !pair.b && pair.samples.some(sample => sample.count > 0));
   const largestMover = movementPairs
-    .filter((pair) => pair.distance !== null && !pair.lowSample)
+    .filter(pair => pair.distance !== null && pair.samples.every(({ measurements }) =>
+      measurements && Math.min(measurements.horizontal, measurements.vertical) >= lowSampleThreshold))
     .sort((a, b) => (b.distance ?? 0) - (a.distance ?? 0))[0];
   const togglePair = (pair: MovementPair) => setSelectedPitchType(current => current === pair.pitchType ? null : pair.pitchType);
   const inspection = useScatterInspection(movementPairs, togglePair);
@@ -452,7 +477,7 @@ function CompareMovementChart({
       <div className="chart-heading collapsible-heading">
         <h3 className={embedded ? "sr-only" : undefined} id={`${inspection.id}-title`}>Movement Comparison</h3>
         <div className="section-actions">
-          <span>{countLabel(movementPairs.length, "pitch type")} | period averages</span>
+          <span>{countLabel(movementPairs.length, "plotted pitch type")} | period averages</span>
           {!embedded && <button
             aria-label={isCollapsed ? "Expand movement diff chart" : "Collapse movement diff chart"}
             aria-expanded={!isCollapsed}
@@ -468,13 +493,15 @@ function CompareMovementChart({
       </div>
 
       <div className="chart-body" id={`${inspection.id}-body`} hidden={isCollapsed}>
+      {movementPairs.length > 0 && unplottedTypes.length > 0 ? <p className="inline-note">Omitted because neither period has both movement averages: {unplottedTypes.map(pair => formatPitchType(pair.pitchType)).join(", ")}.</p> : null}
+      {movementPairs.length ? <>
       <div className="strike-zone-toolbar movement-toolbar">
         <div className="strike-zone-toolbar-row">
           <span className="chart-view-note strike-zone-orientation">
             {sideLabels.left} / {sideLabels.right} | {periodBCompactLabel} minus {periodACompactLabel}
           </span>
           {largestMover ? (
-            <span className="movement-mover-callout" title="Largest observed movement change among pitch types with at least 10 pitches in both periods. Pitch counts may exceed measured movement samples; not a significance test.">
+            <span className="movement-mover-callout" title="Largest observed movement change among pitch types with at least 10 measurements for each axis in both periods; not a significance test.">
               Move: {formatPitchType(largestMover.pitchType)} {formatNumber(largestMover.distance)}"
             </span>
           ) : null}
@@ -523,12 +550,12 @@ function CompareMovementChart({
 
       {readoutPair ? <div className="movement-readout">
         <strong>{formatPitchType(readoutPair.pitchType)}{readoutPair.lowSample ? " / Low sample" : ""}</strong>
-        <span>{periodACompactLabel}: {countLabel(readoutPair.a?.count ?? 0, "pitch")} / HB {formatNumber(readoutPair.a?.horizontalBreak)} in / IVB {formatNumber(readoutPair.a?.inducedVerticalBreak)} in</span>
-        <span>{periodBCompactLabel}: {countLabel(readoutPair.b?.count ?? 0, "pitch")} / HB {formatNumber(readoutPair.b?.horizontalBreak)} in / IVB {formatNumber(readoutPair.b?.inducedVerticalBreak)} in</span>
+        <span>{periodACompactLabel}: {movementReadout(readoutPair.samples[0])}</span>
+        <span>{periodBCompactLabel}: {movementReadout(readoutPair.samples[1])}</span>
       </div> : null}
       <span className="sr-only" id={`${inspection.id}-instructions`}>Arrow keys step through measured pitch types. Home and End jump to the first and last type. Enter selects a pitch type; Escape clears it.</span>
       <span className="sr-only movement-keyboard-readout" role="status" aria-atomic="true">{inspection.point ?
-        `${formatPitchType(inspection.point.pitchType)}. Period 1: HB ${formatNumber(inspection.point.a?.horizontalBreak)} inches, IVB ${formatNumber(inspection.point.a?.inducedVerticalBreak)} inches. Period 2: HB ${formatNumber(inspection.point.b?.horizontalBreak)} inches, IVB ${formatNumber(inspection.point.b?.inducedVerticalBreak)} inches.${selectedPitchType === inspection.point.pitchType ? " Selected." : ""}` : ""}</span>
+        `${formatPitchType(inspection.point.pitchType)}. ${periodALabel}: ${movementReadout(inspection.point.samples[0])}. ${periodBLabel}: ${movementReadout(inspection.point.samples[1])}.${selectedPitchType === inspection.point.pitchType ? " Selected." : ""}` : ""}</span>
       <div className="strike-zone-frame">
         <svg
           aria-label="Pitch movement comparison chart"
@@ -659,10 +686,8 @@ function CompareMovementChart({
             );
           })}
         </svg>
-        {movementPairs.length === 0 ? (
-          <p className="chart-empty">No movement averages to compare.</p>
-        ) : null}
       </div>
+      </> : <p className="chart-empty">No selected pitch types have both horizontal and vertical break averages in either period.</p>}
 
       {selectedPair ? (
         <section className="movement-selection" aria-labelledby={`${inspection.id}-selection`}>
@@ -678,15 +703,16 @@ function CompareMovementChart({
             <div className="movement-selection-metrics">
               <table>
                 <caption className="sr-only">Measured movement by period</caption>
-                <thead><tr><th scope="col">Period</th><th scope="col">Pitches</th><th scope="col">HB (in)</th><th scope="col">IVB (in)</th></tr></thead>
-                <tbody>{([[periodACompactLabel, selectedPair.a], [periodBCompactLabel, selectedPair.b]] as const).map(([label, point], index) => (
-                  <tr key={index}><th scope="row">{label}</th><td>{point?.count ?? "-"}</td>
-                    <td>{formatNumber(point?.horizontalBreak)}</td><td>{formatNumber(point?.inducedVerticalBreak)}</td></tr>
+                <thead><tr><th scope="col">Period</th><th scope="col">Thrown</th><th scope="col">HB (in)</th><th scope="col">IVB (in)</th></tr></thead>
+                <tbody>{selectedPair.samples.map((sample, index) => (
+                  <tr key={index}><th scope="row">{index === 0 ? periodACompactLabel : periodBCompactLabel}</th><td>{sample.count}</td>
+                    <td>{formatNumber(sample.horizontalBreak)}{sample.measurements && sample.horizontalBreak !== undefined && <small>n={sample.measurements.horizontal}</small>}</td>
+                    <td>{formatNumber(sample.inducedVerticalBreak)}{sample.measurements && sample.inducedVerticalBreak !== undefined && <small>n={sample.measurements.vertical}</small>}</td></tr>
                 ))}</tbody>
               </table>
               <dl>
                 <div><dt>Shape change (in)</dt><dd>{formatNumber(selectedPair.distance)}</dd></div>
-                <div><dt>Arm angle delta</dt><dd>{formatNumber(comparison.deltas.average_arm_angle[selectedPair.pitchType])} deg</dd></div>
+                <div><dt>Arm angle delta (deg)</dt><dd>{comparison.deltas.average_arm_angle[selectedPair.pitchType] == null ? "Unavailable" : `${formatNumber(comparison.deltas.average_arm_angle[selectedPair.pitchType])} deg`}</dd></div>
               </dl>
               {selectedPair.status !== "both" || selectedPair.lowSample ? <p>
                 {selectedPair.status === "new" ? "Only observed in Period 2. " : selectedPair.status === "missing" ? "Only observed in Period 1. " : ""}

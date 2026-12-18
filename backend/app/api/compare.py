@@ -17,6 +17,7 @@ router = APIRouter()
 MOVEMENT_METADATA = {
     "average_induced_vertical_break": "average pfx_z by pitch type, converted to inches",
     "average_horizontal_break": "average pfx_x by pitch type, converted to inches",
+    "movement_samples": "number of measurements for each movement average by pitch type",
 }
 HEATMAP_MODE_PATTERN = "^(all|whiffs|hard_contact|in_zone)$"
 

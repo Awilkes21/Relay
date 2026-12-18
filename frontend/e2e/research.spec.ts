@@ -280,6 +280,48 @@ test('movement comparison has one plot stop and keeps the detail inset off the m
   await expect(page.locator('.movement-selected-inset')).toHaveCount(0);
 });
 
+test('movement distinguishes thrown pitches, per-axis samples, and no pitches', async ({ page, request }) => {
+  const response = await request.get('/compare/pitcher?pitcher_id=669373&a_start=2024-04-01&a_end=2024-06-01&b_start=2025-04-01&b_end=2025-06-01');
+  expect(response.ok()).toBeTruthy();
+  const actual = await response.json();
+  expect(actual.period_a.metrics.movement_samples.CH.horizontal).toBe(actual.period_a.metrics.pitch_usage.CH.count);
+  await page.route('**/compare/pitcher?*', async route => {
+    const original = await route.fetch();
+    const result = await original.json();
+    const a = result.period_a.metrics;
+    const b = result.period_b.metrics;
+    a.movement_samples.CH = { horizontal: 7, vertical: 12 };
+    a.average_horizontal_break.CH = 18;
+    a.average_induced_vertical_break.CH = 21;
+    delete b.average_horizontal_break.CH;
+    b.movement_samples.CH.horizontal = 0;
+    delete a.pitch_usage.SL;
+    delete a.average_horizontal_break.SL;
+    delete a.average_induced_vertical_break.SL;
+    a.movement_samples.FF.horizontal = 7;
+    a.average_horizontal_break.FF = 40;
+    await route.fulfill({ response: original, json: result });
+  });
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.goto(compare + '&section=movement');
+  const movement = page.getByRole('region', { name: 'Movement Comparison', exact: true });
+  const legend = movement.getByRole('group', { name: 'Inspect pitch type' });
+  await legend.getByRole('button', { name: 'Changeup', exact: true }).press('Enter');
+  const readout = movement.locator('.movement-readout');
+  await expect(readout).toContainText('HB -18.0 in (7 measured)');
+  await expect(readout).toContainText('IVB 21.0 in (12 measured)');
+  await expect(readout).toContainText('HB unavailable');
+  await expect(readout).not.toContainText('0 pitches');
+  await expect(readout).toContainText('Low sample');
+  const detail = movement.getByRole('region', { name: 'Changeup', exact: true });
+  await expect(detail.getByRole('row', { name: /^P1/ })).toContainText('n=7');
+  await expect(detail.getByRole('row', { name: /^P2/ })).toContainText(String(actual.period_b.metrics.pitch_usage.CH.count));
+  await expect(movement.locator('.movement-mover-callout')).not.toContainText('Four-Seam Fastball');
+  await legend.getByRole('button', { name: 'Slider', exact: true }).press('Enter');
+  await expect(readout).toContainText('No pitches thrown');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
+});
+
 test('location delta bins support keyboard inspection without covering the plot', async ({ page }) => {
   await page.goto(compare);
   const plot = page.getByRole('img', { name: 'Comparison pitch location delta heatmap' });

@@ -2,7 +2,7 @@
 
 Branch: `new-frontend`. The baseline checkpoint is `0dd755c`. Work is local; do not push or deploy.
 
-Latest local preview: `http://127.0.0.1:8038/` (production build against the local Statcast cache, built-in query parser).
+Latest local preview: `http://127.0.0.1:8039/` (production build and updated comparison API against the local Statcast cache, built-in query parser).
 
 ## Baseline verified in the preceding pass
 
@@ -61,11 +61,12 @@ Latest local preview: `http://127.0.0.1:8038/` (production build against the loc
 - The skip link reaches the main research landmark without adding history or reloading data. Checked the next keyboard stop at 320 px for all seven route states. Mobile Teams puts season and search on one row, and touch selection focuses the club profile heading. The route audit now includes dark tablet and phone captures, and browser reflow/axe tests include both Teams states.
 - Explorer and Compare keep the last successful map mode and share URL while a different mode is loading. A failure reports the attempted mode, preserves the earlier map and inspection, and retries the same request. Compare applies the new mode only when both periods arrive; tested with one period succeeding before the other fails. An unmeasured request no longer masquerades as zero located pitches. Single and paired maps use one rendering curve and a numeric smoothed-share scale. Reviewed Gausman and Skubal in failed-mode state at 360, 768 and 1280 px.
 - Pitcher trends use actual SVG coordinates for inspection, including when letterboxed. Tap or click a date to pin it; mouse hover temporarily previews another date and leaving the plot restores the pin. The Outcomes detail follows the same date. Outcome series use distinct theme-aware colors and line patterns, with matching precision in the legend and detail. The date readout has two columns at 320 px and one five-metric row where it fits at 768 px. Reviewed Gausman's March 28, 2025 splitter: 2 whiffs / 34 pitches (5.9%) and 4 hard-hit balls / 15 tracked contacts (26.7%).
+- Compare movement displays independent HB and IVB measurement counts without changing the underlying averages or pitch usage. Missing movement is distinct from a pitch not thrown. Largest change requires at least ten measurements for each axis in both periods. Verified real Skubal changeups (242 and 311 measured; HB -15.4 and -15.8 in) and an intentionally incomplete browser fixture; reviewed 360, 768, and 1280 px layouts.
 
 ## Next audits
 
 - Extend the visualization review from location maps and club months to tracking and movement charts, including segment gaps, clipping, scope changes, and arm-angle comparability at narrow widths and zoom.
-- Compare movement currently reports total pitch usage even when an average has missing tracking, and can show zero when a period has pitches but neither movement measurement is available. Verify and expose the actual measurement sample and distinguish no pitches from unavailable movement without changing the documented averages inadvertently.
+- Check Explorer scatter with incomplete tracking and expanded plots; verify how ring scales behave when a rare pitch or an extreme measurement changes the displayed domain.
 - Review chart scales, denominators and missing measurements across Profile, Compare, Explorer and club-season views; include short seasons, rare pitches and no-location samples.
 - Review keyboard and touch from first navigation through a completed task in each view, not just widgets. Check focus and text at high zoom and in both themes.
 - Revisit page headers, control placement and applied versus draft scope across views, then conduct an adversarial review covering slow and partially available data.

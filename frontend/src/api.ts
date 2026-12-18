@@ -313,6 +313,7 @@ export type PeriodMetrics = {
   average_spin_rate: Record<string, number>;
   average_induced_vertical_break: Record<string, number>;
   average_horizontal_break: Record<string, number>;
+  movement_samples?: Record<string, { horizontal: number; vertical: number }>;
   average_arm_angle: Record<string, number>;
   strike_rate_by_pitch_type: Record<string, number | null>;
   whiff_rate_by_pitch_type: Record<string, number | null>;

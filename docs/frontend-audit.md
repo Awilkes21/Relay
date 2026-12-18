@@ -1,6 +1,6 @@
 # Frontend design audit
 
-Local production build at `http://127.0.0.1:8038/`, using the existing Statcast cache. No push or deploy. The detailed implementation history and live work list are in [frontend-progress.md](frontend-progress.md).
+Local production build at `http://127.0.0.1:8039/`, using the existing Statcast cache. No push or deploy. The detailed implementation history and live work list are in [frontend-progress.md](frontend-progress.md).
 
 ## Route inventory
 
@@ -33,6 +33,7 @@ Compared all three palettes on Home, Pitcher Profile and a loaded Compare result
 - **Route-wide interaction and keyboard pass:** reached each loaded workspace from the keyboard at 320 px, verified the skip target and first tab stop without changing history, and extended reflow and two-theme accessibility checks to the club directory and profile as well as the other routes. Inspected the 42 route/theme/width captures, fixed crowding in the team filters, and reviewed the resulting directory and inline comparison at phone/tablet/desktop. Checked end-to-end Ask to Compare routing, preserving a prior matchup, and promoting an inline result without repeating the comparison query. A link-driven chart still needs touch and keyboard review at zoom and after a retry; the accessibility pass is not complete.
 - **Location visualization follow-up:** checked Explorer and paired Compare with delayed, partially failed, successful and empty responses. Failure retains the painted maps, applied URLs and keyboard inspection. Retry only commits a new mode when all required samples arrive. Compared phone, tablet and desktop captures; moved the retry next to its error and removed empty chart framing. Real Skubal samples of 897 and 984 located pitches use one scale; the integration fixture also checks that the same distribution with doubled sample size has the same pixels. This verifies location charts, not yet tracking or movement across all routes.
 - **Trend visualization follow-up:** used real splitter games at 320, 768 and 1280 px to test and inspect touch pinning and keyboard navigation, the Outcomes legend and per-game denominators. At tablet width the previous five full-width cards became one unframed metric row. Shared arm-angle scale and missing tracking cases still pass. Compare and Explorer movement remain the next visual comparison, especially missing measurement denominators and axis labels at zoom.
+- **Compare movement visualization follow-up:** checked live per-axis samples against the period pitch counts and injected asymmetric tracking coverage in the browser. The readout preserves the true number thrown when only one axis is measured, does not plot a made-up coordinate, and does not promote a sparsely measured pitch to the largest-mover callout. Reviewed 360 px dark and 768/1280 px light; horizontal and induced vertical break retain their established units and sign.
 - **Prior implementation evidence:** [frontend-progress.md](frontend-progress.md) records targeted improvements, real-data comparisons and screenshots for every route. Those targeted changes are useful evidence, but do not on their own count as five comprehensive audit cycles.
 - **Open:** route-wide statistical visualization, accessibility, and consistency reviews, followed by an adversarial review. Stress the undesirable states: stale links, incomplete tracking, little cached data, delayed requests, keyboard and touch only, narrow width and high zoom. Do not treat a green overflow check or an automated accessibility result as a substitute for inspecting the interface.
 
@@ -41,7 +42,7 @@ Compared all three palettes on Home, Pitcher Profile and a loaded Compare result
 Run from `frontend` against the local production preview. Outputs in `test-results` are ignored. Omit `SNAPSHOT_VIEWPORT_ONLY` for full-page captures; omit `SNAPSHOT_SIZES` to include the 1280 px laptop size as well.
 
 ```powershell
-$env:RELAY_TEST_URL = 'http://127.0.0.1:8038'
+$env:RELAY_TEST_URL = 'http://127.0.0.1:8039'
 $env:SNAPSHOT_OUTPUT = 'test-results/route-audit'
 $env:SNAPSHOT_VIEWPORT_ONLY = '1'
 $env:SNAPSHOT_SIZES = 'desktop,tablet,mobile,dark,tablet-dark,mobile-dark'
