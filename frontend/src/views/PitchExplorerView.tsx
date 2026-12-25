@@ -16,6 +16,7 @@ import { countLabel, pitchSampleLabel } from "../text";
 import type { ExplorerLocationPanel, ExplorerTab, TeamScope } from "../routes";
 import { teamName } from "../teams";
 import { formatCoverageRate } from "../statcastLabels";
+import { singlePitchSeason } from "../queryFilters";
 
 const tabs = [
   ["overview", "Overview"],
@@ -26,6 +27,7 @@ const tabs = [
 
 type PitchExplorerViewContext = Record<string, any> & {
   activePitchFilterList: any[];
+  appliedPitchRestrictions: Array<{ name: string; label: string; value: string }>;
   arsenalSummary: any[];
   dataQualityMetrics: any[];
   dataQualityPitchCount: number;
@@ -69,12 +71,14 @@ function PitchExplorerView({ hidden, context }: PitchExplorerViewProps) {
   const {
     pitchOptionsError,
     appliedFilters,
+    appliedPitchRestrictions,
     explorerTab,
     selectExplorerTab,
     explorerLocationPanel,
     selectExplorerLocationPanel,
     appliedPitcher,
     hasUnappliedChanges,
+    hasCompletedPitchSearch,
     discardPitchEdits,
     selectedExplorerPitcher,
     formatDate,
@@ -85,6 +89,7 @@ function PitchExplorerView({ hidden, context }: PitchExplorerViewProps) {
     activePitchFilterList,
     removePitchFilter,
     isSearching,
+    waitingForLinkedPitcher,
     clearPitchFilters,
     openExplorerPitcherProfile,
     explorerProfileLink,
@@ -129,6 +134,8 @@ function PitchExplorerView({ hidden, context }: PitchExplorerViewProps) {
   } = context;
   const hasSearchResults = totalResultCount > 0 || results.length > 0;
   const resultFilters: PitchFilters = appliedFilters ?? {};
+  const resultSeason = singlePitchSeason(resultFilters);
+  const resultTeamName = resultFilters.team ? teamName(resultFilters.team, resultSeason) : "";
   const sampleLabel = pitchSampleLabel(resultCount, totalResultCount, resultFilters.result_order);
   const activeFocusTarget = explorerFocus?.target;
   const tabButtons = useRef<Array<HTMLButtonElement | null>>([]);
@@ -288,14 +295,20 @@ function PitchExplorerView({ hidden, context }: PitchExplorerViewProps) {
   }
 
   function timeScopeLabel() {
-    if (resultFilters.single_game) return formatDate(resultFilters.single_game);
-    if (resultFilters.season) return resultFilters.season;
-    if (resultFilters.start_date && resultFilters.end_date) {
-      return `${formatDate(resultFilters.start_date)} - ${formatDate(resultFilters.end_date)}`;
+    const { single_game, season, start_date, end_date } = resultFilters;
+    if (single_game) return formatDate(single_game);
+    let dates = "";
+    if (start_date && end_date) {
+      dates = start_date === end_date ? formatDate(start_date) : `${formatDate(start_date)} - ${formatDate(end_date)}`;
+    } else if (start_date) {
+      dates = `Since ${formatDate(start_date)}`;
+    } else if (end_date) {
+      dates = `Through ${formatDate(end_date)}`;
     }
-    if (resultFilters.start_date) return `Since ${formatDate(resultFilters.start_date)}`;
-    if (resultFilters.end_date) return `Through ${formatDate(resultFilters.end_date)}`;
-    return "All dates";
+    if (season && dates && !(start_date && end_date && start_date.startsWith(season) && end_date.startsWith(season))) {
+      return `${season} season, ${dates}`;
+    }
+    return dates || season || "All dates";
   }
 
   function collapsedSearchSummary() {
@@ -337,9 +350,12 @@ function PitchExplorerView({ hidden, context }: PitchExplorerViewProps) {
             <div>
               <span>Applied Search</span>
               <strong>{resultFilters.team ? <>
-                <TeamLink className="scope-team-link" scope={{ team: resultFilters.team, season: resultFilters.season ?? "" }}
-                  onOpen={context.openTeamSeason}>{teamName(resultFilters.team, resultFilters.season)}</TeamLink>{" | "}
+                {resultSeason ? <TeamLink className="scope-team-link" scope={{ team: resultFilters.team, season: resultSeason }}
+                  onOpen={context.openTeamSeason}>{resultFilters.season ? resultTeamName : `${resultTeamName} (${resultSeason} season)`}</TeamLink> : resultTeamName}{" | "}
               </> : null}{collapsedSearchSummary()}</strong>
+              {appliedPitchRestrictions.length ? <ul className="explorer-applied-restrictions" aria-label="Applied pitch restrictions">
+                {appliedPitchRestrictions.map(({ name, label, value }) => <li key={name}>{label}: {value}</li>)}
+              </ul> : null}
             </div>
             <div className="explorer-scope-actions">
               {explorerProfileLink ? <ResearchLink className="secondary-button compact-action-button explorer-profile-link" {...explorerProfileLink}>{appliedFilters?.team ? "Season Profile" : "Open Pitcher Profile"}</ResearchLink> : null}
@@ -351,7 +367,13 @@ function PitchExplorerView({ hidden, context }: PitchExplorerViewProps) {
           </div>
         ) : null}
 
-        {hasUnappliedChanges ? (
+        {searchError ? <div className="error-banner explorer-panel-status">
+          <p role="status">{searchError}</p>
+          {retryPitchSearch ? <button className="secondary-button" type="button" onClick={retryPitchSearch}>Retry search</button> : null}
+        </div> : null}
+        {hasSearchResults && isSearching ? <p className="route-pending-status" role="status">Updating search. Showing the previous results.</p> : null}
+
+        {hasCompletedPitchSearch && hasUnappliedChanges ? (
           <div className="explorer-panel-status">
             <div role="status">
               <strong>Unapplied changes</strong>
@@ -463,12 +485,7 @@ function PitchExplorerView({ hidden, context }: PitchExplorerViewProps) {
           </div>
         </form>
 
-        {searchError ? <div className="error-banner explorer-panel-status">
-          <p role="status">{searchError}</p>
-          {retryPitchSearch ? <button className="secondary-button" type="button" onClick={retryPitchSearch}>Retry search</button> : null}
-        </div> : null}
-
-        {!isSearching && appliedFilters && !hasSearchResults && !searchError ? (
+        {hasCompletedPitchSearch && !isSearching && appliedFilters && !hasSearchResults && !searchError ? (
           <>
             <div className="focused-empty-notice">
               No pitches matched the applied search.
@@ -478,7 +495,7 @@ function PitchExplorerView({ hidden, context }: PitchExplorerViewProps) {
           </>
         ) : null}
 
-        {isSearching ? <LoadingSkeleton label="Loading pitch results" /> : null}
+        {isSearching && !hasSearchResults ? <LoadingSkeleton label="Loading pitch results" /> : null}
         {hasSearchResults ? (
           <div className="research-tablist" role="tablist" aria-label="Explorer results">
             {tabs.map(([tab, label], index) => (
@@ -641,7 +658,7 @@ function PitchExplorerView({ hidden, context }: PitchExplorerViewProps) {
             />
         ) : null}
         </section>
-        {!appliedFilters && !isSearching && !searchError ? (
+        {!waitingForLinkedPitcher && !appliedFilters && !isSearching && !searchError ? (
             <div className="empty-state">
               <p>
                 {selectedExplorerPitcher()

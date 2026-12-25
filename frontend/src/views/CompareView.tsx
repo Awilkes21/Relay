@@ -120,6 +120,8 @@ function CompareView({ hidden, context }: CompareViewProps) {
     openComparePitcherProfile,
     compareProfileAction,
     compareError,
+    waitingForLinkedPitcher,
+    retryCompareSearch,
     comparison,
     searchFiltersPitcherName,
     comparisonName,
@@ -587,7 +589,13 @@ function CompareView({ hidden, context }: CompareViewProps) {
             </header>
           ) : null}
 
-          {hasUnappliedComparison ? <div className="explorer-panel-status">
+          {compareError ? <div className="error-banner explorer-panel-status">
+            <p role="status">{compareError}</p>
+            {retryCompareSearch ? <button className="secondary-button" type="button" onClick={retryCompareSearch}>Retry comparison</button> : null}
+          </div> : null}
+          {comparison && isComparing ? <p className="route-pending-status" role="status">Updating comparison. Showing the previous results.</p> : null}
+
+          {comparison && hasUnappliedComparison ? <div className="explorer-panel-status">
             <div role="status"><strong>Unapplied changes</strong><p>Results and links still use the applied comparison.</p></div>
             <button className="secondary-button" type="button" onClick={discardCompareEdits}>Discard edits</button>
           </div> : null}
@@ -892,10 +900,9 @@ function CompareView({ hidden, context }: CompareViewProps) {
             </div>
           </form>
 
-          {compareError ? <div className="error-banner">{compareError}</div> : null}
-          {isComparing ? <LoadingSkeleton label="Loading comparison" metricCount={6} /> : null}
+          {isComparing && !comparison ? <LoadingSkeleton label="Loading comparison" metricCount={6} /> : null}
 
-          {!isComparing && comparison ? (
+          {comparison ? (
             <>
               {!isFocusedResult && hasBothSamples ? <div className="compare-section-index focus-scroll-target" id="relay-compare-section-index" tabIndex={-1} role="group" aria-label="Jump to comparison section">
                 {sectionKeys.map(section => {
@@ -1165,6 +1172,17 @@ function CompareView({ hidden, context }: CompareViewProps) {
                         "relay-comparison.csv",
                         visiblePitchTypes.map((pitchType) => ({
                           pitch_type: pitchType,
+                          period_1_pitcher_id: comparison.pitcher_id,
+                          period_1_pitcher: resultFirstPitcher ? formatPersonName(resultFirstPitcher.player_name) : "",
+                          period_1_start: comparison.period_a.start,
+                          period_1_end: comparison.period_a.end,
+                          period_2_pitcher_id: comparison.period_b.pitcher_id ?? comparison.pitcher_id,
+                          period_2_pitcher: resultSecondPitcher ? formatPersonName(resultSecondPitcher.player_name)
+                            : !resultCompareFilters.b_pitcher_id && resultFirstPitcher ? formatPersonName(resultFirstPitcher.player_name) : "",
+                          period_2_start: comparison.period_b.start,
+                          period_2_end: comparison.period_b.end,
+                          pitch_type_filter: comparison.filters.pitch_type ?? "all",
+                          batter_side_filter: comparison.filters.batter_hand ?? "both",
                           period_1_pitch_count: pitchCount("a", pitchType),
                           period_2_pitch_count: pitchCount("b", pitchType),
                           period_1_usage: comparison.period_a.metrics.pitch_usage[pitchType]?.rate,
@@ -1630,7 +1648,7 @@ function CompareView({ hidden, context }: CompareViewProps) {
                 </section>
               ) : null}
             </>
-          ) : !isComparing && !compareError ? (
+          ) : !waitingForLinkedPitcher && !isComparing && !compareError ? (
             <div className="empty-state bordered-empty">
               <p>
                 {isFocusedResult

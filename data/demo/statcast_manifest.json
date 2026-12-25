@@ -223,7 +223,7 @@
       2025,
       2026
     ],
-    "source_path": "data\\merged_dec14.parquet"
+    "source_path": "data/merged_dec14.parquet"
   },
   "game_types": "source_subset",
   "generated_at": "2026-12-14T17:29:55.264204+00:00",
@@ -325,7 +325,7 @@
       "status": "ok"
     }
   ],
-  "manifest_path": "data\\demo\\statcast_manifest.json",
-  "output_path": "data\\demo\\statcast.parquet",
+  "manifest_path": "data/demo/statcast_manifest.json",
+  "output_path": "statcast.parquet",
   "replace": true
 }

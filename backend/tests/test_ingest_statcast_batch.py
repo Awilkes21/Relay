@@ -1,3 +1,5 @@
+import json
+import shutil
 import sys
 import tempfile
 import unittest
@@ -23,9 +25,34 @@ from ingest_statcast_batch import (
     unique_preserving_order,
     write_manifest,
 )
+from prepare_demo_cache import write_manifest as write_demo_manifest
+from app.db.statcast import get_statcast_cache_metadata
 
 
 class IngestStatcastBatchTests(unittest.TestCase):
+    def test_demo_manifest_matches_parquet_after_moving_snapshot(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            bundle = Path(temp_dir) / "bundle"
+            bundle.mkdir()
+            parquet_path = bundle / "statcast.parquet"
+            manifest_path = bundle / "statcast_manifest.json"
+            with duckdb.connect() as connection:
+                connection.execute(
+                    "COPY (SELECT 605400 AS pitcher, 'Nola, Aaron' AS player_name, "
+                    "DATE '2024-04-01' AS game_date, 'FF' AS pitch_type, 'R' AS game_type) "
+                    f"TO '{parquet_path.as_posix()}' (FORMAT PARQUET)"
+                )
+            write_demo_manifest(
+                parquet_path, manifest_path, source_path=Path("data/statcast.parquet"),
+                pitcher_ids=[605400], seasons=[2024], max_pitches_per_pitcher_season=0,
+            )
+            self.assertEqual(json.loads(manifest_path.read_text(encoding="utf-8"))["output_path"], parquet_path.name)
+            installed = Path(temp_dir) / "installed"
+            shutil.move(str(bundle), str(installed))
+            metadata = get_statcast_cache_metadata(installed / parquet_path.name, installed / manifest_path.name)
+            self.assertTrue(metadata["source"].startswith("manifest"))
+            self.assertEqual(metadata["pitch_count"], 1)
+
     def test_unique_preserving_order(self):
         self.assertEqual(unique_preserving_order([1, 2, 1, 3, 2]), [1, 2, 3])
 

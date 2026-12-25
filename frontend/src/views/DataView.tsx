@@ -1,6 +1,6 @@
 import type { CachedPitcher, CacheMetadataResponse } from "../api";
 import PitcherIndex from "../components/PitcherIndex";
-import CoverageMatrix from "../components/CoverageMatrix";
+import CoverageMatrix, { type CoverageReturn } from "../components/CoverageMatrix";
 import { formatPitchTypeWithCode } from "../pitchTypes";
 import { formatCoverageRate } from "../statcastLabels";
 
@@ -18,6 +18,8 @@ type DataViewProps = {
   onOpenPitcherSeason: (pitcher: CachedPitcher, season: string) => void;
   onOpenTeamSeason: (team: string, season: string) => void;
   coverageRevision: number;
+  coverageReturn: CoverageReturn | null;
+  onLeaveCoverage: (scope: CoverageReturn) => void;
   metadataError: string | null;
 };
 
@@ -49,6 +51,8 @@ export default function DataView({
   onOpenPitcherSeason,
   onOpenTeamSeason,
   coverageRevision,
+  coverageReturn,
+  onLeaveCoverage,
   metadataError,
 }: DataViewProps) {
   const seasons = cacheMetadata?.seasons ?? [];
@@ -69,15 +73,17 @@ export default function DataView({
       </div>
 
       {metadataError ? <p className="error-banner" role="status">{metadataError}</p> : null}
-      <dl className="coverage-facts">
+      {!cacheMetadata && !metadataError && isRefreshing ? <p className="route-pending-status" role="status">Loading snapshot details...</p> : null}
+      {cacheMetadata ? <dl className="coverage-facts">
         <div><dt>Pitches</dt><dd>{count(cacheMetadata?.pitch_count)}</dd></div>
         <div><dt>Pitchers</dt><dd>{count(cacheMetadata?.pitcher_count)}</dd></div>
         <div><dt>Game dates</dt><dd>{cacheMetadata?.first_game_date && cacheMetadata.last_game_date ? `${formatDate(cacheMetadata.first_game_date)} to ${formatDate(cacheMetadata.last_game_date)}` : "-"}</dd></div>
         <div><dt>Seasons</dt><dd>{seasons.join(", ") || "-"}</dd></div>
-      </dl>
+      </dl> : null}
 
       <CoverageMatrix pitchers={pitchers} pitchersUnavailable={pitcherIndexUnavailable} pitchersLoading={isRefreshing}
-        revision={coverageRevision} onPitcher={onOpenPitcherSeason} onTeam={onOpenTeamSeason} />
+        revision={coverageRevision} returnTo={coverageReturn} onLeave={onLeaveCoverage}
+        onPitcher={onOpenPitcherSeason} onTeam={onOpenTeamSeason} />
 
       <section className="coverage-quality" aria-labelledby="coverage-quality-title">
         <h3 id="coverage-quality-title">Field completeness</h3>

@@ -1,8 +1,8 @@
 # Frontend development log
 
-Branch: `new-frontend`. The baseline checkpoint is `0dd755c`. Work is local; do not push or deploy.
+Branch policy: `main` is the application; `demo` adds the curated snapshot. The redesign baseline checkpoint is `0dd755c`. Work is local; do not push or deploy.
 
-Latest local preview: `http://127.0.0.1:8040/` (production build against the local Statcast cache, built-in query parser).
+Latest local preview: `http://127.0.0.1:8041/` (production build against the local Statcast cache, built-in query parser).
 
 ## Baseline verified in the preceding pass
 
@@ -74,9 +74,15 @@ Latest local preview: `http://127.0.0.1:8040/` (production build against the loc
 
 - Route-wide review after the club and index work: Home and Data Coverage bound rendered pitcher rows, Profile/Compare/Teams share rate definitions, and Explorer/Data Coverage share completeness precision. Reviewed all seven route states at three widths in both themes and opened the changed analytical details. See the [breadth checkpoint](frontend-audit.md#sitewide-breadth-checkpoint).
 
+- Route-wide loading and recovery review: exercised each view while pending and on primary-request failure. Linked Profile, Explorer and Compare wait for the pitcher index without false empty states. Compare retries the exact request and linked section; rerun results stay visible and recovery buttons sit above the filters. Data Coverage can render the season matrix while snapshot facts are still pending. See [the recovery checkpoint](frontend-audit.md#loading-and-recovery-checkpoint).
+
+- Route-wide handoff review: Ask no-match suggestions survive opening Explorer; Profile retains the selected pitch and year when Explorer opens in a new tab; club drilldowns keep their target after a failed fetch; and Coverage restores its filters and cell focus on Back. See [the handoff checkpoint](frontend-audit.md#cross-view-handoff-checkpoint).
+
+- Route-wide statistical scope review: corrected hidden restrictions and year drift in Explorer, stale shared-season drafts and ambiguous CSV provenance in Compare, and unsupported club scope in Ask. See [the scope checkpoint](frontend-audit.md#statistical-scope-checkpoint).
+
 ## Next audits
 
-- Start each pass with a walk across all seven route states. Next prioritize a cold-start and recovery comparison across Home/Ask, Profile season selection, Explorer filter application, Compare setup, and Teams/Coverage, before any individual component polish.
+- Start each future pass with all seven route states. Prioritize issues that change the meaning of results or impede completing a research workflow.
 
 - Test native assistive technology where available, starting with Narrator or NVDA reading an Ask answer and the trend selection. Verify OS high-contrast separately from Chromium forced-colors emulation.
 - Benchmark the team directory and roster search with a substantially larger real cache when one is available. The demo and expanded browser fixture verify interaction and layout, not full-cache performance.
@@ -86,4 +92,4 @@ Latest local preview: `http://127.0.0.1:8040/` (production build against the loc
 - Build and run the targeted unit and browser tests.
 - Examine desktop and phone screenshots, in light and dark mode.
 - Check real-data semantics, deep links, browser history, and failure paths for changed workflows.
-- Record findings and next actions here before creating a local Git checkpoint.
+- Record findings and next actions here. Create a Git checkpoint only when requested.

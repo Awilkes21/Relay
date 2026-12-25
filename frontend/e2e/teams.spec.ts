@@ -132,6 +132,22 @@ test('team directory, profile links and an Explorer drilldown retain the club an
   await expect(page.locator('.team-summary')).toContainText('3,030');
 });
 
+test('a failed club drilldown keeps the intended Explorer scope on reload', async ({ page }) => {
+  await page.goto(toronto);
+  const explore = page.getByRole('link', { name: 'Explore Kevin Gausman for TOR' });
+  await expect(explore).toBeVisible();
+  await page.route('**/pitches?*', route => route.fulfill({ status: 503 }), { times: 1 });
+  await explore.click();
+  await expect(page.getByRole('button', { name: 'Retry search' })).toBeVisible();
+  const { searchParams } = new URL(page.url());
+  expect(Object.fromEntries(searchParams)).toMatchObject({
+    view: 'explorer', pitcher_id: '592332', team: 'TOR', season: '2025',
+  });
+  await page.reload();
+  await expect(page.locator('.explorer-search-bar')).toContainText('Toronto Blue Jays');
+  await expect(page.locator('.explorer-search-bar')).toContainText('3,030 pitches');
+});
+
 test('club table sorting and monthly rates match the cached sample', async ({ page, request }) => {
   await page.goto('/?view=teams&team=PHI&season=2025');
   const table = page.locator('.team-pitchers');

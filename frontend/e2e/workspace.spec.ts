@@ -324,6 +324,17 @@ test('an ambiguous question stays editable and is not saved as a successful sear
   await expect(page.locator('.profile-arsenal-row.is-active')).toContainText('Splitter');
 });
 
+test('Ask does not present a full season as a requested club stint', async ({ page }) => {
+  await page.goto('/');
+  const question = 'Show Kevin Gausman pitch movement for Toronto in 2026';
+  const input = page.getByPlaceholder('e.g. Gausman splitters');
+  await input.fill(question);
+  await page.getByRole('button', { name: 'Ask Relay', exact: true }).click();
+  await expect(page.getByText(/Ask recognized a pitching club.*In Teams, choose the club and season/)).toBeVisible();
+  await expect(input).toHaveValue(question);
+  await expect(page.getByRole('link', { name: 'Open Full Explorer' })).toHaveCount(0);
+});
+
 test('an understood question with no pitches offers recovery instead of an empty chart', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 800 });
   await page.goto('/');
@@ -341,6 +352,11 @@ test('an understood question with no pitches offers recovery instead of an empty
   await expect(answer.locator('.home-answer-content')).toBeHidden();
   await answer.getByRole('button', { name: 'Expand answer' }).click();
   await expect(answer.locator('.home-answer-content')).toBeVisible();
+  await answer.getByRole('button', { name: 'Open Full Explorer' }).click();
+  await expect(page.getByText('No pitches matched the applied search.', { exact: true })).toBeVisible();
+  await expect(page.locator('.no-results-suggestions:visible')).toContainText('Try this instead');
+  await page.goBack();
+  await expect(input).toBeVisible();
   await page.reload();
   await expect(page.locator('.query-library-button').filter({ hasText: 'Gerrit Cole heatmap 2025' })).toContainText('No data matched');
   await input.fill('Gerrit Cole heatmap 2025');
@@ -372,7 +388,7 @@ test('season changes keep an existing pitch and trend expansion closes', async (
 test('browser Back and Forward restore data, not just filters', async ({ page }) => {
   await page.goto(profile);
   await expect(page.locator('.profile-arsenal-row.is-active')).toContainText('Splitter');
-  await page.getByRole('button', { name: 'Open Explorer', exact: true }).click();
+  await page.getByRole('link', { name: 'Open Explorer', exact: true }).click();
   await expect(page.locator('.collapsed-search-bar')).toContainText('2025');
   await expect(page.locator('.collapsed-search-bar')).toContainText('Splitter');
   await expect(page.getByRole('heading', { name: 'Pitch Explorer', exact: true })).toBeVisible();

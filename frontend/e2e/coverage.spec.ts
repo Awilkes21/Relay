@@ -33,3 +33,28 @@ test('mobile coverage keeps the name and selected season visible without sideway
   const table = matrix.getByRole('region', { name: 'Season coverage table' });
   expect(await table.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
 });
+
+test('Back from a club restores the filtered coverage matrix and active season cell', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 850 });
+  await page.goto('/?view=data');
+  const matrix = page.getByRole('region', { name: 'Coverage by season' });
+  const byTeam = matrix.getByRole('button', { name: 'By team' });
+  const search = matrix.getByRole('searchbox');
+  const season = matrix.getByRole('combobox', { name: 'Coverage season' });
+  await byTeam.click();
+  await search.fill('Toronto');
+  await season.selectOption('2025');
+  const club = matrix.getByRole('link', { name: 'Open Toronto Blue Jays, 2025, 3,030 pitches' });
+  await club.focus();
+  await club.press('Enter');
+  await expect(page.locator('.team-summary')).toContainText('3,030');
+  await page.goBack();
+  await expect(byTeam).toHaveAttribute('aria-pressed', 'true');
+  await expect(search).toHaveValue('Toronto');
+  await expect(season).toHaveValue('2025');
+  await expect(club).toBeFocused();
+  await page.goForward();
+  await expect(page.locator('.team-summary')).toContainText('3,030');
+  await page.goBack();
+  await expect(club).toBeFocused();
+});

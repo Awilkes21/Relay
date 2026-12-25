@@ -1,27 +1,38 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { getTeamCoverage, type CachedPitcher, type TeamCoverage } from "../api";
 import { teamName } from "../teams";
 import { displayPitcherName } from "../pitcherNames";
 import { profileHref, teamHref } from "../routes";
 import ResearchLink from "./ResearchLink";
 
+export type CoverageReturn = {
+  unit: "pitchers" | "teams";
+  query: string;
+  year: number | null;
+  href: string;
+};
+
 type Props = {
   pitchers: CachedPitcher[];
   pitchersUnavailable: boolean;
   pitchersLoading: boolean;
   revision: number;
+  returnTo: CoverageReturn | null;
+  onLeave: (scope: CoverageReturn) => void;
   onPitcher: (pitcher: CachedPitcher, season: string) => void;
   onTeam: (team: string, season: string) => void;
 };
 
-export default function CoverageMatrix({ pitchers, pitchersUnavailable, pitchersLoading, revision, onPitcher, onTeam }: Props) {
-  const [unit, setUnit] = useState<"pitchers" | "teams">("pitchers");
+export default function CoverageMatrix({ pitchers, pitchersUnavailable, pitchersLoading, revision, returnTo, onLeave, onPitcher, onTeam }: Props) {
+  const [unit, setUnit] = useState<CoverageReturn["unit"]>(returnTo?.unit ?? "pitchers");
   const [teamCoverage, setTeamCoverage] = useState<Awaited<ReturnType<typeof getTeamCoverage>> | null>(null);
   const teams: TeamCoverage[] | null = teamCoverage?.results ?? null;
   const [error, setError] = useState("");
   const [attempt, setAttempt] = useState(0);
-  const [query, setQuery] = useState("");
-  const [phoneYear, setPhoneYear] = useState<number | null>(null);
+  const [query, setQuery] = useState(returnTo?.query ?? "");
+  const [phoneYear, setPhoneYear] = useState<number | null>(returnTo?.year ?? null);
+  const matrix = useRef<HTMLElement>(null);
+  const pendingCell = useRef(returnTo?.href);
   useEffect(() => {
     const controller = new AbortController();
     setError("");
@@ -58,8 +69,18 @@ export default function CoverageMatrix({ pitchers, pitchersUnavailable, pitchers
   const phoneSeason = phoneYear && years.includes(phoneYear) ? phoneYear : years[0];
   const matching = rows.filter(row => `${row.name} ${row.id}`.toLowerCase().includes(query.trim().toLowerCase()));
 
+  useEffect(() => {
+    if (!pendingCell.current) return;
+    const link = [...(matrix.current?.querySelectorAll<HTMLAnchorElement>(".coverage-cell") ?? [])]
+      .find(cell => cell.getAttribute("href") === pendingCell.current && cell.getClientRects().length > 0);
+    if (!link) return;
+    pendingCell.current = undefined;
+    const active = document.activeElement;
+    if (active === document.body || active?.id === "workspace-content") link.focus();
+  }, [rows, unit, query, phoneSeason]);
+
   return (
-    <section className="coverage-matrix" aria-labelledby="coverage-seasons-title">
+    <section ref={matrix} className="coverage-matrix" aria-labelledby="coverage-seasons-title">
       <div className="research-section-heading">
         <div>
           <h3 id="coverage-seasons-title">Coverage by season</h3>
@@ -116,10 +137,14 @@ export default function CoverageMatrix({ pitchers, pitchersUnavailable, pitchers
                 <th scope="row">{row.name}</th>
                 {years.map(year => {
                   const value = row.years.get(year);
+                  const href = value === undefined ? null : row.href(year);
                   return <td key={year} className={year === phoneSeason ? "is-phone-year" : ""}>
-                    {value !== undefined ? <ResearchLink className="coverage-cell" href={row.href(year)}
+                    {href !== null && value !== undefined ? <ResearchLink className="coverage-cell" href={href}
                       aria-label={`Open ${row.name}, ${year}${value == null ? "" : `, ${value.toLocaleString("en-US")} pitches`}`}
-                      onOpen={() => row.open(year)}>{value == null ? "View" : value.toLocaleString("en-US")}</ResearchLink>
+                      onOpen={() => {
+                        onLeave({ unit, query, year: phoneSeason ?? null, href });
+                        row.open(year);
+                      }}>{value == null ? "View" : value.toLocaleString("en-US")}</ResearchLink>
                     : <><span aria-hidden="true">-</span><span className="sr-only">Not cached</span></>}
                   </td>;
                 })}

@@ -6,21 +6,7 @@ type LoadingSkeletonProps = {
 function LoadingSkeleton({ label, metricCount = 5 }: LoadingSkeletonProps) {
   return (
     <div className="loading-skeleton-stack" role="status" aria-label={label}>
-      <span
-        style={{
-          position: "absolute",
-          width: 1,
-          height: 1,
-          padding: 0,
-          margin: -1,
-          overflow: "hidden",
-          clipPath: "inset(50%)",
-          whiteSpace: "nowrap",
-          border: 0,
-        }}
-      >
-        {label}
-      </span>
+      <p className="route-pending-status">{label}...</p>
       <section className="skeleton-panel" aria-hidden="true">
         <div className="skeleton-line skeleton-line--title" />
         <div className="skeleton-metric-grid">

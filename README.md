@@ -74,7 +74,8 @@ The frontend reads `VITE_API_URL`; if unset, it defaults to `http://localhost:80
 
 ### 3. Use Demo Data
 
-For a portfolio/demo setup, install the curated demo cache:
+The `demo` branch includes a curated snapshot. With no active cache, the app uses
+that snapshot automatically. To install it as the active cache instead:
 
 ```powershell
 cd backend
@@ -88,7 +89,8 @@ cd backend
 python scripts\prepare_demo_cache.py --install
 ```
 
-The app reads the active cache from `data/statcast.parquet`.
+The app prefers the active cache at `data/statcast.parquet`. Check out `main` for
+the app without a bundled dataset.
 
 ### 4. Ingest Sample Data
 
@@ -144,7 +146,9 @@ python scripts\ingest_statcast_batch.py `
 
 ## Production Demo
 
-Relay can be deployed as a single Docker web service for a portfolio demo. The production image builds the frontend, serves it from FastAPI, and uses the committed `data/demo` cache when no local active cache exists.
+Relay can be deployed as a single Docker web service for a portfolio demo.
+Build and deploy from `demo` to include the curated snapshot. Use `main`
+for the same application with a separately provided cache.
 
 Local production check:
 

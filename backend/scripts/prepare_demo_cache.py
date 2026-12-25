@@ -116,10 +116,12 @@ def write_manifest(
     max_pitches_per_pitcher_season: int,
 ) -> None:
     cache_summary = summarize_parquet(parquet_path)
+    # The default cache and manifest travel together into the Docker image.
+    output_path = parquet_path.name if parquet_path.parent.resolve() == manifest_path.parent.resolve() else parquet_path.as_posix()
     manifest = {
         "generated_at": datetime.now(timezone.utc).isoformat(),
-        "output_path": str(parquet_path),
-        "manifest_path": str(manifest_path),
+        "output_path": output_path,
+        "manifest_path": manifest_path.as_posix(),
         "date_range": {
             "start": cache_summary.get("first_game_date"),
             "end": cache_summary.get("last_game_date"),
@@ -127,7 +129,7 @@ def write_manifest(
         "game_types": "source_subset",
         "replace": True,
         "demo": {
-            "source_path": str(source_path),
+            "source_path": source_path.as_posix(),
             "pitcher_ids": pitcher_ids,
             "seasons": seasons,
             "max_pitches_per_pitcher_season": max_pitches_per_pitcher_season or None,

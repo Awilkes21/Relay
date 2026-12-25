@@ -1,5 +1,17 @@
 import { test, expect } from '@playwright/test';
 
+test('Profile can open its season and selected pitch in a new Explorer tab', async ({ page, context }) => {
+  await page.goto('/?view=profile&pitcher_id=592332&season=2025&pitch_type=FS');
+  const explorer = page.getByRole('link', { name: 'Open Explorer', exact: true });
+  await expect(explorer).toHaveAttribute('href', /view=explorer.*pitcher_id=592332.*season=2025.*pitch_type=FS/);
+  const [opened] = await Promise.all([context.waitForEvent('page'), explorer.click({ modifiers: ['ControlOrMeta'] })]);
+  try {
+    await expect(opened.locator('.explorer-search-bar')).toContainText('Splitter');
+    await expect(opened.locator('.explorer-search-bar')).toContainText('2025');
+    await expect(page.locator('.profile-arsenal-row.is-active')).toContainText('Splitter');
+  } finally { await opened.close(); }
+});
+
 test('workspace navigation can open a new tab on the applied research scope', async ({ page, context }) => {
   await page.goto('/?view=explorer&pitcher_name=Kevin+Gausman&season=2025&pitch_type=FS&mode=whiffs&tab=locations');
   await expect(page.getByRole('tab', { name: 'Locations' })).toHaveAttribute('aria-selected', 'true');

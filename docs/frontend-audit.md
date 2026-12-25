@@ -72,6 +72,46 @@ Reviewed all seven states side by side before this checkpoint and recaptured the
 
 Keep future passes route-wide: check all seven states first, rank shared friction above small component tweaks, and recapture affected workflows after each pass.
 
+## Loading and recovery checkpoint
+
+Held the primary request for each view, then failed it deliberately. Captured all seven views in both states at 360, 768 and 1440 px (`test-results/recovery-breadth-after`). This checks interface behavior under controlled delays, not real Render cold-start latency.
+
+| View | Observed behavior and correction |
+| --- | --- |
+| Home | Pitcher index stays separate from Ask and announces pending coverage or failure. The shell remains navigable. |
+| Pitcher Profile | A deep link no longer asks the user to choose the pitcher while the index is pending. Once the index is ready, the season skeleton has a visible label and a failed season retains its selection for retry. |
+| Explorer | Pending links no longer report zero matches. Submitted reruns keep the prior results in view. On failure the retry is above the filters. |
+| Compare | Pending links no longer ask for dates already supplied. Reruns keep the previous result and applied URL until success. Retry preserves the attempted dates, mode and requested section. |
+| Teams | The directory shows a labeled loading state and has its own coverage retry; it does not require the pitcher index. |
+| Club profile | The club name and season stay in view while its result loads. Its failure is separate from the directory. |
+| Data Coverage | Loading snapshot facts no longer display blank totals. A usable season matrix stays available while metadata is pending. |
+
+On phones the original Compare and Explorer recovery banners landed below long setup forms, and an initial failure showed an unapplied-change warning without a loaded result. The updated screenshots put retry in the first viewport and reserve the warning for an existing result. Browser tests also gate requests to distinguish pending, failed and successful loads rather than relying on a fixed delay.
+
+An independent review found three additional races. A reset cancels the queued linked search; an unreadable comparison cannot replace the applied URL; and discarding an in-flight rerun prevents a late failure from reviving that draft. Explorer still allows users to discard edits after a completed zero-match search.
+
+## Cross-view handoff checkpoint
+
+Revisited Home, Pitcher Profile, Explorer, Compare, Teams, club profiles, and Data Coverage at 360, 768, and 1440 px in both themes. The 42 route captures had no document overflow or page errors; representative views were checked for control placement and whether the active scope was visible.
+
+| Handoff | Result |
+| --- | --- |
+| Ask to Explorer | A completed zero-match answer keeps its notice and suggestions in the full view. Verified with Gerrit Cole's uncached 2025 heatmap. |
+| Profile to Explorer and Compare | The Explorer link opens the same season and pitch in the current or a new tab; Back restores the originating profile. Compare still uses the last two games for the selected pitch. |
+| Explorer to club and Profile | Existing links preserve the applied filters instead of an unsaved edit. The club view and full Season Profile remain separate destinations. |
+| Club to Explorer | A first-request 503 keeps pitcher, club and year in the URL; a reload returned the same 3,030 cached Toronto pitches for Gausman in 2025. |
+| Coverage to Profile/club | Back restores grouping, search and phone season. When the original cell returns and the user has not moved focus, it becomes the active control again. Checked a keyboard activation and repeated Back/Forward. |
+
+## Statistical scope checkpoint
+
+Revisited all seven route states at 360, 768 and 1440 px in both themes (42 captures; no document overflow or runtime errors). Opened the Ask club warning, the Explorer result and the Compare date draft at each width to inspect what the user actually sees.
+
+- Ask recognizes explicit pitching-club phrases it cannot execute and points to Teams rather than showing an apparently club-specific result that includes other clubs. Verified with a real multi-club Gausman season. The question remains editable.
+- Explorer keeps the applied count and location restrictions visible during edits, shows the date range even when there is a season filter, and opens the matching club season only when a single year is known. Verified a three-pitch Toronto subset in 2024, the full season at the destination, Back, and a multi-year search with no misleading season link.
+- Changing the shared season in Compare drafts both pitchers' actual cached periods; it does not rewrite the existing results. Custom intervals are still supported. Comparison CSV rows identify both pitchers, periods and shared filters alongside the metrics, so the sign and provenance of a delta are readable outside Relay.
+
+Verified on the production build with 148 Playwright scenarios (including mobile reflow and automated accessibility), 99 frontend unit tests, and 94 backend tests including the relocated snapshot test. Browser automation is not a substitute for native assistive-technology checks. The larger-cache benchmark and full native screen-reader pass remain follow-up work.
+
 ## Reproduce screenshots
 
 Run from `frontend` against the local production preview. Outputs in `test-results` are ignored. Omit `SNAPSHOT_VIEWPORT_ONLY` for full-page captures; omit `SNAPSHOT_SIZES` to include the 1280 px laptop size as well.

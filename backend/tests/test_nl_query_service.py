@@ -13,6 +13,7 @@ PITCHERS = [
     {"pitcher": 694973, "player_name": "Skenes, Paul"},
     {"pitcher": 605400, "player_name": "Nola, Aaron"},
     {"pitcher": 694297, "player_name": "Skubal, Tarik"},
+    {"pitcher": 592332, "player_name": "Gausman, Kevin"},
 ]
 
 
@@ -264,6 +265,51 @@ class NaturalLanguageQueryServiceTests(unittest.TestCase):
                 "focus": "movement",
             },
         )
+
+    def test_explicit_pitching_club_scope_returns_no_args(self):
+        cases = [
+            "Show Kevin Gausman pitch movement for Toronto in 2026",
+            "Show Gausman movement for Toronto only",
+            "Gausman movement for the Toronto Blue Jays in 2026",
+            "Show Gausman sliders with TOR",
+            "Show Gausman's profile with the Blue Jays",
+            "Show Gausman's arsenal on the Blue Jays in 2026",
+            "Compare Gausman for Baltimore in 2017 vs 2018",
+            "Compare Gausman for Toronto and Skubal for Detroit in 2026",
+        ]
+        for query in cases:
+            with self.subTest(query=query):
+                result = self.parser().parse(query)
+
+                self.assertEqual(result.args, {})
+                self.assertIn("Ask recognized a pitching club", " ".join(result.warnings))
+
+    def test_does_not_infer_pitching_club_from_other_mentions(self):
+        suffixes = [
+            "",
+            "against the Blue Jays",
+            "vs Toronto",
+            "in Toronto",
+            "for New York",
+            "for Toronto fans",
+            "for Torontonians",
+            "for the made-up club",
+        ]
+        for suffix in suffixes:
+            with self.subTest(suffix=suffix):
+                result = self.parser().parse(f"Gausman pitch movement {suffix} in 2026")
+
+                self.assertEqual(result.skill, "summarize_movement")
+                self.assertEqual(result.args, {
+                    "pitcher_name": "Kevin Gausman", "season": 2026, "focus": "movement",
+                })
+                self.assertEqual(result.warnings, [])
+
+    def test_keeps_kc_pitch_code_instead_of_guessing_a_club(self):
+        result = self.parser().parse("Gausman movement for KC in 2026")
+
+        self.assertEqual(result.args.get("pitch_type"), "KC")
+        self.assertEqual(result.warnings, [])
 
     def test_routes_profile_queries(self):
         result = self.parser().parse("show Skubal 2024 slider profile")

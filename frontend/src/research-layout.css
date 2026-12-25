@@ -253,6 +253,17 @@ table thead th, .table-wrap table thead th.numeric {
 .scope-team-link { color: var(--relay-primary); text-decoration: underline; text-underline-offset: 3px; }
 .cache-status.explorer-panel-status { margin-block: 12px 0; align-items: center; }
 .explorer-search-bar .explorer-scope-actions { display: flex; flex-wrap: wrap; column-gap: 6px; }
+.explorer-applied-restrictions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin: 3px 0 0;
+  padding: 0;
+  color: var(--relay-muted);
+  font-size: 12px;
+  list-style: none;
+  overflow-wrap: anywhere;
+}
 .explorer-profile-link { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
 .explorer-location-index { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px; scroll-margin-top: 12px; }
 .explorer-location-index button[aria-current="location"] { color: var(--relay-primary); background: var(--relay-primary-soft); border-color: var(--relay-primary); }

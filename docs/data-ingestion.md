@@ -20,7 +20,8 @@ The Parquet file is the actual pitch-level data cache. The manifest is metadata 
 
 ## Portfolio Demo Cache
 
-Relay can use a committed curated demo cache so the app opens with useful data immediately.
+The `demo` branch ships a curated snapshot so the app opens with data immediately.
+`main` omits the snapshot; an active local cache is never tracked on either branch.
 
 Build the demo artifacts from an existing local cache:
 

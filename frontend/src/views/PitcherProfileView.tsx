@@ -293,6 +293,7 @@ function PitcherProfileView({ hidden, context }: PitcherProfileViewProps) {
     profileLoadedSeasonCount,
     profileLoadingSeasonCount,
     profileError,
+    waitingForLinkedPitcher,
     retryProfileSeason,
     profileSummary,
     profileTotalPitchCount,
@@ -537,9 +538,10 @@ function PitcherProfileView({ hidden, context }: PitcherProfileViewProps) {
           />
         </label>
         <div className="form-actions">
-          <button className="secondary-button" disabled={!hasProfileData || isProfileLoading} onClick={openProfileInExplorer} type="button">
-            Open Explorer
-          </button>
+          {hasProfileData && !isProfileLoading && selectedPitcher ? <ResearchLink className="secondary-button explorer-profile-link"
+            href={explorerHref({ pitcher_id: String(selectedPitcher.pitcher), pitcher_name: formatPersonName(selectedPitcher.player_name),
+              season: activeSeason, pitch_type: profilePitchType })} onOpen={openProfileInExplorer}>Open Explorer</ResearchLink>
+            : <button className="secondary-button" disabled type="button">Open Explorer</button>}
           <button className="secondary-button" disabled={!hasProfileData || isProfileLoading} onClick={openProfileInCompare} type="button">
             {selectedTrendGameCount >= 2 ? "Compare last two games" : "Choose comparison period"}
           </button>
@@ -933,7 +935,7 @@ function PitcherProfileView({ hidden, context }: PitcherProfileViewProps) {
             <button className="secondary-button compact-action-button profile-section-return" type="button" onClick={() => jumpToProfileSection("profile-section-index")}>Profile sections</button>
           </section>
         </>
-      ) : !isProfileLoading && !profileError ? (
+      ) : !waitingForLinkedPitcher && !isProfileLoading && !profileError ? (
         <div className="empty-state profile-empty-state">
           <p>
             {selectedPitcher

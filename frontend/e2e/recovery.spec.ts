@@ -1,6 +1,110 @@
 import { expect, test, type Route } from '@playwright/test';
 
 const profile = '/?view=profile&pitcher_id=592332&season=2025&pitch_type=FS';
+const linkedExplorer = '/?view=explorer&pitcher_id=592332&season=2025&tab=log';
+const linkedCompare = '/?view=compare&pitcher_id=592332&a_start=2024-04-01&a_end=2024-06-01&b_start=2025-04-01&b_end=2025-06-01&section=period_tables';
+
+for (const [view, path, ready, misleading] of [
+  ['Profile', profile, '.profile-arsenal-row.is-active', 'Choose a cached pitcher to begin.'],
+  ['Explorer', linkedExplorer, '.table-disclosure-bar', 'No pitches matched the applied search.'],
+  ['Compare', linkedCompare, '.compare-result-header', "Choose two date ranges to compare a pitcher's profile."],
+]) {
+  test(`${view} distinguishes a pending or failed linked load from an empty result`, async ({ page }) => {
+    let attempt = 0;
+    let release!: () => void;
+    const pending = new Promise<void>(resolve => { release = resolve; });
+    await page.route('**/pitchers', async route => {
+      if (++attempt > 1) return route.continue();
+      await pending;
+      await route.fulfill({ status: 503 });
+    });
+    await page.goto(path);
+    try {
+      await expect(page.getByText('Loading the pitcher index for this link...')).toBeVisible();
+      await expect(page.getByText(misleading, { exact: true })).toHaveCount(0);
+    } finally { release(); }
+    const retry = page.getByRole('button', { name: 'Retry pitcher index' });
+    await expect(retry).toBeVisible();
+    await expect(page.getByText(misleading, { exact: true })).toHaveCount(0);
+    await retry.click();
+    await expect(page.locator(ready).first()).toBeVisible();
+  });
+}
+
+test('a failed linked comparison retries the requested section and periods', async ({ page }) => {
+  const requests: string[] = [];
+  await page.route('**/compare/pitcher?*', route => {
+    requests.push(route.request().url());
+    return requests.length === 1 ? route.fulfill({ status: 503 }) : route.continue();
+  });
+  await page.goto(linkedCompare);
+  const retry = page.getByRole('button', { name: 'Retry comparison' });
+  await expect(retry).toBeVisible();
+  await expect(page.getByText('Unapplied changes', { exact: true })).toHaveCount(0);
+  expect(await retry.evaluate(button => Boolean(button.compareDocumentPosition(document.querySelector('#compare-setup')!) & Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
+  await retry.press('Enter');
+  await expect(page.getByRole('group', { name: 'Period tables', exact: true })).toBeFocused();
+  expect(requests).toHaveLength(2);
+  expect(requests[1]).toBe(requests[0]);
+  await expect(page).toHaveURL(/section=period_tables/);
+});
+
+test('clearing an Explorer link cancels the queued search while the pitcher index loads', async ({ page }) => {
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  const requests: string[] = [];
+  page.on('request', request => {
+    if (new URL(request.url()).pathname === '/pitches') requests.push(request.url());
+  });
+  await page.route('**/pitchers', async route => { await pending; await route.continue(); });
+  await page.goto(linkedExplorer);
+  try {
+    await expect(page.getByText('Loading the pitcher index for this link...')).toBeVisible();
+    await page.getByRole('button', { name: 'Clear Filters', exact: true }).click();
+  } finally { release(); }
+  await expect(page).not.toHaveURL(/pitcher_id=/);
+  await page.getByRole('link', { name: 'Home', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Explore Kevin Gausman' })).toBeVisible();
+  await page.goBack();
+  await expect(page.getByText('Choose a pitcher to begin exploring cached Statcast pitches.')).toBeVisible();
+  expect(requests).toHaveLength(0);
+});
+
+test('a malformed or discarded comparison rerun cannot change the applied result', async ({ page }) => {
+  await page.goto(linkedCompare.replace('&section=period_tables', ''));
+  const result = page.getByRole('region', { name: 'Period comparison' });
+  await expect(result).toBeVisible();
+  const before = await result.innerText();
+  await page.getByRole('button', { name: 'Edit Comparison' }).click();
+  await page.getByRole('button', { name: 'Custom dates' }).click();
+  const form = page.locator('#compare-setup');
+  const end = form.locator('input[name=b_end]');
+  await end.fill('2025-05-18');
+  await page.route('**/compare/pitcher?*', route => route.fulfill({ json: {} }));
+  await form.getByRole('button', { name: 'Compare', exact: true }).click();
+  const retry = page.getByRole('button', { name: 'Retry comparison' });
+  await expect(retry).toBeVisible();
+  await expect(page).toHaveURL(/b_end=2025-06-01/);
+  await expect(result).toHaveText(before, { useInnerText: true });
+  await page.unroute('**/compare/pitcher?*');
+
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  await page.route('**/compare/pitcher?*', async route => {
+    await pending;
+    await route.fulfill({ status: 503 });
+  });
+  await retry.click();
+  try {
+    await expect(page.getByText('Updating comparison. Showing the previous results.')).toBeVisible();
+    await page.getByRole('button', { name: 'Discard edits' }).click();
+    await expect(end).toHaveValue('2025-06-01');
+  } finally { release(); }
+  await page.unrouteAll({ behavior: 'wait' });
+  await expect(retry).toHaveCount(0);
+  await expect(page).toHaveURL(/b_end=2025-06-01/);
+  await expect(result).toHaveText(before, { useInnerText: true });
+});
 
 test('a missing view module preserves navigation and a reload restores the linked research', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 800 });

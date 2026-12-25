@@ -68,6 +68,36 @@ test('the applied Explorer scope opens the right profile and Back restores the e
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
 });
 
+test('applied Explorer restrictions stay visible and open the club for the selected year', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  const path = '/?view=explorer&pitcher_id=592332&team=TOR&pitch_type=FS&count=0-2&location_filter=zone';
+  await page.goto(path + '&start_date=2024-04-01&end_date=2024-06-01');
+  const bar = page.locator('.explorer-search-bar');
+  const club = bar.getByRole('link', { name: 'Toronto Blue Jays (2024 season)' });
+  const restrictions = bar.getByRole('list', { name: 'Applied pitch restrictions' });
+  await expect(bar).toContainText('3 pitches');
+  await expect(restrictions.getByRole('listitem')).toHaveText(['Count: 0-2', 'Pitch Location: In Zone']);
+  await expect(club).toHaveAttribute('href', '?view=teams&team=TOR&season=2024');
+  await bar.getByRole('button', { name: 'Edit Search' }).click();
+  await page.getByRole('button', { name: 'Pitch Location: In Zone' }).click();
+  await expect(restrictions).toContainText('Pitch Location: In Zone');
+  await club.click();
+  await expect(page.getByRole('combobox', { name: 'Team season' })).toHaveValue('2024');
+  await expect(page.locator('.team-summary')).toContainText('2,868');
+  await page.goBack();
+  await expect(bar).toContainText('3 pitches');
+  await expect(restrictions).toContainText('Pitch Location: In Zone');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
+
+  await page.goto(path + '&start_date=2024-04-01&end_date=2025-06-01');
+  await expect(bar).toContainText('Toronto Blue Jays');
+  await expect(bar.getByRole('link', { name: /Toronto Blue Jays/ })).toHaveCount(0);
+  await page.goto(path + '&season=2024&start_date=2024-04-01&end_date=2024-06-01');
+  await expect(bar).toContainText('April 1, 2024 - June 1, 2024');
+  await expect(bar.getByRole('link', { name: 'Toronto Blue Jays', exact: true }))
+    .toHaveAttribute('href', '?view=teams&team=TOR&season=2024');
+});
+
 test('draft edits do not change the result, link, or export until applied', async ({ page, context }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   await page.goto(log);

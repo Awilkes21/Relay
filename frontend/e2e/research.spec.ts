@@ -159,8 +159,19 @@ test('draft comparison dates do not replace results or links until a successful 
   await expect(otherTab.locator('.compare-context')).toContainText('Kevin Gausman');
   await expect(otherTab).toHaveURL(/b_end=2025-06-01/);
   await otherTab.close();
-  await page.route('**/compare/pitcher?*', route => route.fulfill({ status: 503 }));
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  const fail = async (route: import('@playwright/test').Route) => {
+    await pending;
+    await route.fulfill({ status: 503 });
+  };
+  await page.route('**/compare/pitcher?*', fail);
   await form.getByRole('button', { name: 'Compare', exact: true }).click();
+  try {
+    await expect(page.getByText('Updating comparison. Showing the previous results.', { exact: true })).toBeVisible();
+    await expect(page.locator('.compare-context')).toContainText('Kevin Gausman');
+    await expect(page).toHaveURL(/b_end=2025-06-01/);
+  } finally { release(); }
   await expect(page.locator('.error-banner')).toBeVisible();
   await expect(page).toHaveURL(/b_end=2025-06-01/);
   await expect(page.locator('.compare-context')).toContainText('Kevin Gausman');
@@ -207,6 +218,21 @@ test('phone pitch changes fit in Mix and Shape without dropping full metrics', a
   await expect(table.getByRole('columnheader', { name: 'Mean velo (mph)' })).toBeVisible();
   await expect(table.getByRole('button', { name: 'Changeup', exact: true })).toHaveAttribute('aria-expanded', 'true');
   expect(await exportMetrics()).toBe(mixCsv);
+});
+
+test('matchup CSV identifies both applied samples and filters', async ({ page }) => {
+  await page.goto(compare + '&b_pitcher_id=694973&batter_hand=L&pitch_type=FF&section=comparison_table');
+  const button = page.getByRole('button', { name: 'Export CSV', exact: true });
+  const [download] = await Promise.all([page.waitForEvent('download'), button.click()]);
+  const [header, row] = (await readFile((await download.path())!, 'utf8')).split('\n');
+  const fields = Object.fromEntries(header.split(',').map((name, index) => [JSON.parse(name), JSON.parse(row.split(',')[index])]));
+  expect(fields).toMatchObject({
+    period_1_pitcher_id: '669373', period_1_pitcher: 'Tarik Skubal',
+    period_1_start: '2024-04-01', period_1_end: '2024-06-01',
+    period_2_pitcher_id: '694973', period_2_pitcher: 'Paul Skenes',
+    period_2_start: '2025-04-01', period_2_end: '2025-06-01',
+    pitch_type_filter: 'FF', batter_side_filter: 'L',
+  });
 });
 
 test('comparison drilldown requests only the visible raw sample and retries locally', async ({ page }) => {

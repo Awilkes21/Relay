@@ -100,6 +100,24 @@ LOCATION_QUESTION = re.compile(
     r"(?:locat(?:e[sd]?|ing)|throw(?:s|ing)?|pitch(?:es|ed|ing)?|put(?:s|ting)?|target(?:s|ed|ing)?)\b"
 )
 LOCATION_VIEW = re.compile(r"\b(?:strike zone|zone chart|location scatter|pitch locations?)\b")
+# Require a pitching-side phrase with a complete club alias. Omit KC, which is also a pitch code.
+PITCHING_CLUB_SCOPE = re.compile(
+    r"\b(?:(?:for|with) (?:the )?|on the )(?:"
+    r"athletics|oakland(?: athletics)?|atlanta(?: braves)?|braves|"
+    r"arizona(?: diamondbacks)?|diamondbacks|d-?backs|baltimore(?: orioles)?|orioles|"
+    r"boston(?: red sox)?|red sox|chicago (?:cubs|white sox)|cubs|white sox|"
+    r"cincinnati(?: reds)?|reds|cleveland(?: guardians)?|guardians|colorado(?: rockies)?|rockies|"
+    r"detroit(?: tigers)?|tigers|houston(?: astros)?|astros|kansas city(?: royals)?|royals|"
+    r"los angeles (?:angels|dodgers)|angels|dodgers|miami(?: marlins)?|marlins|"
+    r"milwaukee(?: brewers)?|brewers|minnesota(?: twins)?|twins|new york (?:mets|yankees)|mets|yankees|"
+    r"philadelphia(?: phillies)?|phillies|pittsburgh(?: pirates)?|pirates|san diego(?: padres)?|padres|"
+    r"seattle(?: mariners)?|mariners|san francisco(?: giants)?|giants|st\.? louis(?: cardinals)?|cardinals|"
+    r"tampa bay(?: rays)?|rays|texas(?: rangers)?|rangers|toronto(?: blue jays)?|blue jays|"
+    r"washington(?: nationals)?|nationals|nats|"
+    r"ath|oak|atl|az|ari|bal|bos|chc|cin|cle|col|cws|chw|det|hou|kcr|laa|lad|mia|mil|min|"
+    r"nym|nyy|phi|pit|sd|sdp|sea|sf|sfg|stl|tb|tbr|tex|tor|wsh|was"
+    r")(?=$|[,.!?;)]| (?:only|in|during|from|to|since|this|last|previous|prior|vs|versus|against|and|or|20\d{2})\b)"
+)
 SkillName = Literal[
     "search_pitches",
     "get_pitch_heatmap",
@@ -262,6 +280,12 @@ class RuleBasedQueryIntentParser:
                 "warnings": ["Enter a query to translate."],
                 "parser": "rule_based",
             })
+
+        if PITCHING_CLUB_SCOPE.search(normalized_query):
+            return SkillCall(skill=SEARCH_SKILL, warnings=[
+                "Ask recognized a pitching club in your question, but cannot filter by club yet. "
+                "In Teams, choose the club and season, then click Explore beside the pitcher."
+            ])
 
         skill = self._parse_skill(normalized_query)
         cached_pitchers = context.cached_pitchers if context else self.pitcher_provider()

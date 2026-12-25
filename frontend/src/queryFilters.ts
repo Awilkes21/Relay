@@ -5,6 +5,13 @@ export function samePitchFilters<T extends PitchFilters | CompareFilters>(left: 
   return [...keys].every(key => (left[key]?.toString() ?? "") === (right[key]?.toString() ?? ""));
 }
 
+export function singlePitchSeason({ season, single_game, start_date, end_date }: PitchFilters): string {
+  if (season) return season;
+  if (single_game) return single_game.slice(0, 4);
+  const startYear = start_date?.slice(0, 4);
+  return startYear && startYear === end_date?.slice(0, 4) ? startYear : "";
+}
+
 export function skillArgsToPitchFilters(args: RelaySkillCall["args"]): PitchFilters {
   const nextFilters: PitchFilters = {};
   [

@@ -47,6 +47,11 @@ In the UI this is displayed as `View`, for example `View: Heatmap`.
 
 Focused results stay on the Home page and show only the requested table/chart/summary. The user can then open the full Explorer or Compare workbench with the same filters already applied.
 
+Ask does not filter by pitching club. When it recognizes an explicit club phrase
+such as "for Toronto", it asks you to use Teams instead of silently returning
+the full pitcher result. Open the club and year in Teams, then use Explore next
+to the pitcher to start a club-scoped search.
+
 ## Examples
 
 Pitch search:
