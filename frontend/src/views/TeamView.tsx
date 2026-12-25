@@ -10,6 +10,7 @@ import { explorerHref, profileHref, type TeamScope } from "../routes";
 import { matchesTeamSearch, teamName } from "../teams";
 import { countLabel } from "../text";
 import { displayPitcherName, matchesPitcherName, normalizePitcherQuery } from "../pitcherNames";
+import { strikeRateDefinition, whiffRateDefinition } from "../statcastLabels";
 
 type Props = {
   scope: TeamScope;
@@ -265,7 +266,9 @@ export default function TeamView({ scope, onScopeChange, shareHref, onOpenPitche
                   </li>;
                 })}
               </ul>
-              <p className="team-source-note">{monthMetric === "pitch_count" ? "Coverage varies by month. A missing month is not a zero for the club's season." : "Rates are shares of cached pitches, not of swings. The mix of pitchers can change month to month."}</p>
+              <p className="team-source-note">{monthMetric === "pitch_count"
+                ? "Coverage varies by month. A missing month is not a zero for the club's season."
+                : `${monthMetric === "strike_rate" ? strikeRateDefinition : whiffRateDefinition} The mix of cached pitchers can change month to month.`}</p>
             </section>
           </div>
         </>

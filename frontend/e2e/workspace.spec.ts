@@ -397,6 +397,7 @@ test('profile compares the last two games for the selected season and pitch', as
 test('phone index offers direct actions, optional coverage and single-match Enter', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 800 });
   await page.goto('/');
+  await expect(page.getByRole('group', { name: 'Pitcher index pagination' })).toHaveCount(0);
   const field = page.getByRole('searchbox', { name: 'Find a pitcher' });
   await field.fill('gausman');
   const action = page.getByRole('button', { name: 'Compare Kevin Gausman' });
@@ -406,6 +407,60 @@ test('phone index offers direct actions, optional coverage and single-match Ente
   await page.getByLabel('Coverage columns').check();
   await expect(page.locator('.index-table').getByRole('columnheader', { name: /Latest game/ })).toBeVisible();
   await field.press('Enter');
+  await expect(page.locator('.profile-hero h3')).toContainText('Kevin Gausman');
+});
+
+test('a larger pitcher index pages the rendered rows without limiting search, sorting, or pins', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.route('**/pitchers', async route => {
+    const response = await route.fetch();
+    const payload = await response.json();
+    payload.results.push(...Array.from({ length: 1200 }, (_, i) => ({
+      ...payload.results[0], pitcher: 9000000 + i, player_name: `Fixture ${String(i).padStart(4, '0')}, Index`, pitch_count: 0,
+    })));
+    await route.fulfill({ response, json: payload });
+  });
+  await page.goto('/');
+  const index = page.getByRole('region', { name: 'Pitcher index' });
+  const pager = index.getByRole('group', { name: 'Pitcher index pagination' });
+  const status = pager.getByRole('status');
+  const pageSelect = pager.getByRole('combobox', { name: 'Pitcher index page' });
+  const next = pager.getByRole('button', { name: 'Next pitcher page' });
+  const rows = index.locator('tbody tr');
+  await expect(rows).toHaveCount(25);
+  await expect(status).toHaveText('1-25 of 1,212 matching pitchers');
+  await pageSelect.selectOption('47');
+  await next.press('Enter');
+  await expect(next).toBeFocused();
+  await expect(next).toBeDisabled();
+  await expect(status).toHaveText('1201-1212 of 1,212 matching pitchers');
+  await expect(rows).toHaveCount(12);
+  const pin = rows.first().getByRole('checkbox');
+  const pinnedName = await rows.first().locator('th').innerText();
+  await pin.check();
+  await index.getByRole('button', { name: 'Pinned (1)' }).click();
+  await expect(pager).toHaveCount(0);
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first()).toContainText(pinnedName);
+  await index.getByRole('button', { name: 'All pitchers' }).click();
+  await expect(pageSelect).toHaveValue('0');
+  await pageSelect.selectOption('48');
+  await page.setViewportSize({ width: 768, height: 900 });
+  const wrapper = index.locator('.index-table-wrap');
+  expect(await wrapper.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  const pitches = index.getByRole('button', { name: 'Pitches', exact: true });
+  await pitches.click();
+  await pitches.click();
+  await expect(pageSelect).toHaveValue('0');
+  await expect(rows.first().locator('th')).not.toContainText('Fixture');
+  await pageSelect.selectOption('48');
+  await page.setViewportSize({ width: 360, height: 800 });
+  const filter = index.getByRole('searchbox', { name: 'Find a pitcher' });
+  await filter.fill('ke gaus');
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first()).toContainText('Kevin Gausman');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
+  await filter.press('Enter');
   await expect(page.locator('.profile-hero h3')).toContainText('Kevin Gausman');
 });
 
@@ -527,6 +582,47 @@ test('profile analysis tabs preserve pitch and disclose rate methodology', async
   await page.getByText('Data & methodology', { exact: true }).click();
   await expect(page.locator('.methodology')).toContainText('not swings');
   await expect(page.getByRole('tabpanel', { name: 'Shape', exact: true })).toBeHidden();
+});
+
+test('Compare and club trends explain the same rates as the site-wide methodology', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.goto(compare);
+  const summary = page.getByText('Sample & rate notes', { exact: true });
+  await summary.press('Enter');
+  const notes = summary.locator('..');
+  await expect(notes).toContainText('all pitches, not swings');
+  await expect(notes).toContainText('Excludes missed bunts');
+  await expect(notes).toContainText('both plate location coordinates');
+  await page.getByText('Data & methodology', { exact: true }).press('Enter');
+  for (const paragraph of (await notes.locator('p').allTextContents()).slice(1)) {
+    await expect(page.locator('.methodology')).toContainText(paragraph);
+  }
+  await page.goto('/?view=teams&team=PHI&season=2025');
+  const months = page.getByRole('region', { name: 'Monthly pitching' });
+  await months.getByRole('button', { name: 'Whiffs / pitch' }).press('Enter');
+  await expect(months).toContainText('all pitches, not swings');
+  await months.getByRole('button', { name: 'Strike events / pitch' }).press('Enter');
+  await expect(months).toContainText('Excludes missed bunts');
+});
+
+test('Explorer and Data Coverage display the same precision for the same completeness rates', async ({ page }) => {
+  const metric = { key: 'spin', label: 'Spin', fields: ['release_spin_rate'], denominator: 'all_pitches', denominator_count: 2000, available_count: 1999, missing_count: 1, available_rate: .9995, missing_rate: .0005, missing_fields: [] };
+  await page.route('**/pitches/data-quality?*', route => route.fulfill({ json: { pitch_count: 2000, metrics: [metric] } }));
+  await page.route('**/cache/metadata', async route => {
+    const response = await route.fetch();
+    const data = await response.json();
+    data.data_quality.metrics = [metric];
+    await route.fulfill({ response, json: data });
+  });
+  await page.goto('/?view=explorer&pitcher_id=592332&season=2025');
+  const quality = page.locator('#relay-data-quality');
+  await quality.getByRole('button', { name: 'Expand data quality' }).click();
+  await expect(quality.getByText('>99.9%', { exact: true })).toBeVisible();
+  await expect(quality.getByText('<0.1% missing', { exact: true })).toBeVisible();
+  await page.getByRole('link', { name: /^Data coverage/ }).click();
+  const coverage = page.getByRole('table', { name: 'Field completeness' });
+  await expect(coverage.getByRole('row', { name: /^Spin/ })).toContainText('1,999 (>99.9%)');
+  await expect(coverage.getByRole('row', { name: /^Spin/ })).toContainText('1 (<0.1%)');
 });
 
 test('table presets expose contact metrics and preserve custom choices', async ({ page }) => {

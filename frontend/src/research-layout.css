@@ -122,6 +122,12 @@ table thead th, .table-wrap table thead th.numeric {
 .index-table :is(td,th) { height: 38px; padding-block: 7px; }
 .index-table .index-actions-heading { text-align: right; }
 .index-table thead th:nth-child(n+3) { text-align: right; }
+@media (min-width: 721px) and (max-width: 1100px) {
+  .index-table { min-width: 0; }
+  .index-table tbody th, .index-table thead th:nth-child(2) { min-width: 140px; }
+  .index-table :is(th,td) { padding-inline: 7px; }
+  .index-table .index-row-actions button { padding-inline: 5px; }
+}
 .coverage-quality-table tbody th { color: var(--relay-text); }
 .research-table-tools { flex-wrap: wrap; }
 .table-preset select, .column-picker summary { background: var(--relay-surface); color: var(--relay-secondary); }
@@ -235,7 +241,7 @@ table thead th, .table-wrap table thead th.numeric {
   min-height: 34px; border: 1px solid var(--relay-border); background: var(--relay-surface);
   color: var(--relay-text); padding: 4px 7px; border-radius: 4px;
 }
-.pitch-log-pages button:disabled { opacity: .45; cursor: default; }
+.pitch-log-pages button:is(:disabled, [aria-disabled="true"]) { opacity: .45; cursor: default; }
 .research-table--compact th, .research-table--compact td { padding-inline: 5px; }
 .research-table--compact th .table-sort-button { white-space: normal; }
 .team-controls {

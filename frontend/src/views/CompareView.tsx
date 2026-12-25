@@ -14,6 +14,7 @@ import { COMPARISON_NAME_LIMIT } from "../savedComparisons";
 import type { PeriodMetrics, PitcherCompareResponse, PitchResult, SavedComparison } from "../api";
 import { COMPARE_SAMPLE_LIMIT } from "../comparisonPeriods";
 import { compareSectionForTarget, type CompareSection } from "../routes";
+import { strikeRateDefinition as strikeEventsDefinition, whiffRateDefinition as whiffsDefinition, zoneRateDefinition } from "../statcastLabels";
 
 type CompareViewContext = Record<string, any> & {
   activeCompareFilterList: any[];
@@ -38,9 +39,6 @@ type CompareViewProps = {
   hidden: boolean;
   context: CompareViewContext;
 };
-
-const strikeEventsDefinition = "Called and swinging strikes, fouls, foul bunts, foul tips and balls in play / all pitches. Excludes missed bunts.";
-const whiffsDefinition = "Swinging strikes, including blocked strikes, and missed bunts / all pitches, not swings.";
 
 const comparisonSections = {
   summary: { label: "Summary", id: "relay-compare-summary" },
@@ -954,7 +952,7 @@ function CompareView({ hidden, context }: CompareViewProps) {
                       {[
                         { key: "strike_rate", label: "Strike events / pitch", definition: strikeEventsDefinition },
                         { key: "whiff_rate", label: "Whiffs / pitch", definition: whiffsDefinition },
-                        { key: "zone_rate", label: "Zone rate", definition: "Pitches inside a fixed zone (plate_x -0.83 to 0.83 ft, plate_z 1.5 to 3.5 ft) / pitches with both location coordinates." },
+                        { key: "zone_rate", label: "Zone rate", definition: zoneRateDefinition },
                       ].map((metric) => (
                         <tr key={metric.key}>
                           <th scope="row"><abbr title={metric.definition}>{metric.label}</abbr></th>
@@ -978,6 +976,9 @@ function CompareView({ hidden, context }: CompareViewProps) {
                     <details className="profile-methodology">
                       <summary>Sample &amp; rate notes</summary>
                       <p>Highlights require at least 10 pitches of that type in both samples. Pitch totals include pitches with missing measurements.</p>
+                      <p><strong>Strike events / pitch:</strong> {strikeEventsDefinition}</p>
+                      <p><strong>Whiffs / pitch:</strong> {whiffsDefinition}</p>
+                      <p><strong>Zone rate:</strong> {zoneRateDefinition}</p>
                     </details>
                   </>
                 )}
@@ -1429,7 +1430,8 @@ function CompareView({ hidden, context }: CompareViewProps) {
                         ),
                       },
                       {
-                        label: "Zone Rate",
+                        label: "Zone rate",
+                        definition: zoneRateDefinition,
                         period1: formatRate(
                           comparison.period_a.metrics.zone_rate_by_pitch_type[drilldownPitchType],
                         ),

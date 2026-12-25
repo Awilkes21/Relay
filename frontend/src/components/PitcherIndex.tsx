@@ -1,6 +1,8 @@
 import { useId, useMemo, useState } from "react";
 import type { CachedPitcher } from "../api";
 import { displayPitcherName, matchingPitchers } from "../pitcherNames";
+import { countLabel } from "../text";
+import Icon from "./Icon";
 
 type SortKey = "name" | "pitch_count" | "first_game_date" | "last_game_date";
 type Props = {
@@ -12,6 +14,7 @@ type Props = {
   onOpen: (pitcher: CachedPitcher, view: "profile" | "explorer" | "compare") => void;
 };
 const pinKey = "relay.pinnedPitchers";
+const PAGE_SIZE = 25;
 const displayName = displayPitcherName;
 function readPins(): number[] {
   try {
@@ -35,17 +38,36 @@ export default function PitcherIndex({ pitchers, loading, unavailable, pins, onT
   const [query, setQuery] = useState("");
   const [onlyPinned, setOnlyPinned] = useState(false);
   const [showCoverage, setShowCoverage] = useState(false);
+  const [page, setPage] = useState(0);
   const [sort, setSort] = useState<{ key: SortKey; direction: 1 | -1 }>({ key: "name", direction: 1 });
-  const rows = useMemo(() => matchingPitchers(pitchers, query).filter(pitcher => !onlyPinned || pins.includes(pitcher.pitcher)).sort((a, b) => {
+  const pinIds = useMemo(() => new Set(pins), [pins]);
+  const totalPitchCount = useMemo(() => pitchers.reduce((total, pitcher) => total + pitcher.pitch_count, 0), [pitchers]);
+  const pinnedCount = useMemo(() => pitchers.filter(pitcher => pinIds.has(pitcher.pitcher)).length, [pitchers, pinIds]);
+  const rows = useMemo(() => matchingPitchers(pitchers, query).filter(pitcher => !onlyPinned || pinIds.has(pitcher.pitcher)).sort((a, b) => {
     if (sort.key === "pitch_count") return (a.pitch_count - b.pitch_count) * sort.direction;
     const left = sort.key === "name" ? a.player_name : a[sort.key];
     const right = sort.key === "name" ? b.player_name : b[sort.key];
     return left.localeCompare(right) * sort.direction;
-  }), [pitchers, query, onlyPinned, pins, sort]);
+  }), [pitchers, query, onlyPinned, pinIds, sort]);
+  const pageCount = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
+  const currentPage = Math.min(page, pageCount - 1);
+  const start = currentPage * PAGE_SIZE;
+  const visibleRows = rows.slice(start, start + PAGE_SIZE);
+  const range = `${start + 1}-${start + visibleRows.length} of ${countLabel(rows.length, "matching pitcher")}`;
+
+  function setScope(pinned: boolean) {
+    if (pinned === onlyPinned) return;
+    setOnlyPinned(pinned);
+    setPage(0);
+  }
+
   function heading(key: SortKey, label: string) {
     const active = sort.key === key;
     return <th aria-sort={active ? sort.direction === 1 ? "ascending" : "descending" : "none"}>
-      <button className="table-sort-button" onClick={() => setSort({ key, direction: active && sort.direction === 1 ? -1 : 1 })} type="button">{label}<span aria-hidden="true">{active ? sort.direction === 1 ? " ↑" : " ↓" : " ↕"}</span></button>
+      <button className="table-sort-button" onClick={() => {
+        setSort({ key, direction: active && sort.direction === 1 ? -1 : 1 });
+        setPage(0);
+      }} type="button">{label}<span aria-hidden="true">{active ? sort.direction === 1 ? " \u2191" : " \u2193" : " \u2195"}</span></button>
     </th>;
   }
   if (!pitchers.length) return <section className="pitcher-index" aria-labelledby={headingId}>
@@ -55,24 +77,39 @@ export default function PitcherIndex({ pitchers, loading, unavailable, pins, onT
 
   return <section className="pitcher-index" aria-labelledby={headingId}>
     <div className="research-section-heading">
-      <div><h3 id={headingId}>Pitcher index</h3><span>{pitchers.length} pitchers / {pitchers.reduce((total, pitcher) => total + pitcher.pitch_count, 0).toLocaleString()} pitches in dataset</span></div>
+      <div><h3 id={headingId}>Pitcher index</h3><span>{countLabel(pitchers.length, "pitcher")} / {countLabel(totalPitchCount, "pitch")} in dataset</span></div>
       <div className="index-controls">
-        <label className="index-search"><span className="sr-only">Find a pitcher</span><input type="search" placeholder="Find a pitcher" value={query} onChange={(event) => setQuery(event.target.value)} onKeyDown={(event) => {
+        <label className="index-search"><span className="sr-only">Find a pitcher</span><input type="search" placeholder="Find a pitcher" value={query} onChange={(event) => {
+          setQuery(event.target.value);
+          setPage(0);
+        }} onKeyDown={(event) => {
           if (event.key === "Enter" && !event.nativeEvent.isComposing && query.trim() && rows.length === 1) onOpen(rows[0], "profile");
         }} /></label>
         <div className="research-segments" role="group" aria-label="Pitcher list scope">
-          <button aria-pressed={!onlyPinned} onClick={() => setOnlyPinned(false)} type="button">All pitchers</button>
-          <button aria-pressed={onlyPinned} onClick={() => setOnlyPinned(true)} type="button">Pinned ({pins.filter((id) => pitchers.some((pitcher) => pitcher.pitcher === id)).length})</button>
+          <button aria-pressed={!onlyPinned} onClick={() => setScope(false)} type="button">All pitchers</button>
+          <button aria-pressed={onlyPinned} onClick={() => setScope(true)} type="button">Pinned ({pinnedCount})</button>
         </div>
         <label className="index-coverage-toggle"><input type="checkbox" checked={showCoverage} onChange={(event) => setShowCoverage(event.target.checked)} />Coverage columns</label>
       </div>
     </div>
+    {pageCount > 1 ? <div className="pitch-log-pages" role="group" aria-label="Pitcher index pagination">
+      <span role="status">{range}</span>
+      <div>
+        <button className="icon-action-button" type="button" aria-label="Previous pitcher page" title="Previous pitcher page"
+          aria-disabled={currentPage === 0} onClick={() => { if (currentPage > 0) setPage(currentPage - 1); }}><Icon name="chevronLeft" /></button>
+        <select aria-label="Pitcher index page" value={currentPage} onChange={event => setPage(Number(event.target.value))}>
+          {Array.from({ length: pageCount }, (_, index) => <option key={index} value={index}>{index + 1} of {pageCount}</option>)}
+        </select>
+        <button className="icon-action-button" type="button" aria-label="Next pitcher page" title="Next pitcher page"
+          aria-disabled={currentPage === pageCount - 1} onClick={() => { if (currentPage < pageCount - 1) setPage(currentPage + 1); }}><Icon name="chevronRight" /></button>
+      </div>
+    </div> : null}
     <div className="table-wrap index-table-wrap">
       <table className={showCoverage ? "research-table index-table" : "research-table index-table index-table--compact"}>
         <caption className="sr-only">Cached pitcher coverage. Pitch counts represent available data, not performance rankings.</caption>
         <thead><tr><th className="pin-column"><span className="sr-only">Pinned</span></th>{heading("name", "Pitcher")}{heading("pitch_count", "Pitches")}{heading("first_game_date", "First game")}{heading("last_game_date", "Latest game")}<th className="index-actions-heading">Research</th></tr></thead>
-        <tbody>{rows.map((pitcher) => <tr key={pitcher.pitcher}>
-          <td className="pin-column"><input aria-label={`Pin ${displayName(pitcher.player_name)}`} type="checkbox" checked={pins.includes(pitcher.pitcher)} onChange={() => onTogglePin(pitcher.pitcher)} /></td>
+        <tbody>{visibleRows.map((pitcher) => <tr key={pitcher.pitcher}>
+          <td className="pin-column"><input aria-label={`Pin ${displayName(pitcher.player_name)}`} type="checkbox" checked={pinIds.has(pitcher.pitcher)} onChange={() => onTogglePin(pitcher.pitcher)} /></td>
           <th scope="row"><button className="player-link" title={`MLBAM ${pitcher.pitcher}`} onClick={() => onOpen(pitcher, "profile")} type="button">{displayName(pitcher.player_name)}</button></th>
           <td className="numeric">{pitcher.pitch_count.toLocaleString()}</td><td className="numeric">{pitcher.first_game_date}</td><td className="numeric">{pitcher.last_game_date}</td>
           <td className="index-row-actions"><button aria-label={`Explore ${displayName(pitcher.player_name)}`} onClick={() => onOpen(pitcher, "explorer")} type="button">Explore</button><button aria-label={`Compare ${displayName(pitcher.player_name)}`} onClick={() => onOpen(pitcher, "compare")} type="button">Compare</button></td>
@@ -80,6 +117,6 @@ export default function PitcherIndex({ pitchers, loading, unavailable, pins, onT
       </table>
       {!rows.length ? <div className="index-empty" role="status">{onlyPinned ? "No pinned pitchers match this search." : "No pitchers match this search."}</div> : null}
     </div>
-    <div className="table-footnote"><span>{rows.length} of {pitchers.length} pitchers</span><span>Statcast / Curated coverage, not complete MLB leaderboards</span></div>
+    <div className="table-footnote"><span role={pageCount === 1 && !!rows.length ? "status" : undefined}>{rows.length.toLocaleString("en-US")} of {countLabel(pitchers.length, "pitcher")}</span><span>Statcast / Curated coverage, not complete MLB leaderboards</span></div>
   </section>;
 }

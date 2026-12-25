@@ -56,6 +56,22 @@ Compared all three palettes on Home, Pitcher Profile and a loaded Compare result
 
 The five comprehensive passes above were density, interaction, statistical visualization, accessibility and cross-page consistency. Each used a browser review and made at least one correction after inspection. The route inventory and palette trials cover all actual destinations and the three compared themes. The final review still leaves native screen-reader playback and OS high-contrast testing as distinct follow-up work; the Firefox run covers zoom and the named interactions, not the entire Chromium suite.
 
+## Sitewide breadth checkpoint
+
+Reviewed all seven states side by side before this checkpoint and recaptured them after the changes at 360, 768 and 1440 px in both themes (42 captures per build). The final `test-results/sitewide-breadth-after/audit.json` reports no page-wide overflow or runtime errors. The initial-screen captures were supplemented with opened Compare notes, club rate trends, and Explorer completeness details.
+
+| View | Outcome and next worthwhile check |
+| --- | --- |
+| Home | Pagination limits the index to 25 rendered rows without narrowing the search or sort. The 1,212-row browser fixture dropped from 4,848 row controls to 100; the real 12-pitcher demo has no pager. |
+| Pitcher Profile | Rate explanations use the same definitions as Compare and Teams. Next compare first-season and partial-season readiness against the normal loaded case. |
+| Explorer | Completeness uses the same one-decimal precision and near-zero thresholds as Data Coverage. Next check elapsed time and user feedback across a deliberately slow edit-and-apply workflow. |
+| Compare | Sample and rate notes now explain each denominator without relying on hover. Next compare the empty, loading and loaded comparison setup at phone width. |
+| Teams | Directory remains a compact, searchable list, with the same season carried into club details. Revisit the season navigation alongside Data Coverage. |
+| Club profile | Monthly explanations follow the selected rate and retain the changing-sample warning. Filtering pitchers still does not change the aggregate. |
+| Data Coverage | Uses the same scoped availability formatting as Explorer and the same bounded pitcher index as Home. A full MLB-sized real cache is still needed for a backend scale benchmark. |
+
+Keep future passes route-wide: check all seven states first, rank shared friction above small component tweaks, and recapture affected workflows after each pass.
+
 ## Reproduce screenshots
 
 Run from `frontend` against the local production preview. Outputs in `test-results` are ignored. Omit `SNAPSHOT_VIEWPORT_ONLY` for full-page captures; omit `SNAPSHOT_SIZES` to include the 1280 px laptop size as well.

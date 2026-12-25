@@ -72,7 +72,11 @@ Latest local preview: `http://127.0.0.1:8040/` (production build against the loc
 - Native 200% audit now runs in Firefox as well as Chrome. Both engines fit eight view states in each theme, keep all Pitch Log sort controls visible when tabbed, restore the Strike Zone focus on Back, and focus the Pitch changes section from Compare's index. Chromium forced-colors now also underlines the active Compare section and Explorer location panel independently of their backgrounds.
 - Team directory accepts common alternate codes and punctuation-free search, announces result counts, and can open a unique match with Enter. Club lists of eight or more pitchers can be filtered by name without changing totals, charts, or club scope. Verified live Arizona and Toronto links and a larger browser-only roster fixture. Reviewed 320, 768 and 1280 px (`frontend/test-results/club-discovery-visual`).
 
+- Route-wide review after the club and index work: Home and Data Coverage bound rendered pitcher rows, Profile/Compare/Teams share rate definitions, and Explorer/Data Coverage share completeness precision. Reviewed all seven route states at three widths in both themes and opened the changed analytical details. See the [breadth checkpoint](frontend-audit.md#sitewide-breadth-checkpoint).
+
 ## Next audits
+
+- Start each pass with a walk across all seven route states. Next prioritize a cold-start and recovery comparison across Home/Ask, Profile season selection, Explorer filter application, Compare setup, and Teams/Coverage, before any individual component polish.
 
 - Test native assistive technology where available, starting with Narrator or NVDA reading an Ask answer and the trend selection. Verify OS high-contrast separately from Chromium forced-colors emulation.
 - Benchmark the team directory and roster search with a substantially larger real cache when one is available. The demo and expanded browser fixture verify interaction and layout, not full-cache performance.

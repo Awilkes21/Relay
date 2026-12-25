@@ -2,6 +2,7 @@ import type { CachedPitcher, CacheMetadataResponse } from "../api";
 import PitcherIndex from "../components/PitcherIndex";
 import CoverageMatrix from "../components/CoverageMatrix";
 import { formatPitchTypeWithCode } from "../pitchTypes";
+import { formatCoverageRate } from "../statcastLabels";
 
 type DataViewProps = {
   cacheMetadata: CacheMetadataResponse | null;
@@ -30,14 +31,6 @@ function formatBytes(value: number | null | undefined) {
     unitIndex += 1;
   }
   return `${size.toFixed(unitIndex === 0 ? 0 : 1)} ${units[unitIndex]}`;
-}
-
-function qualityRate(value: number | null) {
-  if (value === null) return "-";
-  const percent = value * 100;
-  if (percent > 0 && percent < 0.1) return "<0.1%";
-  if (percent < 100 && percent > 99.9) return ">99.9%";
-  return `${percent.toFixed(1)}%`;
 }
 
 const count = (value: number | null | undefined) => value?.toLocaleString() ?? "-";
@@ -95,8 +88,8 @@ export default function DataView({
               <tbody>{qualityMetrics.map((metric) => (
                 <tr key={metric.key}>
                   <th scope="row">{metric.label}</th>
-                  <td>{count(metric.available_count)} <span>({qualityRate(metric.available_rate)})</span></td>
-                  <td>{count(metric.missing_count)} <span>({qualityRate(metric.missing_rate)})</span></td>
+                  <td>{count(metric.available_count)} <span>({formatCoverageRate(metric.available_rate)})</span></td>
+                  <td>{count(metric.missing_count)} <span>({formatCoverageRate(metric.missing_rate)})</span></td>
                   <td>{count(metric.denominator_count)} <span>{metric.denominator === "balls_in_play" ? "balls in play" : "pitches"}</span></td>
                 </tr>
               ))}</tbody>

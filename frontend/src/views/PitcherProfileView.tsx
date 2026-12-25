@@ -19,6 +19,7 @@ import { countLabel } from "../text";
 import { velocityRank } from "../velocityReference";
 import { explorerHref, type TeamScope } from "../routes";
 import { teamName } from "../teams";
+import { whiffRateDefinition as whiffMethodology, strikeRateDefinition as strikeMethodology, zoneRateDefinition as zoneMethodology, hardHitRateDefinition as hardContactMethodology } from "../statcastLabels";
 
 type PitcherProfileViewContext = Record<string, any> & {
   pitchers: CachedPitcher[];
@@ -41,10 +42,6 @@ type PitcherProfileViewProps = {
 const analysisViews = ["Shape", "Outcomes", "Tracking"] as const;
 type AnalysisView = typeof analysisViews[number];
 type ArsenalSortKey = "pitchType" | "count" | "usage" | "velocity" | "spin" | "ivb" | "hb" | "strikes" | "whiffs" | "rank";
-const whiffMethodology = "Events swinging_strike, swinging_strike_blocked, and missed_bunt divided by all pitches, not swings.";
-const strikeMethodology = "Strike events: called_strike, foul, foul_bunt, foul_tip, hit_into_play, hit_into_play_no_out, hit_into_play_score, swinging_strike, swinging_strike_blocked; divided by all pitches. Includes contact in play; excludes missed_bunt.";
-const zoneMethodology = "In-zone pitches divided by pitches with tracked plate location.";
-const hardContactMethodology = "Contact with launch_speed at least 95 mph divided by all tracked contact (launch_speed is not null), not restricted to balls-in-play descriptions.";
 const numericStyle = { textAlign: "right", fontVariantNumeric: "tabular-nums" } as const;
 
 function profileSummaryPitchRows(summary: ProfileSummaryResponse | null) {

@@ -15,6 +15,7 @@ import { formatPitchType, formatPitchTypeWithCode } from "../pitchTypes";
 import { countLabel, pitchSampleLabel } from "../text";
 import type { ExplorerLocationPanel, ExplorerTab, TeamScope } from "../routes";
 import { teamName } from "../teams";
+import { formatCoverageRate } from "../statcastLabels";
 
 const tabs = [
   ["overview", "Overview"],
@@ -184,17 +185,6 @@ function PitchExplorerView({ hidden, context }: PitchExplorerViewProps) {
 
   function disclosureIcon(isCollapsed: boolean) {
     return <Icon name={isCollapsed ? "chevronRight" : "chevronDown"} />;
-  }
-
-  function formatQualityRate(value: number | null | undefined) {
-    if (value === null || value === undefined) return "-";
-
-    const percent = value * 100;
-    if (percent === 0 || percent === 100) return `${percent.toFixed(0)}%`;
-    if (percent < 0.1) return "<0.1%";
-    if (percent > 99.9) return ">99.9%";
-    if (percent < 1 || percent > 99) return `${percent.toFixed(1)}%`;
-    return `${percent.toFixed(0)}%`;
   }
 
   function qualityScopeLabel(scope: string) {
@@ -600,7 +590,7 @@ function PitchExplorerView({ hidden, context }: PitchExplorerViewProps) {
               {dataQualityMetrics.map((metric) => (
                 <div className="data-quality-card" key={metric.key}>
                   <span>{metric.label}</span>
-                  <strong>{formatQualityRate(metric.available_rate)}</strong>
+                  <strong>{formatCoverageRate(metric.available_rate)}</strong>
                   <small>
                     {metric.available_count} of {metric.denominator_count}{" "}
                     {qualityScopeLabel(metric.denominator)} available
@@ -608,7 +598,7 @@ function PitchExplorerView({ hidden, context }: PitchExplorerViewProps) {
                   {metric.missing_fields.length > 0 ? (
                     <small>Missing column: {metric.missing_fields.join(", ")}</small>
                   ) : (
-                    <small>{formatQualityRate(metric.missing_rate)} missing</small>
+                    <small>{formatCoverageRate(metric.missing_rate)} missing</small>
                   )}
                 </div>
               ))}
