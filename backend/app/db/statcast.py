@@ -16,6 +16,7 @@ LEGACY_STATCAST_PARQUET = DATA_DIR / "statcast_sample.parquet"
 STATCAST_VIEW_NAME = "statcast_pitches"
 RAW_STATCAST_VIEW_NAME = "_raw_statcast_pitches"
 FIELDING_TEAM_SQL = "CASE inning_topbot WHEN 'Top' THEN home_team WHEN 'Bot' THEN away_team END"
+BALL_IN_PLAY_SQL = "description IN ('hit_into_play', 'hit_into_play_no_out', 'hit_into_play_score')"
 UNKNOWN_PITCH_TYPES = frozenset({"", "unknown", "unkown", "un"})
 DATA_QUALITY_METRICS = (
     {
@@ -128,11 +129,7 @@ def table_columns(connection: Any, table_name: str = STATCAST_VIEW_NAME) -> set[
 def data_quality_report(connection: Any) -> dict[str, Any]:
     columns = table_columns(connection)
     total_count = int(connection.execute(f"SELECT count(*) FROM {STATCAST_VIEW_NAME}").fetchone()[0])
-    batted_ball_condition = (
-        "description IN ('hit_into_play', 'hit_into_play_no_out', 'hit_into_play_score')"
-        if "description" in columns
-        else "FALSE"
-    )
+    batted_ball_condition = BALL_IN_PLAY_SQL if "description" in columns else "FALSE"
 
     metrics: list[dict[str, Any]] = []
     for metric in DATA_QUALITY_METRICS:

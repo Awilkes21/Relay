@@ -1,7 +1,12 @@
+import asyncio
+import csv
 import sys
 import unittest
+from io import StringIO
 from pathlib import Path
 from unittest.mock import patch
+
+import duckdb
 
 try:
     from fastapi.testclient import TestClient
@@ -12,6 +17,7 @@ except (ModuleNotFoundError, RuntimeError) as exc:
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(BACKEND_DIR))
 
+from app.api.pitches import PITCH_FIELDS
 from app.main import app
 
 
@@ -178,31 +184,73 @@ class PitchesApiTests(unittest.TestCase):
         self.assertEqual(get_summary.call_args.args[0]["season"], 2024)
         self.assertEqual(get_summary.call_args.args[0]["pitch_type"], "FF")
 
-    def test_export_pitches_disables_limit_and_returns_csv(self):
-        row = {
-            "game_date": "2024-04-01",
-            "player_name": "Example Pitcher",
-            "pitcher": 605400,
-            "pitch_type": "FF",
-            "release_speed": 97.5,
-        }
-
-        with patch(
-            "app.api.pitches.search_pitches",
-            return_value={"total_count": 1, "results": [row]},
-        ) as search:
-            response = TestClient(app).get(
-                "/pitches/export",
-                params={"pitcher_id": 605400, "season": 2024, "limit": 1},
-            )
+    def test_export_returns_every_match_in_order_across_csv_batches(self):
+        with duckdb.connect() as connection:
+            connection.execute("""
+                CREATE VIEW statcast_pitches AS SELECT * FROM (VALUES
+                    (DATE '2026-04-03', 'Example, Pat', 605400, 97.50),
+                    (DATE '2026-04-02', 'Other, Sam', 123456, 95.20),
+                    (DATE '2026-04-01', 'Example, Pat', 605400, NULL)
+                ) AS t(game_date, player_name, pitcher, release_speed)
+            """)
+            with (
+                patch("app.services.pitch_query_service.statcast_connection", return_value=connection),
+                patch("app.services.pitch_query_service.EXPORT_BATCH_SIZE", 1),
+            ):
+                response = TestClient(app).get(
+                    "/pitches/export",
+                    params={"pitcher_id": 605400, "result_order": "oldest", "limit": 1},
+                )
 
         self.assertEqual(response.status_code, 200)
         self.assertIn("text/csv", response.headers["content-type"])
-        self.assertIn("game_date", response.text.splitlines()[0])
-        self.assertIn("2024-04-01", response.text)
-        search.assert_called_once()
-        self.assertEqual(search.call_args.args[0]["limit"], None)
-        self.assertIn("select_fields", search.call_args.kwargs)
+        self.assertEqual(response.headers["content-disposition"], 'attachment; filename="relay-pitches.csv"')
+        reader = csv.DictReader(StringIO(response.text))
+        self.assertEqual(reader.fieldnames, PITCH_FIELDS)
+        rows = list(reader)
+        self.assertEqual([row["game_date"] for row in rows], ["2026-04-01", "2026-04-03"])
+        self.assertEqual(rows[0]["player_name"], "Example, Pat")
+        self.assertEqual(rows[0]["batter_name"], "")
+        self.assertEqual([row["release_speed"] for row in rows], ["", "97.5"])
+
+    def test_empty_export_has_only_the_header(self):
+        with duckdb.connect() as connection:
+            connection.execute("CREATE VIEW statcast_pitches AS SELECT CURRENT_DATE AS game_date WHERE FALSE")
+            with patch("app.services.pitch_query_service.statcast_connection", return_value=connection):
+                response = TestClient(app).get("/pitches/export")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.text, ",".join(PITCH_FIELDS) + "\r\n")
+
+    def test_export_reports_missing_cache_before_streaming(self):
+        with patch("app.services.pitch_query_service.statcast_connection", side_effect=FileNotFoundError("missing cache")):
+            response = TestClient(app).get("/pitches/export")
+
+        self.assertEqual(response.status_code, 404)
+        self.assertEqual(response.json(), {"detail": "missing cache"})
+
+    def test_export_disconnect_closes_batches_without_draining_them(self):
+        def batches():
+            for i in range(50):
+                yield [(i,)]
+            self.fail("The disconnected export was drained")
+
+        async def receive():
+            await sent.wait()
+            return {"type": "http.disconnect"}
+
+        async def send(message):
+            if message["type"] == "http.response.body":
+                sent.set()
+
+        sent = asyncio.Event()
+        scope = {"type": "http", "method": "GET", "path": "/pitches/export", "headers": [], "query_string": b""}
+        stream = batches()
+        with patch("app.api.pitches.iter_pitch_export_batches", return_value=stream):
+            asyncio.run(asyncio.wait_for(app(scope, receive, send), timeout=5))
+
+        self.assertTrue(sent.is_set())
+        self.assertIsNone(next(stream, None))
 
     def test_get_profile_pitches_requires_pitcher_and_season_and_disables_limit(self):
         row = {

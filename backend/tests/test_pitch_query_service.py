@@ -1,7 +1,9 @@
 import sys
 import tempfile
 import unittest
+from contextlib import closing
 from pathlib import Path
+from unittest.mock import patch
 
 import duckdb
 
@@ -10,14 +12,44 @@ BACKEND_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(BACKEND_DIR))
 
 from app.services.pitch_query_service import (
+    EXPORT_BATCH_SIZE,
     _build_pitch_heatmap_query,
     _build_pitch_query,
     _duckdb_string_literal,
+    get_pitch_data_quality,
     get_pitch_heatmap,
+    iter_pitch_export_batches,
 )
 
 
 class PitchQueryServiceTests(unittest.TestCase):
+    def test_quality_counts_only_balls_in_play_not_all_events_or_tracked_contact(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "sample.parquet"
+            with duckdb.connect() as connection:
+                connection.execute("""
+                    CREATE TABLE pitches AS SELECT *, 'FF' AS pitch_type, 0 AS plate_x, 2 AS plate_z,
+                        0 AS pfx_x, 0 AS pfx_z, 2000 AS release_spin_rate, 45 AS arm_angle FROM (VALUES
+                        ('swinging_strike', 'strikeout', NULL, NULL),
+                        ('foul', NULL, 81, 55),
+                        ('hit_into_play', 'field_out', NULL, NULL),
+                        ('hit_into_play_no_out', 'single', 87, 9),
+                        ('hit_into_play_score', 'home_run', 103, 26)
+                    ) AS t(description, events, launch_speed, launch_angle)
+                """)
+                connection.execute(f"COPY pitches TO '{path.as_posix()}' (FORMAT PARQUET)")
+
+            def metric(filters):
+                quality = get_pitch_data_quality(filters, path)
+                return next(item for item in quality["metrics"] if item["key"] == "batted_ball")
+
+            all_pitches = metric({})
+            self.assertEqual(all_pitches["denominator_count"], 3)
+            self.assertEqual(all_pitches["available_count"], 2)
+            strikeouts = metric({"events": "strikeout"})
+            self.assertEqual(strikeouts["denominator_count"], 0)
+            self.assertIsNone(strikeouts["available_rate"])
+
     def test_builds_parameterized_query_for_supported_filters(self):
         query, params = _build_pitch_query(
             {
@@ -71,6 +103,24 @@ class PitchQueryServiceTests(unittest.TestCase):
 
         self.assertEqual(query, "SELECT * FROM statcast_pitches ORDER BY game_date DESC")
         self.assertEqual(params, [])
+
+    def test_export_fetches_on_demand_and_releases_connection_on_early_close(self):
+        with (
+            patch("app.services.pitch_query_service.statcast_connection") as connect,
+            patch("app.services.pitch_query_service.table_columns", return_value={"game_date"}),
+        ):
+            connection = connect.return_value.__enter__.return_value
+            cursor = connection.execute.return_value
+            cursor.fetchmany.side_effect = [[("2026-04-01",)], [("2026-04-02",)], []]
+            with closing(iter_pitch_export_batches({"limit": 1, "result_order": "random"}, ["game_date"])) as batches:
+                self.assertEqual(next(batches), [("2026-04-01",)])
+                connection.execute.assert_called_with("SELECT game_date FROM statcast_pitches ORDER BY random()", [])
+                cursor.fetchmany.assert_called_once_with(EXPORT_BATCH_SIZE)
+                cursor.fetchall.assert_not_called()
+                connect.return_value.__exit__.assert_not_called()
+
+            connect.return_value.__exit__.assert_called_once()
+            cursor.fetchmany.assert_called_once()
 
     def test_builds_query_for_count_group(self):
         query, params = _build_pitch_query({"count_group": "ahead", "limit": 25})

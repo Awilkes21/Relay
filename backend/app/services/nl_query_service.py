@@ -1,5 +1,6 @@
 import os
 import re
+import unicodedata
 from datetime import date
 from typing import Any, Literal, Protocol
 
@@ -30,6 +31,14 @@ PITCH_TYPE_ALIASES = {
     "slider": "SL",
     "sweepers": "ST",
     "sweeper": "ST",
+    "slow curve": "CS",
+    "slow curves": "CS",
+    "slow curveball": "CS",
+    "slow curveballs": "CS",
+    "pitchout": "PO",
+    "pitchouts": "PO",
+    "pitch out": "PO",
+    "pitch outs": "PO",
     "curveballs": "CU,KC",
     "curveball": "CU,KC",
     "curves": "CU,KC",
@@ -220,34 +229,54 @@ def _normalize(value: str) -> str:
     return re.sub(r"\s+", " ", value.lower().replace("_", " ")).strip()
 
 
+def _name_key(value: str) -> str:
+    folded = unicodedata.normalize("NFD", value.lower())
+    folded = "".join(ch for ch in folded if not unicodedata.combining(ch))
+    folded = re.sub(r"['\u2019.]", "", folded)
+    return " ".join(re.findall(r"[^\W_]+", folded))
+
+
 def _unique_pitcher_match(query: str, pitchers: list[dict[str, Any]]) -> str | None:
-    normalized_query = _normalize(query)
-    if not normalized_query:
+    # Strip possessives before folding punctuation inside names such as O'Brien.
+    key = _name_key(re.sub(r"['\u2019]s\b", "", query, flags=re.IGNORECASE))
+    if not key:
         return None
 
+    words = set(key.split())
+    phrase = f" {key} "
     candidates: list[tuple[int, str]] = []
     mentioned_surnames: set[str] = set()
     for pitcher in pitchers:
-        raw_name = str(pitcher.get("player_name") or "")
-        display_name = display_player_name(raw_name)
-        normalized_display = _normalize(display_name)
-        tokens = normalized_display.split()
-        if tokens and re.search(rf"\b{re.escape(tokens[-1])}\b", normalized_query):
-            mentioned_surnames.add(tokens[-1])
+        raw = str(pitcher.get("player_name") or "")
+        display = display_player_name(raw)
+        full = _name_key(display)
+        tokens = full.split()
+        if not tokens:
+            continue
+        surname = tokens[-2] if len(tokens) > 1 and tokens[-1] in {"jr", "sr", "ii", "iii"} else tokens[-1]
+        if surname in words:
+            mentioned_surnames.add(surname)
 
-        if normalized_display and re.search(rf"\b{re.escape(normalized_display)}\b", normalized_query):
-            candidates.append((4, display_name))
-        elif any(re.search(rf"\b{re.escape(token)}\b", normalized_query) for token in tokens if len(token) > 2):
-            candidates.append((2, display_name))
-        elif any(token.startswith(normalized_query) for token in tokens if len(normalized_query) > 2):
-            candidates.append((1, display_name))
+        if f" {full} " in phrase or ("," in raw and f" {_name_key(raw)} " in phrase):
+            candidates.append((4, display))
+        elif any(token in words for token in tokens if len(token) > 2):
+            candidates.append((2, display))
+        elif len(key) > 2 and any(token.startswith(key) for token in tokens):
+            candidates.append((1, display))
 
-    if not candidates or len(mentioned_surnames) > 1:
+    if not candidates:
         return None
-
     top_score = max(score for score, _ in candidates)
-    top_names = sorted({name for score, name in candidates if score == top_score})
-    return top_names[0] if len(top_names) == 1 else None
+    winners = [name for score, name in candidates if score == top_score]
+    if len(winners) != 1:
+        return None
+    # "Ryan Walker" includes two surnames in a large roster. Reject only
+    # additional surnames outside a unique full name, e.g. "Ryan Walker and Skubal".
+    if top_score == 4 and not mentioned_surnames.issubset(_name_key(winners[0]).split()):
+        return None
+    if top_score != 4 and len(mentioned_surnames) > 1:
+        return None
+    return winners[0]
 
 
 class RuleBasedQueryIntentParser:
@@ -319,7 +348,7 @@ class RuleBasedQueryIntentParser:
 
         common_filters = self._parse_common_filters(normalized_query)
         args.update(common_filters)
-        if skill == SEARCH_SKILL and pitcher_name and self._should_open_profile(normalized_query, common_filters):
+        if skill == SEARCH_SKILL and pitcher_name and self._should_open_profile(normalized_query, common_filters, pitcher_name):
             skill = PROFILE_SKILL
         focus = self._parse_focus(normalized_query, skill)
         if focus:
@@ -363,7 +392,7 @@ class RuleBasedQueryIntentParser:
             return PROFILE_SKILL
         return SEARCH_SKILL
 
-    def _should_open_profile(self, query: str, filters: dict[str, Any]) -> bool:
+    def _should_open_profile(self, query: str, filters: dict[str, Any], pitcher_name: str) -> bool:
         if re.search(r"\b(overview|general overview|profile overview|player overview|pitcher overview|about|bio|snapshot)\b", query):
             return True
         if LOCATION_VIEW.search(query) or LOCATION_QUESTION.search(query) or re.search(r"\b(table|rows?|pitch list|list pitches?|search|find)\b", query):
@@ -377,7 +406,7 @@ class RuleBasedQueryIntentParser:
         remaining = re.sub(filler_pattern, " ", query)
         remaining = re.sub(r"\b20\d{2}\b", " ", remaining)
         remaining = re.sub(r"\s+", " ", remaining).strip()
-        return bool(remaining) and len(remaining.split()) <= 3
+        return _name_key(remaining) == _name_key(pitcher_name) or (bool(remaining) and len(remaining.split()) <= 3)
 
     def _parse_focus(self, query: str, skill: str) -> str | None:
         """Parse the preferred UI surface without changing the data query.
