@@ -1,6 +1,7 @@
 import csv
 from collections.abc import Iterable, Iterator
 from contextlib import closing
+from datetime import date
 from io import StringIO
 from itertools import chain
 from typing import Any
@@ -75,6 +76,7 @@ PITCH_FIELDS = [
     "on_1b",
     "on_2b",
     "on_3b",
+    "game_pk",
 ]
 
 MOVEMENT_METADATA = {
@@ -109,6 +111,7 @@ class PitchFilterParams:
         pitcher_name: str | None = Query(default=None, min_length=1),
         team: str | None = Query(default=None, pattern="^[A-Z]{2,3}$"),
         season: int | None = Query(default=None, ge=1876),
+        game_pk: int | None = Query(default=None, ge=1),
         start_date: str | None = Query(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$"),
         end_date: str | None = Query(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$"),
         pitch_type: str | None = Query(default=None, min_length=1),
@@ -133,10 +136,19 @@ class PitchFilterParams:
             pattern=LOCATION_FILTER_PATTERN,
         ),
     ) -> None:
+        for bound in (start_date, end_date):
+            if bound is not None:
+                try:
+                    date.fromisoformat(bound)
+                except ValueError as error:
+                    raise HTTPException(status_code=422, detail="Use a valid calendar date (YYYY-MM-DD).") from error
+        if start_date and end_date and start_date > end_date:
+            raise HTTPException(status_code=422, detail="From must be on or before To.")
         self.pitcher_id = pitcher_id
         self.pitcher_name = pitcher_name
         self.team = team
         self.season = season
+        self.game_pk = game_pk
         self.start_date = start_date
         self.end_date = end_date
         self.pitch_type = pitch_type
@@ -164,6 +176,7 @@ class PitchFilterParams:
             "pitcher_name": self.pitcher_name,
             **({"team": self.team} if self.team else {}),
             "season": self.season,
+            **({"game_pk": self.game_pk} if self.game_pk is not None else {}),
             "start_date": self.start_date,
             "end_date": self.end_date,
             "pitch_type": self.pitch_type,

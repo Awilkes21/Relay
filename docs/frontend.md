@@ -45,13 +45,15 @@ Explorer and Compare state is reflected in the URL. Workbench links can be bookm
 
 ## Ask Relay Flow
 
-1. User submits a natural-language query.
+1. User submits a natural-language query or selects an example. Both submit the displayed text.
 2. Frontend calls `POST /query`.
 3. Backend returns a structured skill call.
 4. Frontend calls the normal API endpoints for the skill.
 5. Result appears as a focused answer or in the full workbench. The parsed filters can be inspected and the question saved on Home.
 
-Successful Ask Relay parses are kept as recent questions in local storage. Parsed questions can also be saved from the preview and reused from the Home view.
+Successful Ask Relay parses are kept as recent questions in local storage. Parsed questions can also be saved from the preview and reused from the Home view. Older saved questions are reinterpreted when the parse format changes. When storage is unavailable, navigation and research still work.
+
+Profiles keep an explicitly requested but unavailable pitch visible as a notice alongside the actual arsenal. Selecting a pitch enables its trends and the comparison of the last two games that included it. Game selections in Explorer and Compare retain the Statcast ID through shared URLs and exports; editing either date clears the game shortcut and ID.
 
 ## Pitch Explorer
 
@@ -62,7 +64,7 @@ Pitch Explorer includes:
 - pitch type and pitch family filters
 - velocity range
 - batter side
-- count and count group
+- exact counts, balls or strikes alone, and count groups
 - base state
 - zone/out-of-zone location filters
 - result filters

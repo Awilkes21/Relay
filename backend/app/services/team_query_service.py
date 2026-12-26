@@ -9,7 +9,13 @@ from app.db.statcast import (
 from app.services.pitch_query_service import STRIKE_DESCRIPTIONS, WHIFF_DESCRIPTIONS, _rows_to_dicts, _sql_in_values, _zone_condition
 
 
-TEAM_COLUMNS = {"inning_topbot", "home_team", "away_team", "game_year", "game_date", "game_pk", "pitcher", "player_name", "pitch_type"}
+TEAM_COLUMNS = {"inning_topbot", "home_team", "away_team", "game_year", "game_date", "pitcher", "player_name", "pitch_type"}
+
+
+def _game_count_sql(fields: set[str]) -> str:
+    if "game_pk" not in fields:
+        return "count(DISTINCT game_date)"
+    return "count(DISTINCT game_pk) + count(DISTINCT game_date) FILTER (WHERE game_pk IS NULL)"
 
 
 def _rows(connection: Any, sql: str, params: list[Any] | None = None) -> list[dict[str, Any]]:
@@ -33,7 +39,7 @@ def _coverage(signature: tuple[str, int, int, str, int, int]) -> dict[str, Any]:
         return {"results": _rows(connection, f"""
             SELECT {FIELDING_TEAM_SQL} AS team, game_year AS season,
                 count(*) AS pitch_count, count(DISTINCT pitcher) AS pitcher_count,
-                count(DISTINCT game_pk) AS game_count
+                {_game_count_sql(fields)} AS game_count
             FROM statcast_pitches
             WHERE ({FIELDING_TEAM_SQL}) IS NOT NULL AND game_year IS NOT NULL
             GROUP BY team, season ORDER BY season DESC, pitch_count DESC, team
@@ -52,15 +58,16 @@ def _profile(signature: tuple[str, int, int, str, int, int], team: str, season: 
             return None
         # Keep coverage tied to the club on each pitch, not a player's current roster.
         optional = ", ".join(field if field in fields else f"NULL AS {field}" for field in (
-            "release_speed", "release_spin_rate", "plate_x", "plate_z", "description",
+            "game_pk", "release_speed", "release_spin_rate", "plate_x", "plate_z",
         ))
+        description = "description" if "description" in fields else "NULL::VARCHAR AS description"
         connection.execute(f"""
             CREATE TEMP TABLE team_sample AS
-            SELECT game_date, game_pk, pitcher, player_name, pitch_type, {optional}
+            SELECT game_date, pitcher, player_name, pitch_type, {description}, {optional}
             FROM statcast_pitches WHERE game_year = ? AND ({FIELDING_TEAM_SQL}) = ?
         """, [season, team])
         aggregates = f"""
-            count(*) AS pitch_count, count(DISTINCT game_pk) AS game_count,
+            count(*) AS pitch_count, {_game_count_sql(fields)} AS game_count,
             count(*) FILTER (WHERE description IN {_sql_in_values(WHIFF_DESCRIPTIONS)})
                 / CASE WHEN count(description) > 0 THEN count(*) END AS whiff_rate,
             count(*) FILTER (WHERE description IN {_sql_in_values(STRIKE_DESCRIPTIONS)})

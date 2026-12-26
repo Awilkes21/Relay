@@ -111,7 +111,7 @@ const countFilters: Array<{ value: CountFilter; label: string }> = [
   { value: "full", label: "Full count" },
 ];
 
-const whiffDescriptions = new Set(["swinging_strike", "swinging_strike_blocked"]);
+const whiffDescriptions = new Set(["swinging_strike", "swinging_strike_blocked", "missed_bunt"]);
 const strikeDescriptions = new Set([
   "called_strike",
   "swinging_strike",
@@ -119,7 +119,6 @@ const strikeDescriptions = new Set([
   "foul",
   "foul_tip",
   "foul_bunt",
-  "missed_bunt",
   "hit_into_play",
   "hit_into_play_no_out",
   "hit_into_play_score",
@@ -518,6 +517,7 @@ function StrikeZoneChart({ pitches, sampleLabel, scope, embedded = false }: Stri
     <section
       className={`chart-panel strike-zone-panel${isExpanded ? " strike-zone-panel--wide" : ""}${embedded ? " embedded-answer-chart" : ""}`}
       aria-labelledby={`${inspection.id}-title`}
+      aria-describedby={`${inspection.id}-count`}
       onKeyDown={event => {
         if (event.key !== "Escape" || event.defaultPrevented) return;
         if (!selectedPitch && !selectedBucket) {
@@ -533,14 +533,15 @@ function StrikeZoneChart({ pitches, sampleLabel, scope, embedded = false }: Stri
         document.getElementById(`${inspection.id}-plot`)?.focus({ preventScroll: true });
       }}
     >
-      <div className="chart-heading collapsible-heading">
+      <div className="chart-heading collapsible-heading location-chart-heading">
         <div>
           <h3 className={embedded ? "sr-only" : undefined} id={`${inspection.id}-title`}>Strike Zone</h3>
           {sampleLabel && <p>{sampleLabel}</p>}
         </div>
         <div className="section-actions">
-          <span>
-            {visiblePitches.length} shown of {countLabel(plottedPitches.length, "located pitch")}
+          <span id={`${inspection.id}-count`}>
+            <strong>In view:</strong> {visiblePitches.length.toLocaleString("en-US")} of {countLabel(filteredPitches.length, "located pitch")}
+            {filteredPitches.length !== plottedPitches.length ? " after filters" : null}
           </span>
           {!embedded && <button
             aria-label={isCollapsed ? "Show strike zone chart" : "Hide strike zone chart"}
@@ -763,7 +764,7 @@ function StrikeZoneChart({ pitches, sampleLabel, scope, embedded = false }: Stri
           ["Exit velo", formatContactNumber(tooltipPitch.launch_speed, "mph")],
         ] : visibleBucketSummary ? [
           ["Pitches", String(visibleBucketSummary.count)],
-          ["Share", formatRate(visibleBucketSummary.share)],
+          ["Share of located pitches", formatRate(visibleBucketSummary.share)],
           ["Strikes / pitch", formatRate(visibleBucketSummary.strikeRate)],
           ["Whiffs / pitch", formatRate(visibleBucketSummary.whiffRate)],
           ["Avg exit velo", formatContactNumber(visibleBucketSummary.averageExitVelocity, "mph")],
@@ -781,7 +782,7 @@ function StrikeZoneChart({ pitches, sampleLabel, scope, embedded = false }: Stri
             <strong>{selectedBucket.count}</strong>
           </div>
           <div>
-            <span>Share</span>
+            <span>Share of located pitches</span>
             <strong>{formatRate(selectedBucket.share)}</strong>
           </div>
           <div>

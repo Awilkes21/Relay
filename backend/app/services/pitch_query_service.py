@@ -32,6 +32,7 @@ HEATMAP_Z_MIN = 0.0
 HEATMAP_Z_MAX = 5.0
 HARD_CONTACT_MIN_LAUNCH_SPEED = 95
 EXPORT_BATCH_SIZE = 1024
+PITCH_SEQUENCE = ("game_pk", "at_bat_number", "pitch_number")
 WHIFF_DESCRIPTIONS = ("swinging_strike", "swinging_strike_blocked", "missed_bunt")
 STRIKE_DESCRIPTIONS = (
     "called_strike",
@@ -84,13 +85,21 @@ def _zone_condition() -> str:
     )
 
 
-def _build_where_clause(filters: dict[str, Any]) -> tuple[str, list[Any]]:
+def _game_pk_sql(columns: set[str] | None) -> str:
+    # A legacy cache can still group by date, but cannot match an explicit game ID.
+    return "game_pk" if columns is None or "game_pk" in columns else "NULL::BIGINT"
+
+
+def _build_where_clause(
+    filters: dict[str, Any], columns: set[str] | None = None,
+) -> tuple[str, list[Any]]:
     where_clauses: list[str] = []
     params: list[Any] = []
 
     exact_filters = {
         "pitcher_id": "pitcher",
         "season": "game_year",
+        "game_pk": _game_pk_sql(columns),
         "pitch_type": "pitch_type",
         "balls": "balls",
         "strikes": "strikes",
@@ -102,7 +111,9 @@ def _build_where_clause(filters: dict[str, Any]) -> tuple[str, list[Any]]:
     for filter_name, column_name in exact_filters.items():
         value = filters.get(filter_name)
         if value is not None:
-            if filter_name == "pitch_type":
+            if filter_name == "description" and value == "whiffs":
+                where_clauses.append(f"description IN {_sql_in_values(WHIFF_DESCRIPTIONS)}")
+            elif filter_name == "pitch_type":
                 pitch_types = _pitch_type_values(value)
                 if len(pitch_types) == 1:
                     where_clauses.append("pitch_type = ?")
@@ -127,7 +138,9 @@ def _build_where_clause(filters: dict[str, Any]) -> tuple[str, list[Any]]:
         params.extend(pitch_types)
 
     pitcher_name = filters.get("pitcher_name")
-    if pitcher_name:
+    if pitcher_name and not str(pitcher_name).strip():
+        where_clauses.append("FALSE")
+    elif pitcher_name:
         pitcher_name_patterns = _pitcher_name_patterns(pitcher_name)
         where_clauses.append(
             "(" + " OR ".join("LOWER(player_name) LIKE ?" for _pattern in pitcher_name_patterns) + ")"
@@ -185,21 +198,22 @@ def _build_where_clause(filters: dict[str, Any]) -> tuple[str, list[Any]]:
     return where_sql, params
 
 
-def _build_pitch_query(filters: dict[str, Any]) -> tuple[str, list[Any]]:
-    return _build_pitch_query_with_select(filters, "*")
-
-
-def _build_pitch_query_with_select(filters: dict[str, Any], select_sql: str) -> tuple[str, list[Any]]:
-    where_sql, params = _build_where_clause(filters)
+def _build_pitch_query(
+    filters: dict[str, Any], select_sql: str = "*", columns: set[str] | None = None,
+) -> tuple[str, list[Any]]:
+    where_sql, params = _build_where_clause(filters, columns)
     query = f"SELECT {select_sql} FROM statcast_pitches" + where_sql
 
     result_order = filters.get("result_order", "latest")
-    if result_order == "oldest":
-        query += " ORDER BY game_date ASC"
-    elif result_order == "random":
+    if result_order == "random":
         query += " ORDER BY random()"
     else:
-        query += " ORDER BY game_date DESC"
+        direction = "ASC" if result_order == "oldest" else "DESC"
+        sequence = [key for key in PITCH_SEQUENCE if columns is None or key in columns]
+        if len(sequence) < len(PITCH_SEQUENCE):
+            # Legacy files may only have a date. Break remaining ties in Parquet scan order.
+            sequence.append("row_number() OVER ()")
+        query += " ORDER BY " + ", ".join(f"{key} {direction}" for key in ["game_date", *sequence])
 
     limit = filters.get("limit", 100)
     if limit is not None:
@@ -220,8 +234,8 @@ def _select_sql_for_fields(columns: set[str], fields: list[str] | tuple[str, ...
     return ", ".join(expressions)
 
 
-def _build_pitch_count_query(filters: dict[str, Any]) -> tuple[str, list[Any]]:
-    where_sql, params = _build_where_clause(filters)
+def _build_pitch_count_query(filters: dict[str, Any], columns: set[str]) -> tuple[str, list[Any]]:
+    where_sql, params = _build_where_clause(filters, columns)
     return "SELECT count(*) FROM statcast_pitches" + where_sql, params
 
 
@@ -234,8 +248,9 @@ def _build_pitch_heatmap_query(
     x_bins: int,
     z_bins: int,
     mode: str = "all",
+    columns: set[str] | None = None,
 ) -> tuple[str, list[Any], dict[str, float]]:
-    where_sql, where_params = _build_where_clause(filters)
+    where_sql, where_params = _build_where_clause(filters, columns)
     x_min = HEATMAP_X_MIN
     x_max = HEATMAP_X_MAX
     z_min = HEATMAP_Z_MIN
@@ -246,10 +261,7 @@ def _build_pitch_heatmap_query(
     where_sql = _append_where_condition(where_sql, "plate_x IS NOT NULL")
     where_sql = _append_where_condition(where_sql, "plate_z IS NOT NULL")
     if mode == "whiffs":
-        where_sql = _append_where_condition(
-            where_sql,
-            "description IN (" + ", ".join(_duckdb_string_literal(value) for value in WHIFF_DESCRIPTIONS) + ")",
-        )
+        where_sql = _append_where_condition(where_sql, f"description IN {_sql_in_values(WHIFF_DESCRIPTIONS)}")
     elif mode == "hard_contact":
         where_sql = _append_where_condition(where_sql, f"launch_speed >= {HARD_CONTACT_MIN_LAUNCH_SPEED}")
     elif mode == "in_zone":
@@ -381,8 +393,9 @@ def search_pitches(
     select_fields: list[str] | tuple[str, ...] | None = None,
 ) -> dict[str, Any]:
     with statcast_connection(parquet_path) as connection:
-        select_sql = _select_sql_for_fields(table_columns(connection), select_fields)
-        query, params = _build_pitch_query_with_select(filters, select_sql)
+        fields = table_columns(connection)
+        select_sql = _select_sql_for_fields(fields, select_fields)
+        query, params = _build_pitch_query(filters, select_sql, fields)
         cursor = connection.execute(query, params)
         columns = [description[0] for description in cursor.description]
         results = _rows_to_dicts(columns, cursor.fetchall())
@@ -390,7 +403,7 @@ def search_pitches(
         if limit is None or len(results) < int(limit):
             total_count = len(results)
         else:
-            count_query, count_params = _build_pitch_count_query(filters)
+            count_query, count_params = _build_pitch_count_query(filters, fields)
             total_count = int(connection.execute(count_query, count_params).fetchone()[0])
         return {
             "total_count": total_count,
@@ -409,8 +422,9 @@ def iter_pitch_export_batches(
         connection.execute("SET threads = 1")
         connection.execute("SET memory_limit = '128MB'")
         connection.execute("SET temp_directory = ?", [spill_dir])
-        select_sql = _select_sql_for_fields(table_columns(connection), select_fields)
-        query, params = _build_pitch_query_with_select({**filters, "limit": None}, select_sql)
+        fields = table_columns(connection)
+        select_sql = _select_sql_for_fields(fields, select_fields)
+        query, params = _build_pitch_query({**filters, "limit": None}, select_sql, fields)
         cursor = connection.execute(query, params)
         while rows := cursor.fetchmany(EXPORT_BATCH_SIZE):
             yield [tuple(map(_to_json_value, row)) for row in rows]
@@ -438,7 +452,6 @@ def _get_pitch_summary_uncached(
     filters: dict[str, Any],
     parquet_path: Path | str = DEFAULT_STATCAST_PARQUET,
 ) -> dict[str, Any]:
-    where_sql, params = _build_where_clause(filters)
     strike_values = _sql_in_values(STRIKE_DESCRIPTIONS)
     whiff_values = _sql_in_values(WHIFF_DESCRIPTIONS)
     zone_condition = _zone_condition()
@@ -460,13 +473,14 @@ def _get_pitch_summary_uncached(
         "sum(CASE WHEN launch_speed >= 95 THEN 1 ELSE 0 END) AS hard_contact_count, "
         "avg(launch_speed) AS average_exit_velocity, "
         "max(launch_speed) AS max_exit_velocity "
-        f"FROM statcast_pitches{where_sql} "
+        "FROM statcast_pitches{where_sql} "
         "GROUP BY COALESCE(pitch_type, 'Unknown') "
         "ORDER BY count DESC"
     )
 
     with statcast_connection(parquet_path) as connection:
-        arsenal_cursor = connection.execute(arsenal_query, params)
+        where_sql, params = _build_where_clause(filters, table_columns(connection))
+        arsenal_cursor = connection.execute(arsenal_query.format(where_sql=where_sql), params)
         arsenal_columns = [description[0] for description in arsenal_cursor.description]
         arsenal = _rows_to_dicts(arsenal_columns, arsenal_cursor.fetchall())
 
@@ -488,7 +502,6 @@ def _get_pitch_data_quality_cached(
     cache_key: tuple[str, int, int, str, int, int],
     filter_signature: tuple[tuple[str, Any], ...],
 ) -> dict[str, Any]:
-    where_sql, params = _build_where_clause(_filters_from_signature(filter_signature))
     query = (
         "SELECT "
         "count(*) AS pitch_count, "
@@ -499,11 +512,12 @@ def _get_pitch_data_quality_cached(
         f"sum(CASE WHEN {BALL_IN_PLAY_SQL} THEN 1 ELSE 0 END) AS batted_ball_denominator, "
         f"sum(CASE WHEN {BALL_IN_PLAY_SQL} AND launch_speed IS NOT NULL AND launch_angle IS NOT NULL THEN 1 ELSE 0 END) "
         "AS batted_ball_available "
-        f"FROM statcast_pitches{where_sql}"
+        "FROM statcast_pitches"
     )
 
     with statcast_connection(cache_key[0]) as connection:
-        row = connection.execute(query, params).fetchone()
+        where_sql, params = _build_where_clause(_filters_from_signature(filter_signature), table_columns(connection))
+        row = connection.execute(query + where_sql, params).fetchone()
 
     pitch_count = int(row[0] or 0)
     batted_ball_denominator = int(row[5] or 0)
@@ -563,7 +577,6 @@ def _get_pitcher_profile_summary_uncached(
     filters: dict[str, Any],
     parquet_path: Path | str = DEFAULT_STATCAST_PARQUET,
 ) -> dict[str, Any]:
-    where_sql, params = _build_where_clause(filters)
     strike_values = _sql_in_values(STRIKE_DESCRIPTIONS)
     whiff_values = _sql_in_values(WHIFF_DESCRIPTIONS)
     zone_condition = _zone_condition()
@@ -586,7 +599,7 @@ def _get_pitcher_profile_summary_uncached(
     )
     bucket_query_template = (
         "SELECT "
-        "{bucket_expression} AS bucket, "
+        "{dimensions}, "
         "COALESCE(pitch_type, 'Unknown') AS pitch_type, "
         "count(*) AS count, "
         "avg(release_speed) AS velocity, "
@@ -604,16 +617,19 @@ def _get_pitcher_profile_summary_uncached(
         "avg(launch_speed) AS average_exit_velocity, "
         "max(launch_speed) AS max_exit_velocity "
         "FROM profile_sample "
-        "GROUP BY bucket, COALESCE(pitch_type, 'Unknown') "
-        "ORDER BY bucket ASC, count DESC"
+        "GROUP BY ALL "
+        "ORDER BY {bucket_order}, count DESC, pitch_type"
     )
 
     with statcast_connection(parquet_path) as connection:
         # Read the season once. Game, month, pitch type and club share these rows.
-        has_clubs = {"inning_topbot", "home_team", "away_team"}.issubset(table_columns(connection))
+        fields = table_columns(connection)
+        where_sql, params = _build_where_clause(filters, fields)
+        has_clubs = {"inning_topbot", "home_team", "away_team"}.issubset(fields)
         club_field = f", {FIELDING_TEAM_SQL} AS team" if has_clubs else ""
         connection.execute(
-            "CREATE TEMP TABLE profile_sample AS SELECT game_date, pitch_type, release_speed, "
+            f"CREATE TEMP TABLE profile_sample AS SELECT game_date, {_game_pk_sql(fields)} AS game_pk, "
+            "pitch_type, release_speed, "
             "release_spin_rate, pfx_z, pfx_x, arm_angle, description, plate_x, plate_z, "
             f"launch_speed{club_field} FROM statcast_pitches{where_sql}", params,
         )
@@ -622,11 +638,11 @@ def _get_pitcher_profile_summary_uncached(
         arsenal = _rows_to_dicts(arsenal_columns, arsenal_cursor.fetchall())
 
         bucketed: dict[str, list[dict[str, Any]]] = {}
-        for mode, bucket_expression in {
-            "game": "CAST(game_date AS VARCHAR)",
-            "month": "strftime('%Y-%m', CAST(game_date AS DATE))",
+        for mode, (dimensions, bucket_order) in {
+            "game": ("CAST(game_date AS VARCHAR) AS bucket, game_pk", "bucket, game_pk"),
+            "month": ("strftime('%Y-%m', CAST(game_date AS DATE)) AS bucket", "bucket"),
         }.items():
-            cursor = connection.execute(bucket_query_template.format(bucket_expression=bucket_expression))
+            cursor = connection.execute(bucket_query_template.format(dimensions=dimensions, bucket_order=bucket_order))
             columns = [description[0] for description in cursor.description]
             bucketed[mode] = _rows_to_dicts(columns, cursor.fetchall())
 
@@ -699,9 +715,8 @@ def _get_pitch_heatmap_uncached(
     mode: str,
     parquet_path: Path | str = DEFAULT_STATCAST_PARQUET,
 ) -> dict[str, Any]:
-    query, params, domain = _build_pitch_heatmap_query(filters, x_bins, z_bins, mode=mode)
-
     with statcast_connection(parquet_path) as connection:
+        query, params, domain = _build_pitch_heatmap_query(filters, x_bins, z_bins, mode, table_columns(connection))
         rows = connection.execute(query, params).fetchall()
 
     max_count = max((row[2] for row in rows), default=0)
@@ -790,7 +805,6 @@ def _list_pitch_filter_options_uncached(
         "events": ("events", "events"),
     }
     facet_keys = {key for _, key in facets.values()} | {"min_velocity", "max_velocity"}
-    common_where, common_params = _build_where_clause(_filters_without(filters, *facet_keys))
     selected = {key: value for key, value in filters.items() if key in facet_keys}
 
     expressions = []
@@ -807,6 +821,8 @@ def _list_pitch_filter_options_uncached(
         params.extend(values)
 
     with statcast_connection(parquet_path) as connection:
+        columns = table_columns(connection)
+        common_where, common_params = _build_where_clause(_filters_without(filters, *facet_keys), columns)
         row = connection.execute(
             f"SELECT {', '.join(expressions)} FROM statcast_pitches{common_where}",
             params + common_params,
@@ -814,9 +830,8 @@ def _list_pitch_filter_options_uncached(
         options = {key: row[i] or [] for i, key in enumerate(facets)}
         options["velocity"] = {"min": _to_json_value(row[-2]), "max": _to_json_value(row[-1])}
 
-        date_where, dates = _build_where_clause(_filters_without(filters, "start_date", "end_date"))
+        date_where, dates = _build_where_clause(_filters_without(filters, "start_date", "end_date", "game_pk"))
         date_where = _append_where_condition(date_where, "game_date IS NOT NULL")
-        columns = table_columns(connection)
         teams = "NULL, NULL, NULL"
         if {"home_team", "away_team"}.issubset(columns):
             opponent = (
@@ -825,12 +840,13 @@ def _list_pitch_filter_options_uncached(
             )
             teams = f"any_value(away_team), any_value(home_team), {opponent}"
         cursor = connection.execute(
-            f"SELECT game_date, {teams}, count(*) FROM statcast_pitches{date_where} "
-            "GROUP BY game_date ORDER BY game_date DESC",
+            f"SELECT game_date, {_game_pk_sql(columns)} AS game_pk, {teams}, count(*) "
+            f"FROM statcast_pitches{date_where} "
+            "GROUP BY game_date, game_pk ORDER BY game_date DESC, game_pk DESC",
             dates,
         )
         options["game_dates"] = _rows_to_dicts(
-            ["game_date", "away_team", "home_team", "opponent_team", "pitch_count"],
+            ["game_date", "game_pk", "away_team", "home_team", "opponent_team", "pitch_count"],
             cursor.fetchall(),
         )
     return options

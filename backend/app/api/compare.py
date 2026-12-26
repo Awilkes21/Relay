@@ -35,6 +35,8 @@ def compare_pitcher(
     a_end: date = Query(),
     b_start: date = Query(),
     b_end: date = Query(),
+    a_game_pk: int | None = Query(default=None, ge=1),
+    b_game_pk: int | None = Query(default=None, ge=1),
     pitch_type: str | None = Query(default=None, min_length=1),
     batter_hand: str | None = Query(default=None, pattern="^[LR]$"),
     heatmap_mode: str = Query(default="all", pattern=HEATMAP_MODE_PATTERN),
@@ -70,7 +72,9 @@ def compare_pitcher(
             b_end,
             pitch_type=pitch_type,
             batter_hand=batter_hand,
-            **({"b_pitcher_id": b_pitcher_id} if b_pitcher_id else {}),
+            b_pitcher_id=b_pitcher_id,
+            a_game_pk=a_game_pk,
+            b_game_pk=b_game_pk,
         )
         comparison["movement"] = MOVEMENT_METADATA
         if include_heatmaps:
@@ -85,6 +89,7 @@ def compare_pitcher(
                     "period_a": get_pitch_heatmap(
                         {
                             **base_filters,
+                            "game_pk": a_game_pk,
                             "start_date": a_start.isoformat(),
                             "end_date": a_end.isoformat(),
                         },
@@ -96,6 +101,7 @@ def compare_pitcher(
                         {
                             **base_filters,
                             "pitcher_id": b_pitcher_id or pitcher_id,
+                            "game_pk": b_game_pk,
                             "start_date": b_start.isoformat(),
                             "end_date": b_end.isoformat(),
                         },

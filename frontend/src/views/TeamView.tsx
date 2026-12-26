@@ -85,6 +85,7 @@ export default function TeamView({ scope, onScopeChange, shareHref, onOpenPitche
   const [pitcherSort, setPitcherSort] = useState<PitcherSort>({ key: "pitch_count", descending: true });
   const [monthMetric, setMonthMetric] = useState<MonthMetric>("pitch_count");
   const scaleId = useId();
+  const coverageId = useId();
   const heading = useRef<HTMLHeadingElement>(null);
   const focusHeading = useRef(false);
   const allYears = useMemo(() => [...new Set((coverage ?? []).map(row => String(row.season)))], [coverage]);
@@ -163,6 +164,11 @@ export default function TeamView({ scope, onScopeChange, shareHref, onOpenPitche
         <h2 id="team-title" ref={heading} tabIndex={-1}>{scope.team ? teamName(scope.team, season) : "Team pitching"}</h2>
         {scope.team ? <ResearchActions href={shareHref}
           bookmark={summary ? makeBookmark(`${teamName(scope.team, season)} | ${season}`, "Team pitching") : undefined} /> : null}
+        {summary || (!scope.team && seasonClubs.length > 0) ? (
+          <p id={coverageId} className="club-coverage-note">
+            <strong>Selected pitchers only</strong>, not full rosters or team totals.
+          </p>
+        ) : null}
         {summary ? (
           <p className="club-context">
             <strong>{countLabel(summary.pitcher_count, "cached pitcher")}</strong>
@@ -170,7 +176,9 @@ export default function TeamView({ scope, onScopeChange, shareHref, onOpenPitche
             <span>{dateLabel(summary.first_game_date)} to {dateLabel(summary.last_game_date)}, {season}</span>
           </p>
         ) : !scope.team && seasonClubs.length ? (
-          <p><strong>{countLabel(seasonPitches, "cached pitch")}</strong> across {countLabel(seasonClubs.length, "club")} in {season}</p>
+          <p className="club-context"><strong>{countLabel(seasonPitches, "cached pitch")}</strong>
+            <span>{countLabel(seasonClubs.length, "club")} in {season}</span>
+          </p>
         ) : null}
       </div>
       {coverageError ? <div className="team-error" role="status">
@@ -199,7 +207,7 @@ export default function TeamView({ scope, onScopeChange, shareHref, onOpenPitche
         <>
           {rows.length ? (
             <div className="table-wrap team-table-wrap">
-              <table className="team-table club-directory">
+              <table className="team-table club-directory" aria-describedby={coverageId}>
                 <caption className="sr-only">Pitching coverage by club in {season}</caption>
                 <thead><tr>
                   {clubColumns.map(column => <SortHeader key={column[0]} column={column} sort={sort} onSort={setSort} />)}
@@ -234,7 +242,7 @@ export default function TeamView({ scope, onScopeChange, shareHref, onOpenPitche
       )}
       {currentProfile && summary ? (
         <>
-          <dl className="team-summary">
+          <dl className="team-summary" aria-describedby={coverageId}>
             <div><dt>Cached pitches</dt><dd>{number(summary.pitch_count)}</dd></div>
             <div><dt title={zoneRateDefinition}>Zone rate</dt><dd>{formatCoverageRate(summary.zone_rate)}</dd></div>
             <div><dt>Strike events / pitch</dt><dd>{formatCoverageRate(summary.strike_rate)}</dd></div>
@@ -249,10 +257,10 @@ export default function TeamView({ scope, onScopeChange, shareHref, onOpenPitche
                   onChange={event => setPitcherFilter({ team: scope.team, season, value: event.target.value })} />
               </label> : null}
             </div>
-            <p className="team-source-note team-pitcher-scope">Totals cover this club only. Pitcher profiles span the full cached season.</p>
+            <p className="team-source-note team-pitcher-scope">Rows include only pitches for this club. Pitcher profiles include all clubs in the cached season.</p>
             {normalizedPitcherQuery ? <p className="team-source-note" role="status">{sortedPitchers.length
               ? `${sortedPitchers.length} of ${countLabel(clubPitchers.length, "cached pitcher")}` : "No cached pitchers match this search."}</p> : null}
-            {sortedPitchers.length ? <div className="table-wrap team-table-wrap"><table className="team-table team-pitchers">
+            {sortedPitchers.length ? <div className="table-wrap team-table-wrap"><table className="team-table team-pitchers" aria-describedby={coverageId}>
               <thead><tr>{pitcherColumns.map(column => (
                 <SortHeader key={column[0]} column={column} sort={pitcherSort} onSort={setPitcherSort} />
               ))}<th scope="col"><span className="sr-only">Research</span></th>

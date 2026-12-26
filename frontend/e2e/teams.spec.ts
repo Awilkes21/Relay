@@ -243,7 +243,9 @@ test('phone team directory keeps filters on one line and opens a long club name 
     await page.goto('/?view=teams&season=2025');
     const year = page.getByRole('combobox', { name: 'Team season' });
     const filter = page.getByRole('searchbox', { name: 'Club' });
+    const coverage = page.getByText('Selected pitchers only, not full rosters or team totals.');
     await expect(filter).toBeVisible();
+    await expect(coverage).toBeInViewport({ ratio: 1 });
     expect((await year.boundingBox())?.y).toBe((await filter.boundingBox())?.y);
     await filter.tap();
     await filter.fill('diamondbacks');
@@ -253,6 +255,8 @@ test('phone team directory keeps filters on one line and opens a long club name 
     await club.tap();
     await expect(page.getByRole('heading', { name: 'Arizona Diamondbacks', exact: true })).toBeFocused();
     await expect(page.locator('.team-summary')).toBeVisible();
+    await expect(coverage).toBeInViewport({ ratio: 1 });
+    await expect(page.locator('.team-pitchers')).toHaveAccessibleDescription(/Selected pitchers only/);
   } finally {
     await context.close();
   }

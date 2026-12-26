@@ -26,9 +26,18 @@ class CacheMetadataResponse(BaseModel):
     manifest: dict[str, Any] | None = None
 
 
+class PitchGameOption(BaseModel):
+    game_date: str
+    game_pk: int | None = None
+    away_team: str | None = None
+    home_team: str | None = None
+    opponent_team: str | None = None
+    pitch_count: int
+
+
 class PitchFilterOptionsResponse(BaseModel):
     seasons: list[int] = Field(default_factory=list)
-    game_dates: list[dict[str, Any]] = Field(default_factory=list)
+    game_dates: list[PitchGameOption] = Field(default_factory=list)
     pitch_types: list[str] = Field(default_factory=list)
     batter_hands: list[str] = Field(default_factory=list)
     descriptions: list[str] = Field(default_factory=list)

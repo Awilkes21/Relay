@@ -380,7 +380,7 @@ function CompareDeltaHeatmap({
           [periodALabel, formatPeriod(periodAStart, periodAEnd), periodA?.total_count],
           [periodBLabel, formatPeriod(periodBStart, periodBEnd), periodB?.total_count],
         ].map(([name, dates, count], index) => <div key={index}>
-          <dt>{name}</dt><dd>{dates}{typeof count === "number" ? <span>{countLabel(count, "located pitch")}</span> : null}</dd>
+          <dt>{name}</dt><dd>{dates}{typeof count === "number" ? <span>{countLabel(count, "pitch")} in bounds</span> : null}</dd>
         </div>)}
       </dl> : null}
       {baseHeatmap && isLoading && requestMessage ? <p className="heatmap-request-note" role="status">{requestMessage}</p> : null}
@@ -388,8 +388,8 @@ function CompareDeltaHeatmap({
         <button className="secondary-button compact-action-button" onClick={onLoadHeatmaps} type="button">Retry Heatmaps</button>
       ) : null}</div> : null}
       {!isCollapsed && baseHeatmap ? <div className="delta-heatmap-tools">
-        {maxAbsDelta ? <div className="delta-heatmap-legend" role="group" aria-label="Change in share of located pitches by bin, in percentage points">
-          <span>Share change by bin</span>
+        {maxAbsDelta ? <div className="delta-heatmap-legend" role="group" aria-label="Change in share of pitches within map bounds by bin, in percentage points">
+          <span>Change in mapped share by bin</span>
           <div className="delta-heatmap-gradient" aria-hidden="true" />
           <div className="delta-scale-ticks"><span>{formatPointDelta(-maxAbsDelta)}</span><span>0</span><span>{formatPointDelta(maxAbsDelta)}</span></div>
         </div> : <p className="inline-note">No change in location share.</p>}
@@ -451,13 +451,13 @@ function CompareDeltaHeatmap({
                 x={scaleX(zoneLeft, baseHeatmap)}
                 y={scaleZ(zoneTop, baseHeatmap)}
               />
-              <text className="plot-label delta-heatmap-label" x={padding} y={height - 18}>
+              <text className="plot-label delta-heatmap-label" x={padding} y={height - padding / 2}>
                 {sideLabels.left}
               </text>
               <text
                 className="plot-label delta-heatmap-label delta-heatmap-label--right"
                 x={width - padding}
-                y={height - 18}
+                y={height - padding / 2}
               >
                 {sideLabels.right}
               </text>
@@ -469,7 +469,7 @@ function CompareDeltaHeatmap({
           <div className="empty-state delta-heatmap-empty" role="status">
             <p>
               {isLoading ? requestMessage ?? "Loading period heatmaps..." : error ? `${requestMessage ? `${requestMessage} ` : ""}${error}` :
-                hasEmptyPeriod ? `Location share needs located pitches in both periods. ${emptyPeriodLabel} for this scope.` :
+                hasEmptyPeriod ? `Location share needs pitches within map bounds in both periods. ${emptyPeriodLabel} for this scope.` :
                 isMissingHeatmaps ? "Load period heatmaps to see location deltas." : "Run a comparison to see location deltas."}
             </p>
             {!isLoading && (isMissingHeatmaps || error) && onLoadHeatmaps ? (
@@ -481,7 +481,7 @@ function CompareDeltaHeatmap({
       )}
       {!isCollapsed && baseHeatmap && periodA && periodB ? <ScatterInspection id={inspection.id} emptyLabel="Location readout" label={readout ? (readout === selected ? "Pinned bin" : "Location bin") : undefined}
         instructions="Arrow keys inspect occupied location bins in row order. Home and End jump to the first and last bin. Enter pins a bin. Escape clears the pin."
-        readout={keyboardCell ? `Location ${deltaCells.indexOf(keyboardCell) + 1} of ${inspection.length}. ${keyboardCell === selected ? "Pinned. " : ""}${describeBin(keyboardCell.cell, sideLabels)}. ${periodALabel}: ${countLabel(keyboardCell.aCount, "pitch")} out of ${periodA.total_count.toLocaleString("en-US")} located. ${periodBLabel}: ${countLabel(keyboardCell.bCount, "pitch")} out of ${periodB.total_count.toLocaleString("en-US")} located. ${spokenDelta(keyboardCell.delta)}.` : ""}
+        readout={keyboardCell ? `Location ${deltaCells.indexOf(keyboardCell) + 1} of ${inspection.length}. ${keyboardCell === selected ? "Pinned. " : ""}${describeBin(keyboardCell.cell, sideLabels)}. ${periodALabel}: ${countLabel(keyboardCell.aCount, "pitch")} out of ${countLabel(periodA.total_count, "located pitch")} in bounds. ${periodBLabel}: ${countLabel(keyboardCell.bCount, "pitch")} out of ${countLabel(periodB.total_count, "located pitch")} in bounds. ${spokenDelta(keyboardCell.delta)}.` : ""}
         details={[
           ["Bin center", readout ? describeBin(readout.cell, sideLabels) : "-"],
           [periodALabel, readout ? `${readout.aCount} / ${periodA.total_count.toLocaleString("en-US")} (${formatPercent(readout.aShare)})` : "-"],

@@ -32,6 +32,7 @@
 .team-view .team-search input { width: 100%; }
 .team-view .section-heading > p { font-size: 15px; }
 .team-view .section-heading strong { color: var(--relay-text); font-weight: 650; }
+.club-coverage-note { text-wrap: balance; }
 .club-context { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
 .club-context span { border-inline-start: 1px solid var(--relay-border); padding-inline-start: 12px; }
 .team-view .team-summary {
@@ -290,7 +291,7 @@
   .team-view .team-table :is(th, td) { padding-inline: 3px; }
   .team-view .team-summary dt { font-size: 13px; }
   .team-view .team-pitchers td:last-child { padding-inline-start: 8px; }
-  .club-context span:last-child { flex-basis: 100%; border: 0; padding: 0; }
+  .club-context span + span { flex-basis: 100%; border: 0; padding: 0; }
 }
 
 @media (forced-colors: active) {

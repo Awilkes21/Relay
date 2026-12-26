@@ -12,6 +12,27 @@ from app.services.team_query_service import get_team_coverage, get_team_profile
 
 
 class TeamCoverageTests(unittest.TestCase):
+    def test_team_counts_use_game_ids_and_fall_back_to_dates_for_legacy_rows(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "games.parquet"
+            legacy = Path(directory) / "legacy.parquet"
+            with duckdb.connect() as connection:
+                pitches = connection.sql("""
+                    SELECT 'Top' AS inning_topbot, 'TOR' AS home_team, 'BAL' AS away_team,
+                           2025 AS game_year, 1 AS pitcher, 'Alpha, Pat' AS player_name, 'FF' AS pitch_type, *
+                    FROM (VALUES (DATE '2025-06-03', 101), (DATE '2025-06-03', 102),
+                                 (DATE '2025-06-05', NULL), (DATE '2025-06-05', NULL)) t(game_date, game_pk)
+                """)
+                pitches.write_parquet(str(path))
+                pitches.project("* EXCLUDE (game_pk)").write_parquet(str(legacy))
+
+            for cache, expected in [(path, 3), (legacy, 2)]:
+                with self.subTest(cache=cache):
+                    self.assertEqual(get_team_coverage(cache)["results"][0]["game_count"], expected)
+                    profile = get_team_profile("TOR", 2025, cache)
+                    for row in [profile["summary"], *profile["pitchers"], *profile["months"], *profile["arsenal"]]:
+                        self.assertEqual(row["game_count"], expected)
+
     def test_team_scope_follows_fielding_club_not_current_roster_or_venue(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "sample.parquet"

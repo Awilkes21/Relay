@@ -307,6 +307,30 @@ table thead th, .table-wrap table thead th.numeric {
 .explorer-tabpanel[hidden] { display: none; }
 .explorer-locations:not([hidden]) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; }
 .explorer-locations:has(.strike-zone-panel--wide) { grid-template-columns: minmax(0, 1fr); }
+.location-chart-heading { row-gap: 4px; }
+.location-chart-heading .section-actions { flex-wrap: nowrap; font-variant-numeric: tabular-nums; }
+.location-chart-heading .section-actions strong { color: var(--relay-text); font-weight: 600; }
+.location-chart-heading .disclosure-button { flex: none; }
+.heatmap-bounds { margin: 8px 0 0; color: var(--relay-muted); font-size: 13px; text-wrap: pretty; }
+.heatmap-overlay .heatmap-side-label, .delta-heatmap-overlay .delta-heatmap-label {
+  dominant-baseline: middle;
+  font-size: 14px;
+}
+@media (max-width: 720px) {
+  .location-chart-heading .section-actions { align-self: stretch; justify-content: space-between; }
+  .location-chart-heading .section-actions span { font-size: 13px; text-wrap: pretty; }
+  .heatmap-overlay .heatmap-side-label, .delta-heatmap-overlay .delta-heatmap-label { font-size: 19px; }
+}
+@media (max-width: 405px) {
+  .heatmap-overlay .heatmap-side-label, .delta-heatmap-overlay .delta-heatmap-label { font-size: 23px; }
+}
+@media (max-width: 360px) {
+  .location-chart-heading .section-actions strong { display: block; }
+}
+@media (max-width: 350px) {
+  .heatmap-controls .heatmap-mode-controls { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .heatmap-controls .heatmap-mode-button { min-height: 36px; }
+}
 .strike-zone-panel--wide .strike-zone-chart, .strike-zone-panel--wide .scatter-readout { width: min(100%, 850px); }
 @media (max-width: 540px) { .chart-panel.strike-zone-panel--wide { padding-inline: 0; border-inline: 0; } }
 .movement-chart { max-width: 640px; margin-inline: auto; }
@@ -565,11 +589,11 @@ table thead th, .table-wrap table thead th.numeric {
   .research-tablist { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0; }
   .research-tablist button { padding-inline: 4px; }
   .home-copy h2, .section-heading h2 { font-size: 24px; }
-  .app-header .view-tabs { gap: 2px; }
-  .app-header .view-tab { padding-inline: 8px; font-size: 13px; }
+  .app-header .view-tabs { gap: 2px; justify-content: space-between; }
+  .app-header .view-tab { min-width: 44px; padding-inline: 8px; font-size: 13px; }
+  :root .app-header .view-tab.is-active { background: transparent; }
   .app-header h1 { font-size: 23px; }
   .workspace-brand::before { width: 27px; }
-  .app-header .view-tabs { justify-content: space-between; }
   .index-table--compact .index-phone-count { display: block; color: var(--relay-muted); font-size: 12px; }
   .index-table--compact .player-link { min-height: 0; font-size: 14px; overflow-wrap: anywhere; }
   .index-table--compact tbody th { padding-inline: 3px; white-space: normal; }
@@ -597,7 +621,7 @@ table thead th, .table-wrap table thead th.numeric {
   .coverage-year-picker select { min-height: 36px; }
   .coverage-matrix-table tr > :is(th,td):not(:first-child, .is-phone-year) { display: none; }
   .coverage-matrix-tools .index-search { flex: 1 1 110px; }
-  .app-header .view-tab { font-size: 12px; padding-inline: 5px; }
+  .app-header .view-tab { padding-inline: 4px; }
   .team-table :is(th, td) { padding: 6px; }
   .team-pitchers :is(th, td):nth-child(3), .team-pitchers :is(th, td):nth-child(5) { display: none; }
   .pitcher-profile-page .section-heading { margin-bottom: 8px; }
@@ -625,8 +649,18 @@ table thead th, .table-wrap table thead th.numeric {
   .profile-arsenal-detail dd { margin: 2px 0 0; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
 }
 @media (max-width: 405px) {
-  .app-header .view-tab { padding-inline: 2px; font-size: 12px; white-space: normal; text-align: center; flex: 0 1 auto; }
-  .app-header .view-tabs { overflow: visible; }
+  .app-header .view-tabs {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(min-content, 1fr));
+    margin-inline: -8px;
+  }
+  .app-header .view-tab {
+    min-height: 48px;
+    padding-inline: 2px;
+    white-space: normal;
+    line-height: 1.2;
+    text-align: center;
+  }
   .header-actions .demo-data-button { gap: 5px; padding: 5px; }
   .header-actions .demo-data-button strong { font-size: 12px; }
   .index-table--compact .pin-column { padding-inline: 1px; }

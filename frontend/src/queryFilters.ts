@@ -1,4 +1,35 @@
-import type { CompareFilters, PitchFilters, RelaySkillCall } from "./api";
+import type { CompareFilters, PitchFilters, PitchFilterOptions, RelaySkillCall } from "./api";
+import { countLabel } from "./text";
+
+export function gameValue(date?: string, gameId?: string | number | null) {
+  return date && gameId ? `${date}#${gameId}` : date || "";
+}
+
+export function gameOptions(games: PitchFilterOptions["game_dates"], formatDate: (date: string) => string) {
+  const dates = new Set<string>();
+  const duplicates = new Set<string>();
+  for (const game of games) {
+    if (dates.has(game.game_date)) duplicates.add(game.game_date);
+    dates.add(game.game_date);
+  }
+  return games.map(game => ({
+    value: gameValue(game.game_date, game.game_pk),
+    label: [
+      formatDate(game.game_date),
+      duplicates.has(game.game_date) && game.game_pk ? `Game #${game.game_pk}` : null,
+      game.opponent_team ? `vs ${game.opponent_team}` :
+        game.away_team && game.home_team ? `${game.away_team} at ${game.home_team}` : null,
+      countLabel(game.pitch_count, "pitch"),
+    ].filter(Boolean).join(" - "),
+  }));
+}
+
+export function countValue(filters: PitchFilters) {
+  if (filters.count) return filters.count;
+  if (filters.balls) return `${filters.balls}-`;
+  if (filters.strikes) return `-${filters.strikes}`;
+  return filters.count_group || "";
+}
 
 export function samePitchFilters<T extends PitchFilters | CompareFilters>(left: T, right: T) {
   const keys = new Set([...Object.keys(left), ...Object.keys(right)] as Array<keyof T>);
@@ -19,6 +50,8 @@ export function skillArgsToPitchFilters(args: RelaySkillCall["args"]): PitchFilt
     "pitch_type",
     "pitch_type_group",
     "season",
+    "start_date",
+    "end_date",
     "min_velocity",
     "max_velocity",
     "batter_hand",

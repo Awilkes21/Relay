@@ -15,6 +15,7 @@ import {
   TrendChart,
   formatBucketLabel,
   trendMetrics,
+  type TimeBucket,
   type TimeBucketMode,
   type TrendMetric,
 } from "../components/ProfileTrendCharts";
@@ -36,6 +37,7 @@ type PitcherProfileViewContext = Record<string, any> & {
   profileTotalPitchCount: number;
   openTeamSeason: (scope: TeamScope) => void;
   openProfileClubInExplorer: (pitcher: CachedPitcher, season: string, team: string) => void;
+  openProfileInCompare: (pitchType: string, games: ProfileBucket[]) => void;
   bookmark?: BookmarkAction;
 };
 
@@ -72,40 +74,47 @@ function rowsForMode(summary: ProfileSummaryResponse | null, mode: TimeBucketMod
   return summary?.bucketed[mode] ?? [];
 }
 
-function sortedBucketKeysFromRows(rows: ProfileBucketRow[]) {
-  return Array.from(new Set(rows.map((row) => row.bucket).filter(Boolean))).sort((a, b) => a.localeCompare(b));
+type ProfileBucket = TimeBucket & {
+  gamePk: number | null;
+  pitches: Map<string, ProfileBucketRow>;
+  total: number;
+};
+
+function profileBuckets(rows: ProfileBucketRow[], mode: TimeBucketMode, formatShortDate: (value: string) => string) {
+  const periods = new Map<string, ProfileBucket>();
+  for (const row of rows) {
+    const date = row.bucket;
+    if (!date) continue;
+    const gamePk = mode === "game" ? row.game_pk ?? null : null;
+    const key = gamePk === null ? date : `${date}:${gamePk}`;
+    let period = periods.get(key);
+    if (!period) {
+      period = { key, date, gamePk, label: formatBucketLabel(date, mode, formatShortDate), pitches: new Map(), total: 0 };
+      periods.set(key, period);
+    }
+    period.pitches.set(row.pitch_type, row);
+    period.total += row.count;
+  }
+
+  // Identify doubleheaders across the whole arsenal, even for a pitch thrown in only one game.
+  const buckets = [...periods.values()].sort((a, b) => a.date.localeCompare(b.date) || (a.gamePk ?? -1) - (b.gamePk ?? -1));
+  buckets.forEach((bucket, index) => {
+    if (buckets[index - 1]?.date === bucket.date || buckets[index + 1]?.date === bucket.date) {
+      bucket.label += bucket.gamePk === null ? " (ID unknown)" : ` #${bucket.gamePk}`;
+    }
+  });
+  return buckets;
 }
 
-function buildTrendDataFromRows(rows: ProfileBucketRow[], selectedPitchType: string) {
-  return rows
-    .filter((row) => row.pitch_type === selectedPitchType)
-    .map((row) => ({
-      date: row.bucket,
-      count: row.count,
-      velocity: row.velocity,
-      spin: row.spin,
-      ivb: row.ivb,
-      hb: row.hb,
-    }))
-    .sort((a, b) => a.date.localeCompare(b.date));
-}
-
-function buildPitchTypeBucketSeriesFromRows({
-  rows,
+function buildPitchTypeBucketSeries({
   pitchTypes,
   buckets,
   metric,
 }: {
-  rows: ProfileBucketRow[];
   pitchTypes: string[];
-  buckets: string[];
+  buckets: ProfileBucket[];
   metric: "usage" | "velocity";
 }) {
-  const bucketTotals = new Map<string, number>();
-  rows.forEach((row) => {
-    bucketTotals.set(row.bucket, (bucketTotals.get(row.bucket) ?? 0) + row.count);
-  });
-
   return pitchTypes.map((pitchType) => ({
     key: pitchType,
     code: pitchType,
@@ -114,38 +123,24 @@ function buildPitchTypeBucketSeriesFromRows({
     methodology: metric === "usage"
       ? "Pitch-type count divided by all pitches in this period, including pitch types omitted by the trend display filter."
       : "Average of non-null release speeds; pitch count may include missing measurements.",
-    points: buckets.map((bucket) => {
-      const row = rows.find((candidate) => candidate.bucket === bucket && candidate.pitch_type === pitchType);
-      if (metric === "usage") {
-        const total = bucketTotals.get(bucket) ?? 0;
-        return {
-          bucket,
-          count: row?.count ?? 0,
-          value: total ? (row?.count ?? 0) / total : null,
-        };
-      }
-
-      return {
-        bucket,
-        count: row?.count ?? 0,
-        value: row?.velocity ?? null,
-      };
+    points: buckets.map(({ pitches, total }) => {
+      const row = pitches.get(pitchType);
+      const count = row?.count ?? 0;
+      return { count, value: metric === "usage" ? rate(count, total) : row?.velocity ?? null };
     }),
   }));
 }
 
-function buildSelectedPitchBucketSeriesFromRows({
-  rows,
+function buildSelectedPitchBucketSeries({
   buckets,
   selectedPitchType,
   metric,
 }: {
-  rows: ProfileBucketRow[];
-  buckets: string[];
+  buckets: ProfileBucket[];
   selectedPitchType: string;
   metric: "movement" | "arm" | "outcomes";
 }) {
-  const selectedRows = rows.filter((row) => row.pitch_type === selectedPitchType);
+  const selectedRows = buckets.map((bucket) => bucket.pitches.get(selectedPitchType));
   const color = pitchColor(selectedPitchType);
 
   if (metric === "movement") {
@@ -154,20 +149,14 @@ function buildSelectedPitchBucketSeriesFromRows({
         key: "ivb",
         label: "IVB",
         color,
-        points: buckets.map((bucket) => {
-          const row = selectedRows.find((candidate) => candidate.bucket === bucket);
-          return { bucket, count: row?.count ?? 0, value: row?.ivb ?? null };
-        }),
+        points: selectedRows.map((row) => ({ count: row?.count ?? 0, value: row?.ivb ?? null })),
       },
       {
         key: "hb",
         label: "HB",
         color,
         dash: "6 4",
-        points: buckets.map((bucket) => {
-          const row = selectedRows.find((candidate) => candidate.bucket === bucket);
-          return { bucket, count: row?.count ?? 0, value: row?.hb ?? null };
-        }),
+        points: selectedRows.map((row) => ({ count: row?.count ?? 0, value: row?.hb ?? null })),
       },
     ];
   }
@@ -178,10 +167,7 @@ function buildSelectedPitchBucketSeriesFromRows({
         key: "arm-angle",
         label: "Arm Angle",
         color,
-        points: buckets.map((bucket) => {
-          const row = selectedRows.find((candidate) => candidate.bucket === bucket);
-          return { bucket, count: row?.count ?? 0, value: row?.arm_angle ?? null };
-        }),
+        points: selectedRows.map((row) => ({ count: row?.count ?? 0, value: row?.arm_angle ?? null })),
       },
     ];
   }
@@ -193,10 +179,7 @@ function buildSelectedPitchBucketSeriesFromRows({
       color: "var(--relay-side-a)",
       methodology: whiffMethodology,
       sampleLabel: "pitch",
-      points: buckets.map((bucket) => {
-        const row = selectedRows.find((candidate) => candidate.bucket === bucket);
-        return { bucket, count: row?.count ?? 0, value: row ? rate(row.whiffs, row.count) : null };
-      }),
+      points: selectedRows.map((row) => ({ count: row?.count ?? 0, value: row ? rate(row.whiffs, row.count) : null })),
     },
     {
       key: "zone",
@@ -205,10 +188,7 @@ function buildSelectedPitchBucketSeriesFromRows({
       dash: "6 4",
       methodology: zoneMethodology,
       sampleLabel: "located pitch",
-      points: buckets.map((bucket) => {
-        const row = selectedRows.find((candidate) => candidate.bucket === bucket);
-        return { bucket, count: row?.located_count ?? 0, value: row ? rate(row.zone_count, row.located_count) : null };
-      }),
+      points: selectedRows.map((row) => ({ count: row?.located_count ?? 0, value: row ? rate(row.zone_count, row.located_count) : null })),
     },
     {
       key: "hard-contact",
@@ -217,10 +197,7 @@ function buildSelectedPitchBucketSeriesFromRows({
       dash: "2 4",
       methodology: hardContactMethodology,
       sampleLabel: "tracked contact",
-      points: buckets.map((bucket) => {
-        const row = selectedRows.find((candidate) => candidate.bucket === bucket);
-        return { bucket, count: row?.contacted_count ?? 0, value: row ? rate(row.hard_contact_count, row.contacted_count) : null };
-      }),
+      points: selectedRows.map((row) => ({ count: row?.contacted_count ?? 0, value: row ? rate(row.hard_contact_count, row.contacted_count) : null })),
     },
   ];
 }
@@ -253,21 +230,10 @@ function TrendBucketControl({ value, onChange, label }: { value: TimeBucketMode;
   </div>;
 }
 
-function buildOutcomeBucketContextFromRows({
-  rows,
-  bucket,
-  mode,
-  formatShortDate,
-}: {
-  rows: ProfileBucketRow[];
-  bucket: string;
-  mode: TimeBucketMode;
-  formatShortDate: (value: string) => string;
-}) {
-  const row = rows.find((candidate) => candidate.bucket === bucket);
-
+function buildOutcomeBucketContext(bucket: ProfileBucket | undefined, pitchType: string) {
+  const row = bucket?.pitches.get(pitchType);
   return {
-    label: bucket ? formatBucketLabel(bucket, mode, formatShortDate) : "-",
+    label: bucket?.label ?? "-",
     pitchCount: row?.count ?? 0,
     contactedCount: row?.contacted_count ?? 0,
     locatedCount: row?.located_count ?? 0,
@@ -320,7 +286,6 @@ function PitcherProfileView({ hidden, context }: PitcherProfileViewProps) {
     () => profileSummaryPitchRows(profileSummary),
     [profileSummary],
   );
-  const trendSummaries = summaries;
   const arsenalTrendMinimum = Math.max(5, Math.ceil(profileTotalPitchCount * 0.005));
   const qualifiedTrendSummaries = useMemo(
     () => summaries.filter((pitch) => pitch.count >= arsenalTrendMinimum),
@@ -365,74 +330,61 @@ function PitcherProfileView({ hidden, context }: PitcherProfileViewProps) {
   const calendarKey = `${context.profilePitcherId}:${activeSeason}:${timeBucketMode}`;
   const setTimeBucketMode = context.setProfileBucket as (mode: TimeBucketMode) => void;
   const [inspectedOutcomeBucket, setInspectedOutcomeBucket] = useState("");
-  const requestedPitchTypes = profilePitchType.split(",").map((value) => value.trim());
-  const selectedTrendSummary = trendSummaries.find((pitch) => requestedPitchTypes.includes(pitch.pitchType)) ?? trendSummaries[0];
-  const timeRows = useMemo(() => rowsForMode(profileSummary, timeBucketMode), [profileSummary, timeBucketMode]);
-  const selectedTrendRows = useMemo(
-    () =>
-      selectedTrendSummary
-        ? timeRows.filter((row) => row.pitch_type === selectedTrendSummary.pitchType)
-        : [],
-    [timeRows, selectedTrendSummary],
+  const selectedTrendSummary = profilePitchType
+    ? summaries.find((pitch) => pitch.pitchType === profilePitchType)
+    : summaries[0];
+  const unavailablePitch = profileSummary && !isProfileLoading && !profileError && profilePitchType && !selectedTrendSummary
+    ? formatPitchTypeWithCode(profilePitchType)
+    : null;
+  const canOpenPitch = hasProfileData && !isProfileLoading && selectedPitcher && selectedTrendSummary;
+  const gameBuckets = useMemo(
+    () => profileBuckets(rowsForMode(profileSummary, "game"), "game", formatShortDate),
+    [profileSummary, formatShortDate],
   );
-  const trendData = useMemo(
-    () => buildTrendDataFromRows(rowsForMode(profileSummary, "game"), selectedTrendSummary?.pitchType ?? ""),
-    [profileSummary, selectedTrendSummary],
+  const timeBuckets = useMemo(
+    () => timeBucketMode === "game" ? gameBuckets : profileBuckets(rowsForMode(profileSummary, "month"), "month", formatShortDate),
+    [gameBuckets, profileSummary, timeBucketMode, formatShortDate],
   );
-  const selectedTrendGameCount = useMemo(
-    () => new Set(rowsForMode(profileSummary, "game").filter((row) => row.pitch_type === selectedTrendSummary?.pitchType).map((row) => row.bucket)).size,
-    [profileSummary, selectedTrendSummary],
-  );
+  const trendData = useMemo(() => {
+    if (!selectedTrendSummary) return [];
+    return gameBuckets.flatMap((bucket) => {
+      const row = bucket.pitches.get(selectedTrendSummary.pitchType);
+      return row ? [{ ...row, bucket }] : [];
+    });
+  }, [gameBuckets, selectedTrendSummary]);
+  const selectedTrendGameCount = trendData.length;
   const selectedTrendUsage = selectedTrendSummary ? selectedTrendSummary.count / profileTotalPitchCount : null;
-  const timeBuckets = useMemo(() => sortedBucketKeysFromRows(timeRows), [timeRows]);
-  const seasonGameCount = useMemo(
-    () => new Set(rowsForMode(profileSummary, "game").map(row => row.bucket)).size,
-    [profileSummary],
-  );
+  const seasonGameCount = gameBuckets.length;
   const timePitchTypes = useMemo(() => qualifiedTrendSummaries.map((pitch) => pitch.pitchType), [qualifiedTrendSummaries]);
   const timeUsageSeries = useMemo(
-    () =>
-      buildPitchTypeBucketSeriesFromRows({
-        rows: timeRows,
-        pitchTypes: timePitchTypes,
-        buckets: timeBuckets,
-        metric: "usage",
-      }),
-    [timeRows, timePitchTypes, timeBuckets],
+    () => buildPitchTypeBucketSeries({ pitchTypes: timePitchTypes, buckets: timeBuckets, metric: "usage" }),
+    [timePitchTypes, timeBuckets],
   );
   const timeVelocitySeries = useMemo(
-    () =>
-      buildPitchTypeBucketSeriesFromRows({
-        rows: timeRows,
-        pitchTypes: timePitchTypes,
-        buckets: timeBuckets,
-        metric: "velocity",
-      }),
-    [timeRows, timePitchTypes, timeBuckets],
+    () => buildPitchTypeBucketSeries({ pitchTypes: timePitchTypes, buckets: timeBuckets, metric: "velocity" }),
+    [timePitchTypes, timeBuckets],
   );
   const timeMovementSeries = useMemo(
     () =>
       selectedTrendSummary
-        ? buildSelectedPitchBucketSeriesFromRows({
-            rows: timeRows,
+        ? buildSelectedPitchBucketSeries({
             buckets: timeBuckets,
             selectedPitchType: selectedTrendSummary.pitchType,
             metric: "movement",
           })
         : [],
-    [timeRows, selectedTrendSummary, timeBuckets],
+    [selectedTrendSummary, timeBuckets],
   );
   const timeArmSeries = useMemo(
     () =>
       selectedTrendSummary
-        ? buildSelectedPitchBucketSeriesFromRows({
-            rows: timeRows,
+        ? buildSelectedPitchBucketSeries({
             buckets: timeBuckets,
             selectedPitchType: selectedTrendSummary.pitchType,
             metric: "arm",
           })
         : [],
-    [timeRows, selectedTrendSummary, timeBuckets],
+    [selectedTrendSummary, timeBuckets],
   );
   const timeArmDomain = useMemo(
     () => buildArmAngleDomainFromRows(rowsForMode(profileSummary, "game")),
@@ -441,30 +393,17 @@ function PitcherProfileView({ hidden, context }: PitcherProfileViewProps) {
   const timeOutcomeSeries = useMemo(
     () =>
       selectedTrendSummary
-        ? buildSelectedPitchBucketSeriesFromRows({
-            rows: timeRows,
+        ? buildSelectedPitchBucketSeries({
             buckets: timeBuckets,
             selectedPitchType: selectedTrendSummary.pitchType,
             metric: "outcomes",
           })
         : [],
-    [timeRows, selectedTrendSummary, timeBuckets],
+    [selectedTrendSummary, timeBuckets],
   );
-  const activeOutcomeBucket = inspectedOutcomeBucket && timeBuckets.includes(inspectedOutcomeBucket)
-    ? inspectedOutcomeBucket
-    : selectedTrendRows.at(-1)?.bucket ?? "";
-  const selectedOutcomeContext = useMemo(
-    () =>
-      selectedTrendSummary
-        ? buildOutcomeBucketContextFromRows({
-            rows: selectedTrendRows,
-            bucket: activeOutcomeBucket,
-            mode: timeBucketMode,
-            formatShortDate,
-          })
-        : null,
-    [activeOutcomeBucket, formatShortDate, selectedTrendRows, selectedTrendSummary, timeBucketMode],
-  );
+  const activeOutcomeBucket = timeBuckets.find((bucket) => bucket.key === inspectedOutcomeBucket)
+    ?? timeBuckets.filter((bucket) => selectedTrendSummary && bucket.pitches.has(selectedTrendSummary.pitchType)).at(-1);
+  const selectedOutcomeContext = selectedTrendSummary ? buildOutcomeBucketContext(activeOutcomeBucket, selectedTrendSummary.pitchType) : null;
   const strikeRate = profileSummary?.metrics.strike_rate ?? null;
   const whiffRate = profileSummary?.metrics.whiff_rate ?? null;
   const inZoneRate = profileSummary?.metrics.zone_rate ?? null;
@@ -474,18 +413,10 @@ function PitcherProfileView({ hidden, context }: PitcherProfileViewProps) {
       : "";
 
   useEffect(() => {
-    if (trendSummaries.length === 0) {
-      if (!isProfileLoading && profileSummary && profilePitchType) setProfilePitchType("");
-      return;
+    if (!isProfileLoading && !profilePitchType && selectedTrendSummary) {
+      setProfilePitchType(selectedTrendSummary.pitchType);
     }
-
-    const matchingPitch = profilePitchType.split(",").find((pitchType) => trendSummaries.some((pitch) => pitch.pitchType === pitchType.trim()));
-    if (matchingPitch && matchingPitch.trim() !== profilePitchType) {
-      setProfilePitchType(matchingPitch.trim());
-    } else if (!matchingPitch) {
-      setProfilePitchType(trendSummaries[0].pitchType);
-    }
-  }, [isProfileLoading, profilePitchType, profileSummary, setProfilePitchType, trendSummaries]);
+  }, [isProfileLoading, profilePitchType, selectedTrendSummary, setProfilePitchType]);
 
   useEffect(() => {
     setInspectedOutcomeBucket("");
@@ -499,6 +430,14 @@ function PitcherProfileView({ hidden, context }: PitcherProfileViewProps) {
     setProfilePitchType(pitchType);
     setFocusedTrendMetric(null);
     setInspectedOutcomeBucket("");
+  }
+
+  function compareSelectedPitch() {
+    if (!selectedTrendSummary) return;
+    openProfileInCompare(
+      selectedTrendSummary.pitchType,
+      gameBuckets.filter((bucket) => bucket.pitches.has(selectedTrendSummary.pitchType)).slice(-2),
+    );
   }
 
   function arsenalHeader(key: ArsenalSortKey, label: string, methodology?: string, compact?: string) {
@@ -547,20 +486,24 @@ function PitcherProfileView({ hidden, context }: PitcherProfileViewProps) {
             value={profilePitcherName}
           />
         </label>
-        <div className="form-actions">
-          {hasProfileData && !isProfileLoading && selectedPitcher ? <ResearchLink className="secondary-button explorer-profile-link"
-            href={explorerHref({ pitcher_id: String(selectedPitcher.pitcher), pitcher_name: formatPersonName(selectedPitcher.player_name),
-              season: activeSeason, pitch_type: profilePitchType })} onOpen={openProfileInExplorer}>Open Explorer</ResearchLink>
-            : <button className="secondary-button" disabled type="button">Open Explorer</button>}
-          <button className="secondary-button" disabled={!hasProfileData || isProfileLoading} onClick={openProfileInCompare} type="button">
-            {selectedTrendGameCount >= 2 ? "Compare last two games" : "Choose comparison period"}
-          </button>
-        </div>
+        {!unavailablePitch ? (
+          <div className="form-actions">
+            {canOpenPitch ? <ResearchLink className="secondary-button explorer-profile-link"
+              href={explorerHref({ pitcher_id: String(selectedPitcher.pitcher), pitcher_name: formatPersonName(selectedPitcher.player_name),
+                season: activeSeason, pitch_type: selectedTrendSummary.pitchType })} onOpen={openProfileInExplorer}>Open Explorer</ResearchLink>
+              : <button className="secondary-button" disabled type="button">Open Explorer</button>}
+            <button className="secondary-button" disabled={!canOpenPitch} onClick={compareSelectedPitch} type="button">
+              {selectedTrendSummary && selectedTrendGameCount >= 2
+                ? `Compare last two games with ${selectedTrendSummary.pitchType}`
+                : "Choose comparison period"}
+            </button>
+          </div>
+        ) : null}
         {hasProfileData ? (
           <nav className="profile-section-index" id="profile-section-index" tabIndex={-1} aria-label="Pitcher profile sections">
-            {[["profile-arsenal", "Arsenal"], ["profile-arsenal-trends", "Arsenal trends"], ["profile-pitch-trends", "Pitch trends"]].map(([id, label]) => (
-              <ResearchLink key={id} href={`#${id}`} onOpen={() => jumpToProfileSection(id)}>{label}</ResearchLink>
-            ))}
+            <ResearchLink href="#profile-arsenal" onOpen={() => jumpToProfileSection("profile-arsenal")}>Arsenal</ResearchLink>
+            <ResearchLink href="#profile-arsenal-trends" onOpen={() => jumpToProfileSection("profile-arsenal-trends")}>Arsenal trends</ResearchLink>
+            {selectedTrendSummary ? <ResearchLink href="#profile-pitch-trends" onOpen={() => jumpToProfileSection("profile-pitch-trends")}>Pitch trends</ResearchLink> : null}
           </nav>
         ) : null}
       </section>
@@ -620,6 +563,13 @@ function PitcherProfileView({ hidden, context }: PitcherProfileViewProps) {
       ) : null}
 
       {isProfileLoading && !hasProfileData ? <LoadingSkeleton label="Loading pitcher profile" /> : null}
+
+      {unavailablePitch ? (
+        <p className="profile-missing-pitch" role="status">
+          <strong>No data for {unavailablePitch} in {activeSeason}.</strong>{" "}
+          {summaries.length ? "Choose another pitch from the arsenal." : "Choose another season."}
+        </p>
+      ) : null}
 
       {hasProfileData ? (
         <>
@@ -773,7 +723,6 @@ function PitcherProfileView({ hidden, context }: PitcherProfileViewProps) {
                 bucketMode={timeBucketMode}
                 buckets={timeBuckets}
                 digits={1}
-                formatShortDate={formatShortDate}
                 series={timeUsageSeries}
                 subtitle={`Share of all pitches per ${timeBucketMode}`}
                 title="Pitch Mix"
@@ -782,7 +731,6 @@ function PitcherProfileView({ hidden, context }: PitcherProfileViewProps) {
               <TimeSeriesChart
                 bucketMode={timeBucketMode}
                 buckets={timeBuckets}
-                formatShortDate={formatShortDate}
                 series={timeVelocitySeries}
                 subtitle={`Average release speed per ${timeBucketMode} (mph)`}
                 title="Velocity"
@@ -791,22 +739,19 @@ function PitcherProfileView({ hidden, context }: PitcherProfileViewProps) {
             </TimeSeriesGrid>
           </section>
 
+          {selectedTrendSummary ? (
           <section className="profile-trends-section profile-jump-target" id="profile-pitch-trends" tabIndex={-1} aria-label="Pitch-specific trends">
             <div className="profile-trends-heading">
               <div>
                 <h3>Pitch Trends</h3>
-                <p>
-                  {selectedTrendSummary
-                    ? formatPitchTypeWithCode(selectedTrendSummary.pitchType)
-                    : "Choose a pitch type"}
-                </p>
+                <p>{formatPitchTypeWithCode(selectedTrendSummary.pitchType)}</p>
               </div>
               <div className="profile-trend-controls" role="group" aria-label="Trend pitch type">
-                {trendSummaries.map((pitch) => (
+                {summaries.map((pitch) => (
                   <button
-                    aria-pressed={pitch.pitchType === selectedTrendSummary?.pitchType}
+                    aria-pressed={pitch.pitchType === selectedTrendSummary.pitchType}
                     className={
-                      pitch.pitchType === selectedTrendSummary?.pitchType
+                      pitch.pitchType === selectedTrendSummary.pitchType
                         ? "profile-trend-button is-active"
                         : "profile-trend-button"
                     }
@@ -820,12 +765,10 @@ function PitcherProfileView({ hidden, context }: PitcherProfileViewProps) {
                 ))}
               </div>
             </div>
-            {selectedTrendSummary ? (
-              <p className="inline-note profile-trend-sample" aria-label="Selected pitch sample">
-                {countLabel(selectedTrendSummary.count, "pitch")} in {countLabel(selectedTrendGameCount, "game")} | {formatRate(selectedTrendUsage)} usage.
-                {" "}Small samples can produce unstable averages and rates.
-              </p>
-            ) : null}
+            <p className="inline-note profile-trend-sample" aria-label="Selected pitch sample">
+              {countLabel(selectedTrendSummary.count, "pitch")} in {countLabel(selectedTrendGameCount, "game")} | {formatRate(selectedTrendUsage)} usage.
+              {" "}Small samples can produce unstable averages and rates.
+            </p>
             <div className="profile-analysis-toolbar">
             <div className="profile-time-toggle profile-analysis-tabs" role="tablist" aria-label="Selected pitch analysis">
               {analysisViews.map((view, index) => (
@@ -854,15 +797,12 @@ function PitcherProfileView({ hidden, context }: PitcherProfileViewProps) {
             </div>
             {analysisView !== "Tracking" ? <TrendBucketControl value={timeBucketMode} onChange={setTimeBucketMode} label="Selected pitch trend interval" /> : null}
             </div>
-            {selectedTrendSummary ? (
-              <>
               <section className="profile-time-selected-block" role="tabpanel" id="profile-analysis-shape" aria-labelledby="profile-analysis-tab-shape" hidden={analysisView !== "Shape"} tabIndex={0}>
                 {analysisView === "Shape" ? <>
                 <TimeSeriesGrid className="profile-time-grid--selected" key={`${calendarKey}:${selectedTrendSummary.pitchType}`}>
                   <TimeSeriesChart
                     bucketMode={timeBucketMode}
                     buckets={timeBuckets}
-                    formatShortDate={formatShortDate}
                     series={timeMovementSeries}
                     subtitle="Average IVB and pitcher-view HB (in)"
                     title="Movement"
@@ -871,7 +811,6 @@ function PitcherProfileView({ hidden, context }: PitcherProfileViewProps) {
                   <TimeSeriesChart
                     bucketMode={timeBucketMode}
                     buckets={timeBuckets}
-                    formatShortDate={formatShortDate}
                     series={timeArmSeries}
                     subtitle="Release slot on a shared season scale (deg)"
                     title="Arm Angle"
@@ -892,7 +831,6 @@ function PitcherProfileView({ hidden, context }: PitcherProfileViewProps) {
                     bucketMode={timeBucketMode}
                     buckets={timeBuckets}
                     digits={1}
-                    formatShortDate={formatShortDate}
                     series={timeOutcomeSeries}
                     subtitle="Hard hit rate uses tracked contact"
                     title="Outcomes"
@@ -944,16 +882,13 @@ function PitcherProfileView({ hidden, context }: PitcherProfileViewProps) {
                 </details>
                 </> : null}
               </section>
-              </>
-            ) : <p className="empty-state">No pitch-specific observations are available for this season.</p>}
             <section className="profile-time-selected-block" role="tabpanel" id="profile-analysis-tracking" aria-labelledby="profile-analysis-tab-tracking" hidden={analysisView !== "Tracking"} tabIndex={0}>
             {analysisView === "Tracking" ? <>
             <div className={focusedTrendMetric ? "profile-trend-grid profile-trend-grid--focused" : "profile-trend-grid"}>
               {trendMetrics.map((metric) => (
                 <TrendChart
-                  color={pitchColor(selectedTrendSummary?.pitchType)}
+                  color={pitchColor(selectedTrendSummary.pitchType)}
                   data={trendData}
-                  formatShortDate={formatShortDate}
                   key={metric}
                   metric={metric}
                   isLarge={focusedTrendMetric === metric}
@@ -969,8 +904,9 @@ function PitcherProfileView({ hidden, context }: PitcherProfileViewProps) {
             </section>
             <button className="secondary-button compact-action-button profile-section-return" type="button" onClick={() => jumpToProfileSection("profile-section-index")}>Profile sections</button>
           </section>
+          ) : null}
         </>
-      ) : !waitingForLinkedPitcher && !isProfileLoading && !profileError ? (
+      ) : !unavailablePitch && !waitingForLinkedPitcher && !isProfileLoading && !profileError ? (
         !selectedPitcher && !profilePitcherName && context.pitchers.length ? (
           <StartingPitchers pitchers={context.pitchers} pins={context.pins} onPick={context.selectProfilePitcher} />
         ) : <div className="empty-state profile-empty-state">

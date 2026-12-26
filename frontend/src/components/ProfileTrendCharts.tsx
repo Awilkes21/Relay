@@ -4,8 +4,14 @@ import { countLabel } from "../text";
 
 export type TrendMetric = "velocity" | "spin" | "ivb" | "hb";
 
-export type TrendDatum = {
+export type TimeBucket = {
+  key: string;
   date: string;
+  label: string;
+};
+
+export type TrendDatum = {
+  bucket: TimeBucket;
   count: number;
   velocity: number | null;
   spin: number | null;
@@ -16,7 +22,6 @@ export type TrendDatum = {
 export type TimeBucketMode = "game" | "month";
 
 export type TimeSeriesPoint = {
-  bucket: string;
   count: number;
   value: number | null;
 };
@@ -29,6 +34,7 @@ export type TimeSeries = {
   dash?: string;
   methodology?: string;
   sampleLabel?: string;
+  // One point per calendar bucket, including nulls for gaps.
   points: TimeSeriesPoint[];
 };
 
@@ -95,10 +101,17 @@ function calendarPositions(dates: readonly string[], left: number, width: number
   const times = dates.map(date => Date.parse(date.length === 7 ? date + "-01" : date));
   const first = times[0] ?? 0;
   const span = (times.at(-1) ?? first) - first;
-  return times.map((time, index) => left + width * (
-    span > 0 && Number.isFinite(time) ? (time - first) / span :
-      dates.length > 1 ? index / (dates.length - 1) : .5
-  ));
+  if (!(span > 0)) return dates.map((_, index) => left + width * (dates.length > 1 ? index / (dates.length - 1) : .5));
+
+  // Reserve a pointer target for each extra game, then scale the remaining space by date.
+  const extraGames = dates.length - new Set(dates).size;
+  const gap = extraGames ? Math.min(14, width / (2 * extraGames)) : 0;
+  const calendarWidth = width - gap * extraGames;
+  let offset = 0;
+  return times.map((time, index) => {
+    if (index && dates[index] === dates[index - 1]) offset += gap;
+    return left + offset + calendarWidth * (time - first) / span;
+  });
 }
 
 export function formatBucketLabel(bucket: string, mode: TimeBucketMode, formatShortDate: (value: string) => string) {
@@ -143,6 +156,7 @@ function TrendAxes({ ticks, width, height, dates, positions }: {
 }) {
   const end = positions.length - 1;
   let lastX = -Infinity;
+  let lastDate = "";
   return (
     <g className="profile-axes" aria-hidden="true">
       {ticks.map(({ label, y, zero }, index) => (
@@ -153,8 +167,10 @@ function TrendAxes({ ticks, width, height, dates, positions }: {
         </g>
       ))}
       {positions.map((x, index) => {
+        if (dates[index] === lastDate) return null;
         if (index !== end && index !== 0 && (x - lastX < 68 || positions[end] - x < 84)) return null;
         lastX = x;
+        lastDate = dates[index];
         const [, month, day] = dates[index].split("-");
         const label = monthNames[Number(month) - 1];
         return <g key={dates[index]}>
@@ -170,14 +186,12 @@ function TrendAxes({ ticks, width, height, dates, positions }: {
 export function TrendChart({
   data,
   metric,
-  formatShortDate,
   isLarge = false,
   onToggleFocus,
   color,
 }: {
   data: TrendDatum[];
   metric: TrendMetric;
-  formatShortDate: (value: string) => string;
   isLarge?: boolean;
   onToggleFocus?: () => void;
   color?: string;
@@ -202,7 +216,7 @@ export function TrendChart({
   const paddedMax = values.length ? max + Math.max((max - min) * 0.12, metric === "spin" ? 30 : 0.5) : 1;
   const height = isLarge ? (chartWidth < 480 ? 300 : 340) : chartHeight;
   const plotWidth = chartWidth - chartPadding.left - chartPadding.right;
-  const dates = data.map(datum => datum.date);
+  const dates = data.map(datum => datum.bucket.date);
   const positions = calendarPositions(dates, chartPadding.left, plotWidth);
   const { ticks, y } = plotScale(paddedMin, paddedMax, height, config.unit);
 
@@ -244,7 +258,7 @@ export function TrendChart({
   }
 
   function announcePoint(point: typeof points[number]) {
-    setKeyboardReadout(`${formatShortDate(point.date)}: ${spokenTrendValue(point.value, config.digits, config.unit)}. ${countLabel(point.count, "pitch")} thrown; measured count unavailable.`);
+    setKeyboardReadout(`${point.bucket.label}: ${spokenTrendValue(point.value, config.digits, config.unit)}. ${countLabel(point.count, "pitch")} thrown; measured count unavailable.`);
   }
 
   useEffect(() => {
@@ -292,7 +306,7 @@ export function TrendChart({
         </div>
         {inspectedPoint ? (
           <div className="profile-trend-stat">
-            <span>{formatShortDate(inspectedPoint.date)}</span>
+            <span>{inspectedPoint.bucket.label}</span>
             <strong>{formatNullableNumber(inspectedPoint.value, config.digits)} {config.unit}</strong>
             <em title="All selected-type pitches in this game; some may lack this measurement.">{countLabel(inspectedPoint.count, "pitch")}</em>
           </div>
@@ -356,14 +370,14 @@ export function TrendChart({
             className={isInspectingPoint && index === inspectedPointIndex ? "profile-trend-point is-active" : "profile-trend-point"}
             cx={x(point.index)}
             cy={y(point.value)}
-            key={point.date}
+            key={point.bucket.key}
             onBlur={() => setHoveredPointIndex(null)}
             onFocus={() => setHoveredPointIndex(index)}
             r={index === inspectedPointIndex ? 5 : 3}
             tabIndex={-1}
             style={color ? { fill: color } : undefined}
           >
-            <title>{formatShortDate(point.date)}: {formatTrendValue(point.value, config.digits, config.unit)}; {countLabel(point.count, "pitch")} total, measured count unavailable.</title>
+            <title>{point.bucket.label}: {formatTrendValue(point.value, config.digits, config.unit)}; {countLabel(point.count, "pitch")} total, measured count unavailable.</title>
           </circle>
         ))}
       </svg> : null}
@@ -413,18 +427,16 @@ export function TimeSeriesChart({
   bucketMode,
   unit,
   digits = 1,
-  formatShortDate,
   yDomain,
   onInspectedBucketChange,
 }: {
   title: string;
   subtitle: string;
   series: TimeSeries[];
-  buckets: string[];
+  buckets: TimeBucket[];
   bucketMode: TimeBucketMode;
   unit: string;
   digits?: number;
-  formatShortDate: (value: string) => string;
   yDomain?: TimeSeriesDomain;
   onInspectedBucketChange?: (bucket: string) => void;
 }) {
@@ -434,13 +446,12 @@ export function TimeSeriesChart({
   } = useContext(TimeCursor)!;
   const [keyboardReadout, setKeyboardReadout] = useState("");
   const instructionsId = useId();
-  const measuredPoints = series.flatMap(line => line.points.filter(point => point.value !== null));
-  const measuredBuckets = new Set(measuredPoints.map(point => point.bucket));
-  const values = measuredPoints.map(point => point.value!);
+  const values = series.flatMap(line => line.points.flatMap(point => point.value ?? []));
+  const measuredIndexes = buckets.flatMap((_, index) => series.some(line => line.points[index].value !== null) ? [index] : []);
   const { ref: plotRef, width: chartWidth } = usePlotWidth(values.length > 0);
-  const latestBucketIndex = buckets.reduce((latest, bucket, index) => measuredBuckets.has(bucket) ? index : latest, -1);
+  const latestBucketIndex = measuredIndexes.at(-1) ?? -1;
   const inspectedBucketIndex = activeBucketIndex ?? latestBucketIndex;
-  const inspectedBucket = buckets[inspectedBucketIndex] ?? "";
+  const inspectedBucket = buckets[inspectedBucketIndex];
   const min = Math.min(...values);
   const max = Math.max(...values);
   const isRateMetric = unit === "%";
@@ -460,8 +471,8 @@ export function TimeSeriesChart({
     : 1;
   const { ticks, y } = plotScale(paddedMin, paddedMax, chartHeight, unit);
   const plotWidth = chartWidth - chartPadding.left - chartPadding.right;
-  const positions = calendarPositions(buckets, chartPadding.left, plotWidth);
-  const bucketIndexes = new Map(buckets.map((bucket, index) => [bucket, index]));
+  const dates = buckets.map(bucket => bucket.date);
+  const positions = calendarPositions(dates, chartPadding.left, plotWidth);
 
   function x(index: number) {
     return positions[index] ?? chartPadding.left;
@@ -474,21 +485,17 @@ export function TimeSeriesChart({
     else setHoveredBucketIndex(nearestIndex);
   }
 
-  function pointForBucket(line: TimeSeries, bucket: string) {
-    return line.points[bucketIndexes.get(bucket) ?? -1];
-  }
-
   function selectBucket(index: number) {
     setHoveredBucketIndex(null);
     setSelectedBucketIndex(index);
-    announceBucket(buckets[index]);
+    announceBucket(index);
   }
 
-  function announceBucket(bucket: string) {
+  function announceBucket(index: number) {
     setKeyboardReadout([
-      formatBucketLabel(bucket, bucketMode, formatShortDate),
+      buckets[index].label,
       ...series.map(line => {
-        const point = pointForBucket(line, bucket);
+        const point = line.points[index];
         if (point?.value == null) return `${line.label}: no measurement`;
         const value = spokenTrendValue(point.value, digits, unit);
         return `${line.label}: ${value}${line.sampleLabel ? `, based on ${countLabel(point.count, line.sampleLabel)}` : ""}`;
@@ -498,9 +505,8 @@ export function TimeSeriesChart({
 
   function linePath(line: TimeSeries) {
     let previousHasValue = false;
-    return buckets.map((bucket, index) => {
-      const value = pointForBucket(line, bucket)?.value;
-      if (value === null || value === undefined) {
+    return line.points.map(({ value }, index) => {
+      if (value === null) {
         previousHasValue = false;
         return "";
       }
@@ -511,7 +517,7 @@ export function TimeSeriesChart({
   }
 
   useEffect(() => {
-    onInspectedBucketChange?.(inspectedBucket);
+    onInspectedBucketChange?.(inspectedBucket?.key ?? "");
   }, [inspectedBucket, onInspectedBucketChange]);
 
   return (
@@ -521,11 +527,11 @@ export function TimeSeriesChart({
           <h3>{title}</h3>
           <p>{subtitle}</p>
         </div>
-        {values.length ? <time dateTime={inspectedBucket}>{formatBucketLabel(inspectedBucket, bucketMode, formatShortDate)}</time> : null}
+        {values.length && inspectedBucket ? <time dateTime={inspectedBucket.date}>{inspectedBucket.label}</time> : null}
       </div>
       {values.length ? <div className="profile-time-inspector" role="group" aria-label={`${title} values`}>
         {series.map((line) => {
-          const point = pointForBucket(line, inspectedBucket);
+          const point = line.points[inspectedBucketIndex];
           const sample = countLabel(point?.count ?? 0, line.sampleLabel ?? "pitch");
           const description = `${line.label}. ${line.methodology ?? "Average of available measurements; pitch count may include missing measurements."} Sample: ${sample}.`;
           const readout = (
@@ -557,17 +563,17 @@ export function TimeSeriesChart({
       <span className="sr-only" id={instructionsId}>{inspectionInstructions}</span>
       <span className="sr-only" role="status" aria-live="polite" aria-atomic="true">{keyboardReadout}</span>
       {values.length === 0 ? <p className="inline-note">No {title.toLowerCase()} observations for this selection.</p> : null}
-      {measuredBuckets.size === 1 ? <p className="inline-note">One observed period; no between-period trend available.</p> : null}
+      {measuredIndexes.length === 1 ? <p className="inline-note">One observed period; no between-period trend available.</p> : null}
       {values.length > 0 ? <svg
         className="profile-time-series-chart"
         ref={plotRef}
-        aria-label={`${title} by ${bucketMode}, ${countLabel(measuredBuckets.size, "observed period")}`}
+        aria-label={`${title} by ${bucketMode}, ${countLabel(measuredIndexes.length, "observed period")}`}
         aria-describedby={instructionsId}
         tabIndex={buckets.length ? 0 : undefined}
         onFocus={event => {
           if (event.target !== event.currentTarget) return;
           setHoveredBucketIndex(null);
-          announceBucket(buckets[selectedBucketIndex ?? latestBucketIndex]);
+          announceBucket(selectedBucketIndex ?? latestBucketIndex);
         }}
         onBlur={event => { if (event.target === event.currentTarget) setKeyboardReadout(""); }}
         onKeyDown={(event) => {
@@ -582,7 +588,7 @@ export function TimeSeriesChart({
         role="img"
         viewBox={`0 0 ${chartWidth} ${chartHeight}`}
       >
-        <TrendAxes ticks={ticks} width={chartWidth} height={chartHeight} dates={buckets} positions={positions} />
+        <TrendAxes ticks={ticks} width={chartWidth} height={chartHeight} dates={dates} positions={positions} />
         {activeBucketIndex !== null ? (
           <line
             className="profile-trend-guide"
@@ -595,18 +601,18 @@ export function TimeSeriesChart({
         {series.map((line) => (
           <g key={line.key} className="profile-series" data-highlight={highlight ? highlight === line.key : undefined}>
             <path className="profile-time-series-line" d={linePath(line)} style={{ stroke: line.color }} strokeDasharray={line.dash} />
-            {line.points.map(point => {
-              const index = bucketIndexes.get(point.bucket);
-              return point.value !== null && index !== undefined ? (
+            {line.points.map((point, index) => {
+              const bucket = buckets[index];
+              return point.value !== null ? (
                 <circle
                   className={index === activeBucketIndex ? "profile-trend-point is-active" : "profile-trend-point"}
                   cx={x(index)}
                   cy={y(point.value)}
-                  key={point.bucket}
+                  key={bucket.key}
                   r={index === inspectedBucketIndex ? 5 : 2.8}
                   style={{ fill: line.color }}
                 >
-                  <title>{line.label}, {formatBucketLabel(point.bucket, bucketMode, formatShortDate)}: {formatTrendValue(point.value, digits, unit)}; {countLabel(point.count, line.sampleLabel ?? "pitch")}.</title>
+                  <title>{line.label}, {bucket.label}: {formatTrendValue(point.value, digits, unit)}; {countLabel(point.count, line.sampleLabel ?? "pitch")}.</title>
                 </circle>
               ) : null;
             })}

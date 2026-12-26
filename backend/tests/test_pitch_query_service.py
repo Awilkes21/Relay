@@ -13,15 +13,99 @@ sys.path.insert(0, str(BACKEND_DIR))
 
 from app.services.pitch_query_service import (
     EXPORT_BATCH_SIZE,
+    WHIFF_DESCRIPTIONS,
     _build_pitch_heatmap_query,
     _build_pitch_query,
     _duckdb_string_literal,
     get_pitch_data_quality,
     get_pitch_heatmap,
+    get_pitch_summary,
+    get_pitcher_profile_summary,
     iter_pitch_export_batches,
     list_pitch_filter_options,
     search_pitches,
 )
+
+LATEST_ORDER = "ORDER BY game_date DESC, game_pk DESC, at_bat_number DESC, pitch_number DESC"
+
+
+class PitchGameTests(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.path = Path(directory.name) / "doubleheader.parquet"
+        with duckdb.connect() as connection:
+            connection.sql("""
+                SELECT *, 1 AS pitcher, 2025 AS game_year, DATE '2025-06-03' AS game_date,
+                    'TOR' AS home_team, 'BAL' AS away_team, 'Top' AS inning_topbot,
+                    'R' AS stand, NULL AS events, 2200 AS release_spin_rate, 45 AS arm_angle,
+                    0 AS plate_x, 2 AS plate_z, 0 AS pfx_x, 1 AS pfx_z,
+                    NULL::DOUBLE AS launch_speed, NULL::DOUBLE AS launch_angle
+                FROM (VALUES
+                    (102, 9, 1, 'FF', 95, 'swinging_strike'),
+                    (101, 40, 3, 'FF', 97, 'missed_bunt'),
+                    (102, 9, 2, 'FF', 93, 'swinging_strike_blocked'),
+                    (102, 8, 4, 'SL', 85, 'ball')
+                ) t(game_pk, at_bat_number, pitch_number, pitch_type, release_speed, description)
+            """).write_parquet(str(self.path))
+
+    def test_game_list_and_trends_split_doubleheader_but_not_month(self):
+        options = list_pitch_filter_options({"pitcher_id": 1, "game_pk": 101}, self.path)
+        self.assertEqual(options["pitch_types"], ["FF"])
+        self.assertEqual(options["velocity"], {"min": 97, "max": 97})
+        self.assertEqual(
+            [(g["game_date"], g["game_pk"], g["opponent_team"], g["pitch_count"]) for g in options["game_dates"]],
+            [("2025-06-03", 102, "BAL", 3), ("2025-06-03", 101, "BAL", 1)],
+        )
+        buckets = get_pitcher_profile_summary({"pitcher_id": 1, "season": 2025}, self.path)["bucketed"]
+        self.assertEqual(
+            [(r["bucket"], r["game_pk"], r["pitch_type"], r["count"], r["velocity"]) for r in buckets["game"]],
+            [("2025-06-03", 101, "FF", 1, 97), ("2025-06-03", 102, "FF", 2, 94),
+             ("2025-06-03", 102, "SL", 1, 85)],
+        )
+        self.assertEqual([(r["bucket"], r["count"]) for r in buckets["month"]], [("2025-06", 3), ("2025-06", 1)])
+
+    def test_limited_sample_and_export_use_game_then_at_bat_then_pitch(self):
+        sample = search_pitches({"limit": 3}, self.path, select_fields=["release_speed"])
+        self.assertEqual(sample["total_count"], 4)
+        self.assertEqual([row["release_speed"] for row in sample["results"]], [93, 95, 85])
+        export = iter_pitch_export_batches({"result_order": "oldest"}, ["game_pk", "release_speed"], self.path)
+        self.assertEqual([row for batch in export for row in batch], [(101, 97), (102, 85), (102, 95), (102, 93)])
+
+    def test_single_game_filters_apply_to_counts_summaries_quality_and_heatmaps(self):
+        for game_pk, count in [(101, 1), (102, 3), (999, 0)]:
+            with self.subTest(game_pk=game_pk):
+                filters = {"pitcher_id": 1, "game_pk": game_pk, "start_date": "2025-06-03"}
+                sample = search_pitches({**filters, "limit": 1}, self.path)
+                self.assertEqual(sample["total_count"], count)
+                self.assertEqual(get_pitch_summary(filters, self.path)["pitch_count"], count)
+                self.assertEqual(get_pitcher_profile_summary(filters, self.path)["pitch_count"], count)
+                self.assertEqual(get_pitch_data_quality(filters, self.path)["pitch_count"], count)
+                self.assertEqual(get_pitch_heatmap(filters, parquet_path=self.path)["total_count"], count)
+
+    def test_legacy_file_groups_by_date_and_cannot_match_an_explicit_id(self):
+        legacy = self.path.with_name("legacy.parquet")
+        with duckdb.connect() as connection:
+            connection.read_parquet(str(self.path)).project(
+                "* EXCLUDE (game_pk, at_bat_number, pitch_number)"
+            ).write_parquet(str(legacy))
+        options = list_pitch_filter_options({}, legacy)
+        self.assertEqual([(g["game_pk"], g["pitch_count"]) for g in options["game_dates"]], [(None, 4)])
+        games = get_pitcher_profile_summary({}, legacy)["bucketed"]["game"]
+        self.assertEqual([(g["game_pk"], g["count"]) for g in games], [(None, 3), (None, 1)])
+        sample = search_pitches({"limit": 1}, legacy, select_fields=["game_pk", "release_speed"])
+        self.assertEqual(sample["results"], [{"game_pk": None, "release_speed": 85}])
+        self.assertEqual(search_pitches({"game_pk": 101}, legacy)["total_count"], 0)
+
+    def test_whiffs_alias_matches_heatmap_and_preserves_exact_description_filters(self):
+        filters = {"description": "whiffs"}
+        sample = search_pitches(filters, self.path)
+        self.assertCountEqual([row["description"] for row in sample["results"]], WHIFF_DESCRIPTIONS)
+        filtered = get_pitch_heatmap(filters, parquet_path=self.path)
+        self.assertEqual(filtered["total_count"], 3)
+        self.assertEqual(filtered["cells"], get_pitch_heatmap({}, mode="whiffs", parquet_path=self.path)["cells"])
+        self.assertEqual(get_pitch_summary({**filters, "game_pk": 102}, self.path)["pitch_count"], 2)
+        self.assertEqual(search_pitches({"description": "swinging_strike"}, self.path)["total_count"], 1)
 
 
 class PitchQueryServiceTests(unittest.TestCase):
@@ -90,6 +174,7 @@ class PitchQueryServiceTests(unittest.TestCase):
                 "pitcher_id": 605400,
                 "pitcher_name": "skubal",
                 "season": 2024,
+                "game_pk": 1234,
                 "pitch_type": "FF",
                 "balls": 1,
                 "strikes": 2,
@@ -102,14 +187,14 @@ class PitchQueryServiceTests(unittest.TestCase):
         self.assertEqual(
             query,
             "SELECT * FROM statcast_pitches "
-            "WHERE pitcher = ? AND game_year = ? AND pitch_type = ? "
+            "WHERE pitcher = ? AND game_year = ? AND game_pk = ? AND pitch_type = ? "
             "AND balls = ? AND strikes = ? AND (LOWER(player_name) LIKE ?) "
             "AND release_speed >= ? "
-            "AND release_speed <= ? ORDER BY game_date DESC LIMIT ?",
+            f"AND release_speed <= ? {LATEST_ORDER} LIMIT ?",
         )
         self.assertEqual(
             params,
-            [605400, 2024, "FF", 1, 2, "%skubal%", 95.0, 101.0, 25],
+            [605400, 2024, 1234, "FF", 1, 2, "%skubal%", 95.0, 101.0, 25],
         )
 
     def test_pitcher_name_filter_matches_display_order(self):
@@ -119,7 +204,7 @@ class PitchQueryServiceTests(unittest.TestCase):
             query,
             "SELECT * FROM statcast_pitches "
             "WHERE (LOWER(player_name) LIKE ? OR LOWER(player_name) LIKE ?) "
-            "ORDER BY game_date DESC LIMIT ?",
+            f"{LATEST_ORDER} LIMIT ?",
         )
         self.assertEqual(params, ["%kevin gausman%", "%gausman, kevin%", 25])
 
@@ -128,14 +213,14 @@ class PitchQueryServiceTests(unittest.TestCase):
 
         self.assertEqual(
             query,
-            "SELECT * FROM statcast_pitches ORDER BY game_date DESC LIMIT ?",
+            f"SELECT * FROM statcast_pitches {LATEST_ORDER} LIMIT ?",
         )
         self.assertEqual(params, [100])
 
     def test_can_disable_limit(self):
         query, params = _build_pitch_query({"limit": None})
 
-        self.assertEqual(query, "SELECT * FROM statcast_pitches ORDER BY game_date DESC")
+        self.assertEqual(query, f"SELECT * FROM statcast_pitches {LATEST_ORDER}")
         self.assertEqual(params, [])
 
     def test_export_fetches_on_demand_and_releases_connection_on_early_close(self):
@@ -161,7 +246,7 @@ class PitchQueryServiceTests(unittest.TestCase):
 
         self.assertEqual(
             query,
-            "SELECT * FROM statcast_pitches WHERE strikes > balls ORDER BY game_date DESC LIMIT ?",
+            f"SELECT * FROM statcast_pitches WHERE strikes > balls {LATEST_ORDER} LIMIT ?",
         )
         self.assertEqual(params, [25])
 
@@ -171,7 +256,7 @@ class PitchQueryServiceTests(unittest.TestCase):
         self.assertEqual(
             query,
             "SELECT * FROM statcast_pitches WHERE pitch_type IN (?, ?, ?, ?) "
-            "ORDER BY game_date DESC LIMIT ?",
+            f"{LATEST_ORDER} LIMIT ?",
         )
         self.assertEqual(params, ["FF", "SI", "FC", "FA", 25])
 

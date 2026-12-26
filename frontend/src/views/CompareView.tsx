@@ -14,6 +14,7 @@ import { countLabel } from "../text";
 import { COMPARISON_NAME_LIMIT } from "../savedComparisons";
 import type { CachedPitcher, PeriodMetrics, PitcherCompareResponse, PitchResult, SavedComparison } from "../api";
 import { COMPARE_SAMPLE_LIMIT } from "../comparisonPeriods";
+import { gameOptions, gameValue } from "../queryFilters";
 import { compareSectionForTarget, type CompareSection } from "../routes";
 import { formatCoverageRate, strikeRateDefinition as strikeEventsDefinition, whiffRateDefinition as whiffsDefinition, zoneRateDefinition } from "../statcastLabels";
 
@@ -548,6 +549,7 @@ function CompareView({ hidden, context }: CompareViewProps) {
                           aria-label={`Open ${label} profile`}>{label}</ResearchLink> : label}</dt>
                         <dd>
                           {start === end ? formatShortDate(start) : formatShortDateRange(start, end)}
+                          {resultCompareFilters[`${side}_game_pk`] && ` #${resultCompareFilters[`${side}_game_pk`]}`}
                           {resultSecondPitcher && (metrics.pitcher_hand === "L" || metrics.pitcher_hand === "R") &&
                             <span className="ledger-hand">{metrics.pitcher_hand}HP</span>}
                         </dd>
@@ -807,26 +809,14 @@ function CompareView({ hidden, context }: CompareViewProps) {
                                 aria-label={field.label}
                                 disabled={periodMode !== "custom" || !compareDateRange}
                                 name={field.name}
-                                value={compareFilters[field.name]}
+                                value={gameValue(compareFilters[field.name], compareFilters[`${periodKey}_game_pk`])}
                                 onChange={(event) =>
                                   updateCompareFilter(field.name, event.target.value)
                                 }
                               >
                                 <option value="">Choose Game</option>
-                                {options.game_dates.map((game: (typeof compareOptions.game_dates)[number]) => (
-                                  <option key={`${field.name}-${game.game_date}`} value={game.game_date}>
-                                    {[
-                                      formatShortDate(game.game_date),
-                                      game.opponent_team
-                                        ? `vs ${game.opponent_team}`
-                                        : game.away_team && game.home_team
-                                          ? `${game.away_team} at ${game.home_team}`
-                                          : null,
-                                      countLabel(game.pitch_count, "pitch"),
-                                    ]
-                                      .filter(Boolean)
-                                      .join(" - ")}
-                                  </option>
+                                {gameOptions(options.game_dates, formatShortDate).map(game => (
+                                  <option key={game.value} value={game.value}>{game.label}</option>
                                 ))}
                               </select>
                             ) : (
@@ -835,8 +825,8 @@ function CompareView({ hidden, context }: CompareViewProps) {
                                 ref={field.name === "a_start" ? firstDateInput : field.name === "b_start" ? secondDateInput : undefined}
                                 name={field.name}
                                 type={field.type}
-                                min={field.type === "date" ? owner?.first_game_date : undefined}
-                                max={field.type === "date" ? owner?.last_game_date : undefined}
+                                min={field.name.endsWith("_end") && start ? start : undefined}
+                                max={field.name.endsWith("_start") && end ? end : undefined}
                                 value={compareFilters[field.name]}
                                 onChange={(event) =>
                                   updateCompareFilter(field.name, event.target.value)
@@ -1195,11 +1185,13 @@ function CompareView({ hidden, context }: CompareViewProps) {
                           period_1_pitcher: resultFirstPitcher ? formatPersonName(resultFirstPitcher.player_name) : "",
                           period_1_start: comparison.period_a.start,
                           period_1_end: comparison.period_a.end,
+                          period_1_game_pk: resultCompareFilters.a_game_pk ?? "",
                           period_2_pitcher_id: comparison.period_b.pitcher_id ?? comparison.pitcher_id,
                           period_2_pitcher: resultSecondPitcher ? formatPersonName(resultSecondPitcher.player_name)
                             : !resultCompareFilters.b_pitcher_id && resultFirstPitcher ? formatPersonName(resultFirstPitcher.player_name) : "",
                           period_2_start: comparison.period_b.start,
                           period_2_end: comparison.period_b.end,
+                          period_2_game_pk: resultCompareFilters.b_game_pk ?? "",
                           pitch_type_filter: comparison.filters.pitch_type ?? "all",
                           batter_side_filter: comparison.filters.batter_hand ?? "both",
                           period_1_pitch_count: pitchCount("a", pitchType),
