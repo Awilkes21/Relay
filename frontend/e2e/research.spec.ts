@@ -551,13 +551,16 @@ test('outdated links never substitute a different pitcher by name', async ({ pag
 test('opening an indexed player below the fold resets scroll and transfers focus', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 680 });
   await page.goto('/');
-  const explore = page.getByRole('button', { name: 'Explore Zack Wheeler' });
+  const lastRow = page.locator('.index-table tbody tr').last();
+  const name = await lastRow.locator('th button').innerText();
+  const explore = lastRow.getByRole('button', { name: `Explore ${name}`, exact: true });
   await explore.scrollIntoViewIfNeeded();
   expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
   await explore.click();
   await expect(page.getByRole('heading', { name: 'Pitch Explorer', exact: true })).toBeVisible();
   await expect(page.locator('#workspace-content')).toBeFocused();
   expect(await page.evaluate(() => window.scrollY)).toBe(0);
+  await expect(page.locator('.explorer-search-bar')).toContainText(name);
 });
 
 test('saved matchups open from a blank workspace with their mode and can be removed', async ({ page }) => {

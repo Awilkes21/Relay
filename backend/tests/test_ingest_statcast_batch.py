@@ -25,11 +25,74 @@ from ingest_statcast_batch import (
     unique_preserving_order,
     write_manifest,
 )
-from prepare_demo_cache import write_manifest as write_demo_manifest
+from prepare_demo_cache import (
+    DEFAULT_DEMO_SEASONS,
+    build_demo_cache,
+    build_league_cache,
+    write_manifest as write_demo_manifest,
+)
 from app.db.statcast import get_statcast_cache_metadata
 
 
 class IngestStatcastBatchTests(unittest.TestCase):
+    def test_league_snapshot_qualifies_pitchers_not_individual_years(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            source = Path(temp_dir)
+            bundle = source / "bundle"
+            # 150 qualifying pitchers across 30 clubs. Two more have either
+            # only two full seasons or no qualifying season in the latest year.
+            latest = DEFAULT_DEMO_SEASONS[-1]
+            with duckdb.connect() as db:
+                for year in DEFAULT_DEMO_SEASONS:
+                    db.sql(f"""
+                        SELECT {year} AS game_year, DATE '{year}-04-01' AS game_date,
+                            IF(n = 102, 'F', 'R') AS game_type, {year} * 1000 + id AS game_pk,
+                            n AS at_bat_number, 1 AS pitch_number, 'Bot' AS inning_topbot,
+                            'VISITOR_OPPONENT' AS home_team, 'T' || (id % 30) AS away_team,
+                            id AS pitcher, 'Hitter, Test' AS player_name, 200 AS batter,
+                            'R' AS p_throws, 'L' AS stand, IF(n = 101, 'UN', 'FF') AS pitch_type,
+                            94 AS release_speed, 2350 AS release_spin_rate, 1 AS release_pos_x,
+                            6 AS release_pos_z, 32 AS arm_angle, 1 AS pfx_x, 1 AS pfx_z,
+                            0 AS plate_x, 2 AS plate_z, NULL AS launch_speed, NULL AS launch_angle,
+                            NULL AS bb_type, NULL AS hit_distance_sc, NULL AS estimated_ba_using_speedangle,
+                            NULL AS estimated_woba_using_speedangle, NULL AS woba_value, 0 AS balls,
+                            1 AS strikes, 'called_strike' AS description, NULL AS events,
+                            NULL AS on_1b, NULL AS on_2b, NULL AS on_3b
+                        FROM range(1, 153) p(id), range(1, 103) pitches(n)
+                        WHERE CASE WHEN id = 152 THEN {year} < {latest} OR n != 100
+                                   WHEN id = 151 THEN {year} > {latest - 2} OR n != 100
+                                   ELSE {year} > {latest - 3} OR n = 1 END
+                    """).write_parquet(str(source / f"mlb_statcast_{year}.parquet"))
+            directory = source / f"players_{latest}.json"
+            people = [{"id": i, "lastFirstName": f"Pitcher, {i}"} for i in range(1, 151)]
+            directory.write_text(json.dumps({"people": people}), encoding="utf-8")
+            build_league_cache(source, bundle)
+            parquet = bundle / "statcast.parquet"
+            manifest = bundle / "statcast_manifest.json"
+            data = json.loads(manifest.read_text(encoding="utf-8"))
+            self.assertEqual(data["cache"]["row_count"], 150 * (300 + len(DEFAULT_DEMO_SEASONS) - 3))
+            self.assertEqual(data["demo"]["pitcher_ids"], list(range(1, 151)))
+            self.assertEqual(data["cache"]["game_types"], ["R"])
+            self.assertEqual(data["cache"]["pitch_types"], ["FF"])
+            with duckdb.connect() as db:
+                names = db.read_parquet(str(parquet)).select("player_name, batter_name").fetchone()
+                self.assertEqual(names, ("Pitcher, 1", "Hitter, Test"))
+
+            original = parquet.read_bytes()
+            directory.write_text(json.dumps({"people": people[1:]}), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "incomplete identities"):
+                build_league_cache(source, bundle)
+            self.assertEqual(original, parquet.read_bytes())
+            self.assertEqual(data, json.loads(manifest.read_text(encoding="utf-8")))
+
+            # A custom subset without an ID list must not revert to a legacy shortlist.
+            subset = source / "subset.parquet"
+            build_demo_cache(parquet, subset, source / "subset.json", [], [latest], 1)
+            with duckdb.connect() as db:
+                rows = db.read_parquet(str(subset))
+                self.assertNotIn("relay_demo_row_number", rows.columns)
+                self.assertEqual(rows.count("*").fetchone()[0], 150)
+
     def test_demo_manifest_matches_parquet_after_moving_snapshot(self):
         with tempfile.TemporaryDirectory() as temp_dir:
             bundle = Path(temp_dir) / "bundle"

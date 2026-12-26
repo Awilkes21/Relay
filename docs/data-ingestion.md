@@ -20,36 +20,58 @@ The Parquet file is the actual pitch-level data cache. The manifest is metadata 
 
 ## Portfolio Demo Cache
 
-The `demo` branch ships a curated snapshot so the app opens with data immediately.
-`main` omits the snapshot; an active local cache is never tracked on either branch.
+The [demo snapshot](../data/demo/README.md) consists of `data/demo/statcast.parquet`
+and `data/demo/statcast_manifest.json`. Only `demo` tracks this pair. The app
+uses it automatically unless there is a local `data/statcast.parquet`.
 
-Build the demo artifacts from an existing local cache:
+### Rebuild the portfolio cohort
+
+From the root of a `demo` checkout with the backend environment activated,
+download the six [SportsDataverse Statcast season files](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/mlb_statcast)
+and the MLB player directory into an ignored directory. This step is offline
+from the app: it is not performed on startup or in Docker builds.
 
 ```powershell
-cd backend
-python scripts\prepare_demo_cache.py
+$ErrorActionPreference = 'Stop'
+$dir = New-Item -ItemType Directory -Force -Path data/raw/league
+$release = Invoke-RestMethod 'https://api.github.com/repos/sportsdataverse/sportsdataverse-data/releases/tags/mlb_statcast'
+foreach ($year in 2021..2026) {
+    $name = "mlb_statcast_$year.parquet"
+    $asset = $release.assets | Where-Object { $_.name -eq $name }
+    $path = Join-Path $dir.FullName $name
+    curl.exe -fsSL --retry 2 -o $path $asset.browser_download_url
+    if ($LASTEXITCODE -ne 0 -or (Get-Item $path).Length -ne $asset.size) { throw "Incomplete: $name" }
+    if ($asset.digest -and $asset.digest -ne "sha256:$((Get-FileHash $path).Hash)") { throw "Digest mismatch: $name" }
+}
+Invoke-WebRequest -UseBasicParsing -OutFile data/raw/league/players_2026.json -Uri 'https://statsapi.mlb.com/api/v1/sports/1/players?season=2026&fields=people,id,fullName,lastFirstName'
+python backend/scripts/prepare_demo_cache.py --league-dir data/raw/league --demo-dir data/demo
 ```
 
-Install the demo artifacts as the active app cache:
+League files identify the batter in `player_name`. The builder keeps that as
+`batter_name` and joins pitcher IDs to the directory. It requires 100 known-type
+regular-season pitches in 2026 and at least two other years, **then** includes
+all qualifying pitchers' regular-season history in 2021-2026, including short
+stints. It checks unique pitch identities, player names, file size and all 30
+clubs with at least five pitchers per year before replacing the pair. Keep
+both files together. Upstream corrections can change later builds.
+
+### Local copies and subsets
+
+To replace the ignored active cache with the bundled snapshot, run from `backend/`:
 
 ```powershell
-cd backend
 python scripts\prepare_demo_cache.py --skip-build --install
 ```
 
-Build and install in one step:
+To make a separate local subset without overwriting the portfolio data:
 
 ```powershell
-cd backend
-python scripts\prepare_demo_cache.py --install
+python scripts\prepare_demo_cache.py --source ../data/statcast.parquet --demo-dir ../data/processed/subset --pitcher-id 592332 --season 2025
 ```
 
-Demo artifacts live in:
-
-```txt
-data/demo/statcast.parquet
-data/demo/statcast_manifest.json
-```
+Without pitcher IDs the local subset mode keeps all pitchers for the selected
+seasons (default 2021-2026). It does not apply the league qualification rules.
+`--max-pitches-per-pitcher-season` is for small fixtures, not the portfolio snapshot.
 
 ## Single-Pitcher Ingestion
 

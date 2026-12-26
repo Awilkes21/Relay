@@ -1,6 +1,14 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type APIRequestContext } from '@playwright/test';
 
-test('coverage cells distinguish a missing season and open the exact player or club year', async ({ page, context }) => {
+async function torontoPitchCount(request: APIRequestContext) {
+  const response = await request.get('/teams/TOR?season=2025');
+  await expect(response).toBeOK();
+  const { summary } = await response.json();
+  expect(summary.pitcher_count).toBeGreaterThan(1);
+  return summary.pitch_count.toLocaleString('en-US');
+}
+
+test('coverage cells distinguish a missing season and open the exact player or club year', async ({ page, context, request }) => {
   await page.goto('/?view=data');
   const matrix = page.getByRole('region', { name: 'Coverage by season' });
   const search = matrix.getByRole('searchbox');
@@ -14,11 +22,12 @@ test('coverage cells distinguish a missing season and open the exact player or c
   await page.goBack();
   await matrix.getByRole('button', { name: 'By team' }).click();
   await search.fill('Toronto');
-  const team = matrix.getByRole('link', { name: 'Open Toronto Blue Jays, 2025, 3,030 pitches' });
+  const total = await torontoPitchCount(request);
+  const team = matrix.getByRole('link', { name: `Open Toronto Blue Jays, 2025, ${total} pitches`, exact: true });
   const [opened] = await Promise.all([context.waitForEvent('page'), team.click({ modifiers: ['ControlOrMeta'] })]);
   try {
     await expect(opened).toHaveURL(/view=teams&team=TOR&season=2025/);
-    await expect(opened.locator('.team-summary')).toContainText('3,030');
+    await expect(opened.locator('.team-summary dd').first()).toHaveText(total);
     await expect(search).toHaveValue('Toronto');
   } finally { await opened.close(); }
 });
@@ -34,7 +43,7 @@ test('mobile coverage keeps the name and selected season visible without sideway
   expect(await table.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
 });
 
-test('Back from a club restores the filtered coverage matrix and active season cell', async ({ page }) => {
+test('Back from a club restores the filtered coverage matrix and active season cell', async ({ page, request }) => {
   await page.setViewportSize({ width: 360, height: 850 });
   await page.goto('/?view=data');
   const matrix = page.getByRole('region', { name: 'Coverage by season' });
@@ -44,17 +53,18 @@ test('Back from a club restores the filtered coverage matrix and active season c
   await byTeam.click();
   await search.fill('Toronto');
   await season.selectOption('2025');
-  const club = matrix.getByRole('link', { name: 'Open Toronto Blue Jays, 2025, 3,030 pitches' });
+  const total = await torontoPitchCount(request);
+  const club = matrix.getByRole('link', { name: `Open Toronto Blue Jays, 2025, ${total} pitches`, exact: true });
   await club.focus();
   await club.press('Enter');
-  await expect(page.locator('.team-summary')).toContainText('3,030');
+  await expect(page.locator('.team-summary dd').first()).toHaveText(total);
   await page.goBack();
   await expect(byTeam).toHaveAttribute('aria-pressed', 'true');
   await expect(search).toHaveValue('Toronto');
   await expect(season).toHaveValue('2025');
   await expect(club).toBeFocused();
   await page.goForward();
-  await expect(page.locator('.team-summary')).toContainText('3,030');
+  await expect(page.locator('.team-summary dd').first()).toHaveText(total);
   await page.goBack();
   await expect(club).toBeFocused();
 });

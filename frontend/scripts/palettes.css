@@ -1,0 +1,147 @@
+/* Preview only. Apply on top of scorebook.css; keep all analytical scales intact. */
+:root[data-palette="press"] {
+  --relay-masthead: #fff;
+  --relay-on-masthead: #142654;
+  --relay-mark: #234be5;
+  --relay-header-error: #a8332b;
+  --relay-ask-idle: #44567d;
+  --relay-bg: #f3f6fc;
+  --relay-surface-soft: #e3ebfb;
+  --relay-surface-tint: #ebf1fd;
+  --relay-border: #bac7db;
+  --relay-border-soft: #d7dfed;
+  --relay-text: #152343;
+  --relay-muted: #414e6c;
+  --relay-faint: #596885;
+  --relay-primary: #2244c2;
+  --relay-primary-hover: #18318c;
+  --relay-primary-soft: #e6f9bc;
+  --relay-info: #1946af;
+  --relay-data: #346add;
+}
+:root[data-palette="press"][data-theme="dark"] {
+  --relay-masthead: #203e9c;
+  --relay-on-masthead: #fff;
+  --relay-mark: #b9fa63;
+  --relay-header-error: #ffd1c7;
+  --relay-bg: #121725;
+  --relay-surface: #181f32;
+  --relay-surface-soft: #262f49;
+  --relay-surface-tint: #222e4b;
+  --relay-border: #465572;
+  --relay-border-soft: #2e3a56;
+  --relay-text: #f3f6ff;
+  --relay-muted: #c3cee8;
+  --relay-faint: #a4b5d5;
+  --relay-primary: #b9fa63;
+  --relay-primary-hover: #d6ffa2;
+  --relay-primary-soft: #303f2c;
+  --relay-info: #accaff;
+  --relay-data: #7ea7ff;
+}
+:root[data-palette="classic"] {
+  --relay-masthead: #6f1832;
+  --relay-mark: #a3e0ff;
+  --relay-header-error: #ffdb8c;
+  --relay-ask-idle: #735361;
+  --relay-bg: #faf9f8;
+  --relay-surface-soft: #e8eff5;
+  --relay-surface-tint: #edf5fc;
+  --relay-border: #bec9d3;
+  --relay-border-soft: #dfe4e9;
+  --relay-text: #242534;
+  --relay-muted: #4b5366;
+  --relay-faint: #62697b;
+  --relay-primary: #921d40;
+  --relay-primary-hover: #69102e;
+  --relay-primary-soft: #fce7ed;
+  --relay-info: #215984;
+  --relay-data: #417faf;
+}
+:root[data-palette="classic"][data-theme="dark"] {
+  --relay-masthead: #57172a;
+  --relay-ask-idle: #6d4958;
+  --relay-bg: #1c171c;
+  --relay-surface: #282129;
+  --relay-surface-soft: #373039;
+  --relay-surface-tint: #353342;
+  --relay-border: #625460;
+  --relay-border-soft: #443842;
+  --relay-text: #fbf5f7;
+  --relay-muted: #d1c6ce;
+  --relay-faint: #b4a6b3;
+  --relay-primary: #ffa2bc;
+  --relay-primary-hover: #ffd1de;
+  --relay-primary-soft: #522b3a;
+  --relay-info: #a3d7ff;
+  --relay-data: #7eb7de;
+}
+:root[data-palette="park"] {
+  --relay-masthead: #104e38;
+  --relay-mark: #ffcf45;
+  --relay-ask-idle: #365d48;
+  --relay-bg: #f8f9f4;
+  --relay-surface-soft: #e7eee6;
+  --relay-surface-tint: #ecf4ec;
+  --relay-border: #b9cabb;
+  --relay-border-soft: #d8e6dc;
+  --relay-text: #14291f;
+  --relay-muted: #43594e;
+  --relay-faint: #596d60;
+  --relay-primary: #125638;
+  --relay-primary-hover: #0c3d2a;
+  --relay-primary-soft: #ffefb8;
+  --relay-info: #175a43;
+  --relay-data: #378353;
+}
+:root[data-palette="park"][data-theme="dark"] {
+  --relay-masthead: #123f30;
+  --relay-bg: #121b17;
+  --relay-surface: #1a2720;
+  --relay-surface-soft: #26372d;
+  --relay-surface-tint: #283e31;
+  --relay-border: #496858;
+  --relay-border-soft: #324739;
+  --relay-text: #f2f6ec;
+  --relay-muted: #c1d0c5;
+  --relay-faint: #a8b8aa;
+  --relay-primary: #ffcf45;
+  --relay-primary-hover: #ffebaa;
+  --relay-primary-soft: #433b1e;
+  --relay-info: #95e1b3;
+  --relay-data: #6dc98b;
+}
+:root[data-palette="original"] {
+  --relay-masthead: #122729;
+  --relay-mark: #ff6942;
+  --relay-ask-idle: #375453;
+  --relay-bg: #f6f8f7;
+  --relay-surface-soft: #e7edeb;
+  --relay-surface-tint: #edf5f3;
+  --relay-border: #bccac8;
+  --relay-border-soft: #dce4e2;
+  --relay-text: #152629;
+  --relay-muted: #465b5c;
+  --relay-faint: #586c6d;
+  --relay-primary: #b93316;
+  --relay-primary-hover: #972710;
+  --relay-primary-soft: #ffebe4;
+  --relay-info: #09665e;
+  --relay-data: #168578;
+}
+:root[data-palette="original"][data-theme="dark"] {
+  --relay-bg: #14191a;
+  --relay-surface: #1c2324;
+  --relay-surface-soft: #293233;
+  --relay-surface-tint: #253737;
+  --relay-border: #516161;
+  --relay-border-soft: #354243;
+  --relay-text: #f0f5f3;
+  --relay-muted: #bccac9;
+  --relay-faint: #a6b6b5;
+  --relay-primary: #ff9672;
+  --relay-primary-hover: #ffbfa8;
+  --relay-primary-soft: #482f27;
+  --relay-info: #86e2d2;
+  --relay-data: #5ecbb8;
+}

@@ -1,5 +1,8 @@
 import csv
+from collections.abc import Iterable, Iterator
+from contextlib import closing
 from io import StringIO
+from itertools import chain
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -22,6 +25,7 @@ from app.services.pitch_query_service import (
     get_pitch_heatmap,
     get_pitch_summary,
     get_pitcher_profile_summary,
+    iter_pitch_export_batches,
     list_cached_pitchers,
     list_pitch_filter_options,
     search_pitches,
@@ -86,16 +90,13 @@ def _compact_pitch(row: dict[str, Any]) -> dict[str, Any]:
     return {field: row.get(field) for field in PITCH_FIELDS}
 
 
-def _csv_rows(rows: list[dict[str, Any]]):
+def _csv_chunks(batches: Iterable[list[tuple[Any, ...]]]) -> Iterator[str]:
     buffer = StringIO()
-    writer = csv.DictWriter(buffer, fieldnames=PITCH_FIELDS, extrasaction="ignore")
-    writer.writeheader()
-    yield buffer.getvalue()
-    buffer.seek(0)
-    buffer.truncate(0)
+    writer = csv.writer(buffer)
+    writer.writerow(PITCH_FIELDS)
 
-    for row in rows:
-        writer.writerow(_compact_pitch(row))
+    for batch in batches:
+        writer.writerows(batch)
         yield buffer.getvalue()
         buffer.seek(0)
         buffer.truncate(0)
@@ -267,22 +268,27 @@ def get_pitches_summary(filters: PitchFilterParams = Depends()) -> dict[str, Any
         raise_service_error(exc)
 
 
-@router.get("/pitches/export")
-def export_pitches(
+def _export_csv(
     filters: PitchFilterParams = Depends(),
     result_order: ResultOrder = Query(default="latest", pattern=RESULT_ORDER_PATTERN),
-) -> StreamingResponse:
+) -> Iterator[Iterator[str]]:
     pitch_filters = filters.to_filters()
     pitch_filters["result_order"] = result_order
-    pitch_filters["limit"] = None
 
-    try:
-        search_response = search_pitches(pitch_filters, select_fields=PITCH_FIELDS)
-    except Exception as exc:
-        raise_service_error(exc)
+    # The request owns the cursor even if the client disconnects between chunks.
+    with closing(iter_pitch_export_batches(pitch_filters, select_fields=PITCH_FIELDS)) as batches:
+        try:
+            # Surface setup errors before sending headers; empty exports still get the CSV header.
+            first_batch = next(batches, [])
+        except Exception as exc:
+            raise_service_error(exc)
+        yield _csv_chunks(chain([first_batch], batches))
 
+
+@router.get("/pitches/export")
+def export_pitches(chunks: Iterator[str] = Depends(_export_csv, scope="request")) -> StreamingResponse:
     return StreamingResponse(
-        _csv_rows(search_response["results"]),
+        chunks,
         media_type="text/csv",
         headers={"Content-Disposition": 'attachment; filename="relay-pitches.csv"'},
     )

@@ -10,7 +10,6 @@ import {
   type CacheMetadataResponse,
   type CompareFilters,
   type HeatmapMode,
-  type DataQualityMetric,
   type PitchDataQualityResponse,
   type PitchHeatmapResponse,
   type PitchFilterOptions,
@@ -47,10 +46,12 @@ import Icon from "./components/Icon";
 import PitcherCombobox from "./components/PitcherCombobox";
 import PitcherIndex, { usePitcherPins } from "./components/PitcherIndex";
 import ResearchLink from "./components/ResearchLink";
+import { ArrowRight, Search } from "lucide-react";
 import Methodology from "./components/Methodology";
 import NoResultsSuggestions, { type NoResultsSuggestion } from "./components/NoResultsSuggestions";
 import { formatPitchType, formatPitchTypeWithCode } from "./pitchTypes";
 import { countLabel, pitchSampleLabel } from "./text";
+import { armAngleQualityMessage, battedBallQualityMessage } from "./statcastLabels";
 import { teamName } from "./teams";
 import { readResearchBookmarks, writeResearchBookmarks, type ResearchBookmark } from "./savedResearch";
 import { displayPitcherName, exactPitcherMatch, normalizePitcherQuery, resolvePitcher } from "./pitcherNames";
@@ -164,8 +165,8 @@ const filterFields = [
   { name: "start_date", label: "From", type: "date" },
   { name: "end_date", label: "To", type: "date" },
   { name: "pitch_type", label: "Pitch Type", type: "select" },
-  { name: "min_velocity", label: "Min Velo", type: "number" },
-  { name: "max_velocity", label: "Max Velo", type: "number" },
+  { name: "min_velocity", label: "Min velo (mph)", type: "number" },
+  { name: "max_velocity", label: "Max velo (mph)", type: "number" },
   { name: "batter_hand", label: "Batter Side", type: "select" },
   { name: "count", label: "Count", type: "select" },
   { name: "base_state", label: "Base State", type: "select" },
@@ -401,36 +402,6 @@ function formatQualityRate(value: number | null | undefined) {
   return `${percent.toFixed(0)}%`;
 }
 
-function dataQualityMetric(metrics: DataQualityMetric[], key: string) {
-  return metrics.find((metric) => metric.key === key);
-}
-
-function armAngleQualityMessage(metrics: DataQualityMetric[]) {
-  const armAngle = dataQualityMetric(metrics, "arm_angle");
-  if (!armAngle || armAngle.denominator_count === 0 || armAngle.missing_count === 0) return null;
-  if ((armAngle.available_rate ?? 1) >= 0.95 && armAngle.missing_count < 10) return null;
-
-  return `Arm angle is available for ${armAngle.available_count} of ${countLabel(
-    armAngle.denominator_count,
-    "matching pitch",
-  )}; arm-slot references may be incomplete.`;
-}
-
-function battedBallQualityMessage(metrics: DataQualityMetric[]) {
-  const battedBall = dataQualityMetric(metrics, "batted_ball");
-  if (!battedBall) return null;
-  if (battedBall.denominator_count === 0) {
-    return "No balls in play matched these filters, so batted-ball metrics are unavailable.";
-  }
-  if ((battedBall.available_rate ?? 1) >= 0.9 && battedBall.denominator_count >= 20) return null;
-
-  return `Batted-ball metrics are based on ${battedBall.available_count} of ${countLabel(
-    battedBall.denominator_count,
-    "ball in play",
-    "balls in play",
-  )} for these filters.`;
-}
-
 function contextualQualityNote(message: string | null) {
   return message ? <div className="contextual-quality-note">{message}</div> : null;
 }
@@ -466,7 +437,7 @@ function NoResultsDiagnostics({ diagnostics }: { diagnostics: NoResultsDiagnosti
 
 const pitchTypeGroups: Record<string, string[]> = {
   fastball: ["FF", "SI", "FC", "FA"],
-  breaking: ["SL", "CU", "KC", "ST", "SV"],
+  breaking: ["SL", "CU", "KC", "ST", "SV", "CS"],
   offspeed: ["CH", "FS", "FO", "SC", "EP"],
 };
 
@@ -755,6 +726,7 @@ function App() {
   const [savedQueries, setSavedQueries] = useState<StoredQuery[]>([]);
   const [comparisonName, setComparisonName] = useState("");
   const [askQuery, setAskQuery] = useState("");
+  const [showExamples, setShowExamples] = useState(() => window.matchMedia("(min-width: 1024px)").matches);
   const [skillCall, setSkillCall] = useState<RelaySkillCall | null>(null);
   const [isParsingQuery, setIsParsingQuery] = useState(false);
   const [askError, setAskError] = useState<string | null>(null);
@@ -1643,6 +1615,7 @@ function App() {
     event.preventDefault();
     const query = askQuery.trim();
     if (!query || isParsingQuery) return;
+    setShowExamples(false);
     const navigationAtSubmit = navigationVersion.current;
     const focusOrigin = document.activeElement;
 
@@ -1755,6 +1728,7 @@ function App() {
     const navigationAtSubmit = navigationVersion.current;
 
     setAskQuery(queryText);
+    setShowExamples(false);
     setAskError(null);
     setAskNotice(null);
 
@@ -3430,7 +3404,7 @@ function App() {
         detail: "Locations",
       },
       {
-        label: `What does ${webbName.split(" ").at(-1)} throw most?`,
+        label: `What does ${webbName} throw most?`,
         query: `${webbName} pitch mix ${latestProfileSeason(webb)}`,
         detail: "Pitch Mix",
       },
@@ -3876,7 +3850,8 @@ function App() {
   function renderQueryExamples() {
     if (sampleQueries.length === 0) return null;
     return (
-      <details className="query-example-disclosure">
+      <details className="query-example-disclosure" open={showExamples}
+        onToggle={event => setShowExamples(event.currentTarget.open)}>
         <summary>Example questions</summary>
         <div className="query-examples" role="group" aria-label="Example questions">
           {sampleQueries.map((example) => (
@@ -3886,9 +3861,9 @@ function App() {
               type="button"
               onClick={() => void openStoredQuery({ id: example.label, query: example.query, skill: "search_pitches", target: "", view: "explorer", created_at: "" })}
             >
-              <strong>{example.label}</strong>
               <small>{example.detail}</small>
-              <span aria-hidden="true" className="demo-link-arrow">&rarr;</span>
+              <strong>{example.label}</strong>
+              <ArrowRight aria-hidden="true" size={16} className="demo-link-arrow" />
             </button>
           ))}
         </div>
@@ -3916,9 +3891,9 @@ function App() {
         content?.scrollIntoView({ block: "start", behavior: "instant" });
       }}>Skip to workspace</ResearchLink>
       <header className="app-header">
-        <div className="workspace-brand">
-          <div><h1>Relay<span className="brand-rule" aria-hidden="true">/</span></h1><p>Baseball research</p></div>
-        </div>
+        <h1 className="workspace-brand">
+          <span>Relay</span>
+        </h1>
         <nav className="view-tabs" aria-label="Relay views">
           {([["home", "Home"], ["profile", "Pitcher Profile"], ["explorer", "Pitch Explorer"], ["compare", "Compare"], ["teams", "Teams"]] as const).map(([view, label]) => (
             <ResearchLink key={view} className={activeView === view ? "view-tab is-active" : "view-tab"}
@@ -3970,10 +3945,14 @@ function App() {
       <section className="home-section" hidden={activeView !== "home"} aria-labelledby="home-title">
         <div className="home-copy">
           <h2 id="home-title">Research desk</h2>
+          <span>Statcast pitcher analytics</span>
         </div>
         <section className="ask-relay-panel" aria-label="Ask Relay">
           <form className="ask-relay-form" onSubmit={handleAskRelay}>
-            <label className="ask-relay-label" htmlFor="ask-relay-question">What do you want to see?</label>
+            <label className="ask-relay-label" htmlFor="ask-relay-question">
+              <Search aria-hidden="true" size={20} />
+              <span className="sr-only">What do you want to see?</span>
+            </label>
             <input className="ask-relay-input" id="ask-relay-question"
               value={askQuery}
               maxLength={1000}
@@ -3984,11 +3963,12 @@ function App() {
                 setAskError(null);
                 setAskNotice(null);
               }}
-              placeholder="e.g. Gausman splitters"
+              placeholder="Ask about a pitch"
               type="text"
             />
             <button className="search-button" disabled={!askQuery.trim()} aria-disabled={isParsingQuery || undefined} type="submit">
               {isParsingQuery ? "Working..." : "Ask Relay"}
+              <ArrowRight aria-hidden="true" size={17} />
             </button>
           </form>
           <span className="sr-only" role="status">{isParsingQuery ? "Working on your question." : ""}</span>
@@ -4094,7 +4074,8 @@ function App() {
           </section>
         ) : null}
         <div className={hasHomeLibrary ? "home-research-layout home-research-layout--with-library" : "home-research-layout"}>
-          <PitcherIndex pitchers={pitchers} loading={isDataRefreshing} unavailable={Boolean(pitcherError) && !pitcherIndexReady} pins={pins} onTogglePin={togglePin} onOpen={openIndexedPitcher} />
+          <PitcherIndex pitchers={pitchers} loading={isDataRefreshing} unavailable={Boolean(pitcherError) && !pitcherIndexReady} pins={pins} onTogglePin={togglePin} onOpen={openIndexedPitcher}
+            seasonAction={(pitcher, season) => profileAction(pitcher, season, "")} />
           {hasHomeLibrary ? <div className="home-research-library" id="home-research-library" tabIndex={-1} role="group" aria-label="Saved and recent research">
             <div className="home-library-tools">
               <h3>Saved &amp; recent</h3>
@@ -4183,6 +4164,7 @@ function App() {
         hidden={activeView !== "profile"}
         context={{
           pitchers,
+          pins,
           profilePitcherId,
           profilePitcherName,
           profileSeason,
@@ -4230,6 +4212,9 @@ function App() {
         hidden={activeView !== "explorer"}
         context={{
           API_URL,
+          pitchers,
+          pins,
+          openLatest: (pitcher: CachedPitcher) => openIndexedPitcher(pitcher, "explorer"),
           pitchOptionsError,
           filters,
           appliedFilters: appliedPitchFilters,

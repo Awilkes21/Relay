@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { Link2 } from "lucide-react";
 import BookmarkButton, { type BookmarkAction } from "./BookmarkButton";
 
 export default function ResearchActions({ href, bookmark }: { href: string; bookmark?: BookmarkAction }) {
@@ -41,7 +42,10 @@ export default function ResearchActions({ href, bookmark }: { href: string; book
 
   return <div className="section-heading-actions research-actions">
     <BookmarkButton action={bookmark} />
-    <button className="secondary-button compact-action-button" type="button" ref={copyButton} onClick={() => void copy()}>Copy Link</button>
+    <button className="secondary-button compact-action-button copy-link" type="button" ref={copyButton}
+      aria-label="Copy Link" title="Copy Link" onClick={() => void copy()}>
+      <Link2 size={17} aria-hidden="true" /><span>Copy Link</span>
+    </button>
     <span className="research-copy-status" role="status">{copied === href && copied ? "Link copied" : ""}</span>
     <dialog className="research-copy-dialog" ref={fallback} aria-label="Share this view" onClose={() => {
       setManualUrl("");

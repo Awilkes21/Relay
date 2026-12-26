@@ -10,6 +10,7 @@ test('filter options are requested only for a pitcher in an active research form
   await page.getByRole('link', { name: 'Pitch Explorer', exact: true }).click();
   await page.getByRole('link', { name: 'Pitcher Profile', exact: true }).click();
   await page.getByRole('link', { name: 'Home', exact: true }).click();
+  await page.getByRole('searchbox', { name: 'Find a pitcher' }).fill('Zack Wheeler');
   await page.getByRole('button', { name: 'Explore Zack Wheeler' }).click();
   await expect.poll(() => options).toEqual(['554430']);
   await page.getByRole('button', { name: 'Edit Search' }).click();
@@ -68,7 +69,7 @@ test('the applied Explorer scope opens the right profile and Back restores the e
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
 });
 
-test('applied Explorer restrictions stay visible and open the club for the selected year', async ({ page }) => {
+test('applied Explorer restrictions stay visible and open the club for the selected year', async ({ page, request }) => {
   await page.setViewportSize({ width: 360, height: 800 });
   const path = '/?view=explorer&pitcher_id=592332&team=TOR&pitch_type=FS&count=0-2&location_filter=zone';
   await page.goto(path + '&start_date=2024-04-01&end_date=2024-06-01');
@@ -83,7 +84,9 @@ test('applied Explorer restrictions stay visible and open the club for the selec
   await expect(restrictions).toContainText('Pitch Location: In Zone');
   await club.click();
   await expect(page.getByRole('combobox', { name: 'Team season' })).toHaveValue('2024');
-  await expect(page.locator('.team-summary')).toContainText('2,868');
+  const { summary } = await (await request.get('/teams/TOR?season=2024')).json();
+  expect(summary.pitch_count).toBeGreaterThan(2868);
+  await expect(page.locator('.team-summary dd').first()).toHaveText(summary.pitch_count.toLocaleString('en-US'));
   await page.goBack();
   await expect(bar).toContainText('3 pitches');
   await expect(restrictions).toContainText('Pitch Location: In Zone');

@@ -21,6 +21,26 @@ class NaturalLanguageQueryServiceTests(unittest.TestCase):
     def parser(self) -> RuleBasedQueryIntentParser:
         return RuleBasedQueryIntentParser(pitcher_provider=lambda: PITCHERS)
 
+    def test_full_name_disambiguates_a_large_roster(self):
+        names = ["Walker, Ryan", "Ryan, Joe", "Webb, Jacob", "Webb, Logan",
+                 "Rod\u00f3n, Carlos", "Ginn, J.T.", "De los Santos, Yerry", "O'Brien, Riley"]
+        parser = RuleBasedQueryIntentParser(lambda: [{"player_name": name} for name in names])
+        for query, expected in [
+            ("Ryan Walker", "Ryan Walker"), ("Walker, Ryan", "Ryan Walker"),
+            ("Carlos Rodon", "Carlos Rod\u00f3n"), ("JT Ginn 2026", "J.T. Ginn"),
+            ("Yerry De los Santos", "Yerry De los Santos"),
+            ("Show Riley O'Brien's profile", "Riley O'Brien"),
+            ("Logan Webb\u2019s slider profile", "Logan Webb"),
+        ]:
+            with self.subTest(query=query):
+                result = parser.parse(query)
+                self.assertEqual(result.skill, "open_pitcher_profile")
+                self.assertEqual(result.args["pitcher_name"], expected)
+        for query in ["Webb", "Ryan Walker and Webb", "Jacob Webb and Logan Webb"]:
+            self.assertNotIn("pitcher_name", parser.parse(query).args)
+        self.assertEqual(parser.parse("Logan Webb slow curves").args["pitch_type"], "CS")
+        self.assertEqual(parser.parse("Logan Webb pitchouts").args["pitch_type"], "PO")
+
     def test_parses_pitcher_pitch_type_velocity_and_strikes(self):
         result = self.parser().parse("show Skenes fastballs over 99 mph with two strikes")
 

@@ -10,7 +10,7 @@ import { explorerHref, profileHref, type TeamScope } from "../routes";
 import { matchesTeamSearch, teamName } from "../teams";
 import { countLabel } from "../text";
 import { displayPitcherName, matchesPitcherName, normalizePitcherQuery } from "../pitcherNames";
-import { strikeRateDefinition, whiffRateDefinition } from "../statcastLabels";
+import { formatCoverageRate, strikeRateDefinition, whiffRateDefinition } from "../statcastLabels";
 
 type Props = {
   scope: TeamScope;
@@ -22,21 +22,52 @@ type Props = {
 };
 
 const number = (value: number) => value.toLocaleString("en-US");
-const rate = (value: number | null) => value === null ? "-" : `${(100 * value).toFixed(1)}%`;
 const average = (value: number | null) => value === null ? "-" : value.toFixed(1);
+const clubColumns = [
+  ["club", "Team"], ["pitch_count", "Pitches"], ["pitcher_count", "Pitchers"],
+  ["game_count", "Games"], ["perGame", "Pitches / game"],
+] as const;
 const pitcherColumns = [
   ["player_name", "Pitcher"], ["pitch_count", "Pitches"], ["game_count", "Games"],
   ["velocity", "Velo (mph)"], ["whiff_rate", "Whiffs / pitch"],
 ] as const;
-type PitcherSort = typeof pitcherColumns[number][0];
+type Sort<Key extends string> = { key: Key; descending: boolean };
+type ClubSort = Sort<typeof clubColumns[number][0]>;
+type PitcherSort = Sort<typeof pitcherColumns[number][0]>;
+
+function compareValues(a: string | number | null, b: string | number | null, descending: boolean) {
+  if (a === null || b === null) return Number(a === null) - Number(b === null);
+  const order = typeof a === "number" && typeof b === "number" ? a - b : String(a).localeCompare(String(b));
+  return descending ? -order : order;
+}
+
 const monthMetrics = [["pitch_count", "Pitches"], ["strike_rate", "Strike events / pitch"], ["whiff_rate", "Whiffs / pitch"]] as const;
 type MonthMetric = typeof monthMetrics[number][0];
 const dateLabel = (iso: string, monthOnly = false) => new Intl.DateTimeFormat("en-US", {
   month: "short", ...(monthOnly ? {} : { day: "numeric" }), timeZone: "UTC",
 }).format(new Date(monthOnly ? iso + "-01" : iso));
 
-function SortMark({ descending }: { descending: boolean }) {
-  return <span aria-hidden="true" className="team-sort-mark">{descending ? "\u2193" : "\u2191"}</span>;
+function SortHeader<Key extends string>({ column, sort, onSort }: {
+  column: readonly [Key, string]; sort: Sort<Key>; onSort: (next: Sort<Key>) => void;
+}) {
+  const [key, label] = column;
+  const active = sort.key === key;
+  return (
+    <th scope="col" aria-sort={active ? (sort.descending ? "descending" : "ascending") : "none"}>
+      <button type="button" className="table-sort-button" onClick={() => onSort({
+        key, descending: active ? !sort.descending : key !== "club" && key !== "player_name",
+      })}>
+        {label}
+        <span aria-hidden="true" className="team-sort-mark">{active ? (sort.descending ? "\u2193" : "\u2191") : "\u2195"}</span>
+      </button>
+    </th>
+  );
+}
+
+function DataBar({ fraction, color }: { fraction: number; color?: string }) {
+  return <span className="ledger-track" aria-hidden="true">
+    <i style={{ width: `${100 * fraction}%`, backgroundColor: color }} />
+  </span>;
 }
 
 export default function TeamView({ scope, onScopeChange, shareHref, onOpenPitcher, pitchersReady, makeBookmark }: Props) {
@@ -50,8 +81,8 @@ export default function TeamView({ scope, onScopeChange, shareHref, onOpenPitche
   const [profileAttempt, retryProfile] = useState(0);
   const [query, setQuery] = useState("");
   const [pitcherFilter, setPitcherFilter] = useState({ team: "", season: "", value: "" });
-  const [sort, setSort] = useState<"pitches" | "club">("pitches");
-  const [pitcherSort, setPitcherSort] = useState<{ key: PitcherSort; descending: boolean }>({ key: "pitch_count", descending: true });
+  const [sort, setSort] = useState<ClubSort>({ key: "pitch_count", descending: true });
+  const [pitcherSort, setPitcherSort] = useState<PitcherSort>({ key: "pitch_count", descending: true });
   const [monthMetric, setMonthMetric] = useState<MonthMetric>("pitch_count");
   const scaleId = useId();
   const heading = useRef<HTMLHeadingElement>(null);
@@ -60,8 +91,10 @@ export default function TeamView({ scope, onScopeChange, shareHref, onOpenPitche
   const teamYears = scope.team ? [...new Set(coverage?.filter(row => row.team === scope.team).map(row => String(row.season)))] : allYears;
   const season = scope.season || teamYears[0] || allYears[0] || "";
   const currentProfile = profile?.team === scope.team && String(profile.season) === season ? profile : null;
+  const summary = currentProfile?.summary;
   const isCountMetric = monthMetric === "pitch_count";
-  const maxMonthValue = Math.max(0, ...(currentProfile?.months.map(row => row[monthMetric] ?? 0) ?? []));
+  const seasonRate = isCountMetric ? null : summary?.[monthMetric] ?? null;
+  const maxMonthValue = Math.max(seasonRate ?? 0, ...(currentProfile?.months.map(row => row[monthMetric] ?? 0) ?? []));
   const monthScale = isCountMetric ? Math.max(100, Math.ceil(maxMonthValue / 100) * 100) : Math.max(1, Math.ceil(maxMonthValue * 10)) / 10;
   const monthScaleLabel = isCountMetric ? countLabel(monthScale, "pitch") : `${Math.round(monthScale * 100)}%`;
   const hasMonthlyMeasurements = currentProfile?.months.some(row => row[monthMetric] !== null);
@@ -108,21 +141,21 @@ export default function TeamView({ scope, onScopeChange, shareHref, onOpenPitche
 
   const clubQuery = normalizePitcherQuery(query);
   const seasonClubs = (coverage ?? []).filter(row => String(row.season) === season);
-  const rows = seasonClubs.filter(row => matchesTeamSearch(row.team, row.season, clubQuery));
-  if (sort === "club") rows.sort((a, b) => teamName(a.team, a.season).localeCompare(teamName(b.team, b.season)));
+  const seasonPitches = seasonClubs.reduce((total, row) => total + row.pitch_count, 0);
+  const maxClubPitches = Math.max(1, ...seasonClubs.map(row => row.pitch_count));
+  const rows = seasonClubs.filter(row => matchesTeamSearch(row.team, row.season, clubQuery))
+    .map(row => ({
+      ...row,
+      club: teamName(row.team, row.season),
+      perGame: row.game_count > 0 ? row.pitch_count / row.game_count : null,
+    }))
+    .sort((a, b) => compareValues(a[sort.key], b[sort.key], sort.descending) || a.team.localeCompare(b.team));
   const missing = Boolean(scope.team && coverage && !teamYears.includes(season));
-  const summary = currentProfile?.summary;
   const clubPitchers = currentProfile?.pitchers ?? [];
   const pitcherQuery = pitcherFilter.team === scope.team && pitcherFilter.season === season ? pitcherFilter.value : "";
   const normalizedPitcherQuery = normalizePitcherQuery(pitcherQuery);
-  const sortedPitchers = clubPitchers.filter(row => matchesPitcherName(row.player_name, normalizedPitcherQuery)).sort((a, b) => {
-    const av = a[pitcherSort.key];
-    const bv = b[pitcherSort.key];
-    if (av === null || bv === null) return Number(av === null) - Number(bv === null);
-    const order = typeof av === "number" && typeof bv === "number" ? av - bv :
-      String(av).localeCompare(String(bv));
-    return (pitcherSort.descending ? -order : order) || a.pitcher - b.pitcher;
-  });
+  const sortedPitchers = clubPitchers.filter(row => matchesPitcherName(row.player_name, normalizedPitcherQuery))
+    .sort((a, b) => compareValues(a[pitcherSort.key], b[pitcherSort.key], pitcherSort.descending) || a.pitcher - b.pitcher);
 
   return (
     <section className="page-section team-view" aria-labelledby="team-title">
@@ -130,7 +163,15 @@ export default function TeamView({ scope, onScopeChange, shareHref, onOpenPitche
         <h2 id="team-title" ref={heading} tabIndex={-1}>{scope.team ? teamName(scope.team, season) : "Team pitching"}</h2>
         {scope.team ? <ResearchActions href={shareHref}
           bookmark={summary ? makeBookmark(`${teamName(scope.team, season)} | ${season}`, "Team pitching") : undefined} /> : null}
-        <p>{scope.team ? "Pitching from Relay's cached sample" : "Clubs represented in Relay's pitching cache"}</p>
+        {summary ? (
+          <p className="club-context">
+            <strong>{countLabel(summary.pitcher_count, "cached pitcher")}</strong>
+            <span>{countLabel(summary.game_count, "game")}</span>
+            <span>{dateLabel(summary.first_game_date)} to {dateLabel(summary.last_game_date)}, {season}</span>
+          </p>
+        ) : !scope.team && seasonClubs.length ? (
+          <p><strong>{countLabel(seasonPitches, "cached pitch")}</strong> across {countLabel(seasonClubs.length, "club")} in {season}</p>
+        ) : null}
       </div>
       {coverageError ? <div className="team-error" role="status">
         <p>{coverageError}</p>
@@ -158,29 +199,30 @@ export default function TeamView({ scope, onScopeChange, shareHref, onOpenPitche
         <>
           {rows.length ? (
             <div className="table-wrap team-table-wrap">
-              <table className="team-table">
+              <table className="team-table club-directory">
                 <caption className="sr-only">Pitching coverage by club in {season}</caption>
                 <thead><tr>
-                  <th scope="col" aria-sort={sort === "club" ? "ascending" : "none"}>
-                    <button type="button" className="table-sort-button" onClick={() => setSort("club")}>Team{sort === "club" && <SortMark descending={false} />}</button>
-                  </th>
-                  <th scope="col" aria-sort={sort === "pitches" ? "descending" : "none"}>
-                    <button type="button" className="table-sort-button" onClick={() => setSort("pitches")}>Pitches{sort === "pitches" && <SortMark descending />}</button>
-                  </th>
-                  <th scope="col">Pitchers</th><th scope="col">Games</th>
+                  {clubColumns.map(column => <SortHeader key={column[0]} column={column} sort={sort} onSort={setSort} />)}
                 </tr></thead>
                 <tbody>{rows.map(row => (
                   <tr key={row.team}>
-                    <th scope="row"><TeamLink className="scope-team-link" scope={{ team: row.team, season }}
-                      onOpen={openClub}>{teamName(row.team, season)}</TeamLink></th>
-                    <td>{number(row.pitch_count)}</td><td>{number(row.pitcher_count)}</td><td>{number(row.game_count)}</td>
+                    <th scope="row">
+                      <TeamLink className="scope-team-link" scope={{ team: row.team, season }} onOpen={openClub}>{row.club}</TeamLink>
+                      <span className="club-compact-detail">{countLabel(row.pitcher_count, "pitcher")}, {countLabel(row.game_count, "game")}</span>
+                    </th>
+                    <td><span className="ledger-measure">
+                      <DataBar fraction={row.pitch_count / maxClubPitches} />
+                      {number(row.pitch_count)}
+                    </span></td>
+                    <td>{number(row.pitcher_count)}</td><td>{number(row.game_count)}</td>
+                    <td>{average(row.perGame)}</td>
                   </tr>
                 ))}</tbody>
               </table>
             </div>
           ) : <p className="empty-state" role="status">{clubQuery && seasonClubs.length ? "No teams match this search." : "No team-tagged pitches are cached for this season."}</p>}
           {clubQuery && rows.length > 0 ? <p className="team-source-note" role="status">{rows.length} of {countLabel(seasonClubs.length, "cached club")}</p> : null}
-          <p className="team-source-note">Only cached pitchers are represented. Games count appearances in the cache, not the full schedule.</p>
+          {rows.length ? <p className="team-source-note">Per game: cached pitches divided by distinct games in each club's sample.</p> : null}
         </>
       ) : null}
       {coverage && missing && !missingTeamFields ? <p className="empty-state" role="status">No cached pitches for this club and season.</p> : null}
@@ -194,9 +236,9 @@ export default function TeamView({ scope, onScopeChange, shareHref, onOpenPitche
         <>
           <dl className="team-summary">
             <div><dt>Cached pitches</dt><dd>{number(summary.pitch_count)}</dd></div>
-            <div><dt>Pitchers</dt><dd>{number(summary.pitcher_count)}</dd></div>
-            <div><dt>Games</dt><dd>{number(summary.game_count)}</dd></div>
-            <div><dt>Cache dates</dt><dd>{dateLabel(summary.first_game_date)} to {dateLabel(summary.last_game_date)}</dd></div>
+            <div><dt>Avg. velocity</dt><dd>{average(summary.velocity)}{summary.velocity !== null && <span> mph</span>}</dd></div>
+            <div><dt>Strike events / pitch</dt><dd>{formatCoverageRate(summary.strike_rate)}</dd></div>
+            <div><dt>Whiffs / pitch</dt><dd>{formatCoverageRate(summary.whiff_rate)}</dd></div>
           </dl>
           <section className="team-section" aria-labelledby="team-pitchers">
             <div className="team-pitcher-tools">
@@ -207,16 +249,12 @@ export default function TeamView({ scope, onScopeChange, shareHref, onOpenPitche
                   onChange={event => setPitcherFilter({ team: scope.team, season, value: event.target.value })} />
               </label> : null}
             </div>
-            <p className="team-source-note team-pitcher-scope">Pitch totals are for this club. Pitcher profiles show the full cached season.</p>
+            <p className="team-source-note team-pitcher-scope">Totals cover this club only. Pitcher profiles span the full cached season.</p>
             {normalizedPitcherQuery ? <p className="team-source-note" role="status">{sortedPitchers.length
               ? `${sortedPitchers.length} of ${countLabel(clubPitchers.length, "cached pitcher")}` : "No cached pitchers match this search."}</p> : null}
             {sortedPitchers.length ? <div className="table-wrap team-table-wrap"><table className="team-table team-pitchers">
-              <thead><tr>{pitcherColumns.map(([key, label]) => (
-                <th key={key} scope="col" aria-sort={pitcherSort.key === key ? (pitcherSort.descending ? "descending" : "ascending") : "none"}>
-                  <button type="button" className="table-sort-button" onClick={() => setPitcherSort(current => ({
-                    key, descending: current.key === key ? !current.descending : key !== "player_name",
-                  }))}>{label}{pitcherSort.key === key && <SortMark descending={pitcherSort.descending} />}</button>
-                </th>
+              <thead><tr>{pitcherColumns.map(column => (
+                <SortHeader key={column[0]} column={column} sort={pitcherSort} onSort={setPitcherSort} />
               ))}<th scope="col"><span className="sr-only">Research</span></th>
               </tr></thead>
               <tbody>{sortedPitchers.map(row => {
@@ -225,7 +263,7 @@ export default function TeamView({ scope, onScopeChange, shareHref, onOpenPitche
                 return <tr key={row.pitcher}>
                   <th scope="row"><ResearchLink className="player-link" href={profileHref({ pitcherId, pitcherName, season, pitchType: "" })}
                     onOpen={pitchersReady ? () => onOpenPitcher(row.pitcher, scope.team, season, "profile") : undefined}>{pitcherName}</ResearchLink></th>
-                  <td>{number(row.pitch_count)}</td><td>{number(row.game_count)}</td><td>{average(row.velocity)}</td><td>{rate(row.whiff_rate)}</td>
+                  <td>{number(row.pitch_count)}</td><td>{number(row.game_count)}</td><td>{average(row.velocity)}</td><td>{formatCoverageRate(row.whiff_rate)}</td>
                   <td><ResearchLink className="player-link" href={explorerHref({ pitcher_id: pitcherId, pitcher_name: pitcherName, team: scope.team, season })}
                     aria-label={`Explore ${pitcherName} for ${scope.team}`}
                     onOpen={pitchersReady ? () => onOpenPitcher(row.pitcher, scope.team, season, "explorer") : undefined}>Explore</ResearchLink></td>
@@ -236,14 +274,29 @@ export default function TeamView({ scope, onScopeChange, shareHref, onOpenPitche
           <div className="team-analysis-grid">
             <section className="team-section" aria-labelledby="team-mix">
               <h3 id="team-mix">Pitch mix</h3>
-              <div className="table-wrap team-table-wrap"><table className="team-table">
-                <thead><tr><th scope="col">Pitch</th><th scope="col">Usage</th><th scope="col">Velo (mph)</th><th scope="col">Pitches</th></tr></thead>
-                <tbody>{currentProfile.arsenal.map(row => (
-                  <tr key={row.pitch_type}>
-                    <th scope="row"><span className="team-pitch-swatch" style={{ borderColor: pitchColor(row.pitch_type) }}>{formatPitchTypeWithCode(row.pitch_type)}</span></th>
-                    <td>{rate(row.pitch_count / summary.pitch_count)}</td><td>{average(row.velocity)}</td><td>{number(row.pitch_count)}</td>
-                  </tr>
-                ))}</tbody>
+              <div className="table-wrap team-table-wrap"><table className="team-table club-mix">
+                <thead><tr>
+                  <th scope="col">Pitch</th><th scope="col">Usage</th><th scope="col">Pitches</th>
+                  <th scope="col">Velo (mph)</th><th scope="col">Whiffs / pitch</th>
+                </tr></thead>
+                <tbody>{currentProfile.arsenal.map(row => {
+                  const usage = row.pitch_count / summary.pitch_count;
+                  const color = pitchColor(row.pitch_type);
+                  return <tr key={row.pitch_type}>
+                    <th scope="row">
+                      <span className="team-pitch-swatch" style={{ borderColor: color }}>
+                        {row.pitch_type ? formatPitchTypeWithCode(row.pitch_type) : "Unclassified"}
+                        <span className="club-compact-detail">{countLabel(row.pitch_count, "pitch")}</span>
+                      </span>
+                    </th>
+                    <td><span className="ledger-measure">
+                      <DataBar fraction={usage} color={color} />
+                      {formatCoverageRate(usage)}
+                    </span></td>
+                    <td>{number(row.pitch_count)}</td>
+                    <td>{average(row.velocity)}</td><td>{formatCoverageRate(row.whiff_rate)}</td>
+                  </tr>;
+                })}</tbody>
               </table></div>
             </section>
             <section className="team-section" aria-labelledby="team-months">
@@ -253,7 +306,12 @@ export default function TeamView({ scope, onScopeChange, shareHref, onOpenPitche
                   <button type="button" key={metric} aria-pressed={monthMetric === metric} onClick={() => setMonthMetric(metric)}>{label}</button>
                 ))}
               </div>
-              <p id={scaleId} className="team-month-scale">{hasMonthlyMeasurements ? `Scale: 0 to ${monthScaleLabel}` : "No measurements for this metric"}</p>
+              <p className="team-month-scale">
+                <span id={scaleId}>{hasMonthlyMeasurements ? `Scale: 0 to ${monthScaleLabel}` : "No measurements for this metric"}</span>
+                {seasonRate !== null && hasMonthlyMeasurements && (
+                  <span className="club-rate-key">Season: {formatCoverageRate(seasonRate)}</span>
+                )}
+              </p>
               <ul className="team-month-chart" aria-describedby={scaleId} aria-label={`${monthMetrics.find(([metric]) => metric === monthMetric)?.[1]} by month`}>
                 {currentProfile.months.map(row => {
                   const value = row[monthMetric];
@@ -261,8 +319,13 @@ export default function TeamView({ scope, onScopeChange, shareHref, onOpenPitche
                     <time dateTime={row.month}>{dateLabel(row.month, true)}</time>
                     <span aria-hidden="true" className={value === null ? "team-month-track is-unavailable" : "team-month-track"}>
                       {value !== null && <i style={{ width: `${100 * value / monthScale}%` }} />}
+                      {value !== null && seasonRate !== null && (
+                        <span className="club-rate-tick" style={{ left: `${100 * seasonRate / monthScale}%` }} />
+                      )}
                     </span>
-                    <span>{isCountMetric ? countLabel(row.pitch_count, "pitch") : `${value === null ? "Unavailable" : rate(value)} (${countLabel(row.pitch_count, "pitch")})`}</span>
+                    <span>{isCountMetric ? countLabel(row.pitch_count, "pitch") : <>
+                      {value === null ? "Unavailable" : formatCoverageRate(value)} <span className="club-month-size">({countLabel(row.pitch_count, "pitch")})</span>
+                    </>}</span>
                   </li>;
                 })}
               </ul>

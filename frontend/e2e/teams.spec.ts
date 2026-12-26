@@ -1,9 +1,32 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type APIRequestContext } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
+import type { TeamCoverage, TeamProfile } from '../src/api';
 
 const toronto = '/?view=teams&team=TOR&season=2025';
 
-test('a pitcher profile links to the clubs in the active cached season', async ({ page, context }) => {
+async function torontoTotal(request: APIRequestContext) {
+  const response = await request.get('/teams');
+  await expect(response).toBeOK();
+  const { results }: { results: TeamCoverage[] } = await response.json();
+  const club = results.find(row => row.team === 'TOR' && row.season === 2025);
+  expect(club?.pitch_count).toBeGreaterThan(3030);
+  return club!.pitch_count.toLocaleString('en-US');
+}
+
+test('the directory links every club to its own season across the expanded cache', async ({ page }) => {
+  const codes = 'ATH ATL AZ BAL BOS CHC CIN CLE COL CWS DET HOU KC LAA LAD MIA MIL MIN NYM NYY PHI PIT SD SEA SF STL TB TEX TOR WSH'.split(' ');
+  await page.goto('/?view=teams&season=2026');
+  const season = page.getByRole('combobox', { name: 'Team season' });
+  for (const year of ['2026', '2025', '2024', '2023', '2022', '2021']) {
+    await season.selectOption(year);
+    const table = page.getByRole('table', { name: `Pitching coverage by club in ${year}` });
+    await expect(table.locator('tbody tr')).toHaveCount(30);
+    const links = await table.getByRole('link').evaluateAll(items => items.map(link => link.getAttribute('href')).sort());
+    expect(links).toEqual(codes.map(team => `?view=teams&team=${team}&season=${year}`).sort());
+  }
+});
+
+test('a pitcher profile links to the clubs in the active cached season', async ({ page, context, request }) => {
   await page.setViewportSize({ width: 360, height: 800 });
   await page.goto('/?view=profile&pitcher_id=592332&season=2025&pitch_type=FS');
   const header = page.locator('.profile-hero');
@@ -11,7 +34,7 @@ test('a pitcher profile links to the clubs in the active cached season', async (
   await expect(tor).toHaveAttribute('href', '?view=teams&team=TOR&season=2025');
   const [opened] = await Promise.all([context.waitForEvent('page'), tor.click({ modifiers: ['ControlOrMeta'] })]);
   try {
-    await expect(opened.locator('.team-summary')).toContainText('3,030');
+    await expect(opened.locator('.team-summary dd').first()).toHaveText(await torontoTotal(request));
     await expect(page).toHaveURL(/view=profile.*season=2025.*pitch_type=FS/);
   } finally { await opened.close(); }
   await header.getByRole('button', { name: '2021' }).click();
@@ -101,13 +124,17 @@ test('team directory, profile links and an Explorer drilldown retain the club an
   await club.click();
   await expect(page).toHaveURL(/team=TOR&season=2025/);
   await expect(page.getByRole('heading', { name: 'Toronto Blue Jays', exact: true })).toBeFocused();
-  await expect(page.locator('.team-summary')).toContainText('3,030');
+  const total = await torontoTotal(request);
+  const clubPitches = page.locator('.team-summary dd').first();
+  await expect(clubPitches).toHaveText(total);
   await expect(page.getByRole('heading', { name: 'Monthly pitching' })).toBeVisible();
   await page.goBack();
   await expect(page.getByRole('heading', { name: 'Team pitching', exact: true })).toBeVisible();
   await page.goForward();
-  const profile = await (await request.get('/teams/TOR?season=2025')).json();
-  expect(profile.summary.pitch_count).toBe(profile.arsenal.reduce((sum: number, row: { pitch_count: number }) => sum + row.pitch_count, 0));
+  const profile: TeamProfile = await (await request.get('/teams/TOR?season=2025')).json();
+  expect(profile.summary.pitch_count).toBe(profile.arsenal.reduce((sum, row) => sum + row.pitch_count, 0));
+  expect(profile.summary.pitch_count).toBe(profile.pitchers.reduce((sum, row) => sum + row.pitch_count, 0));
+  expect(profile.pitchers.find(row => row.pitcher === 592332)?.pitch_count).toBe(3030);
   await page.reload();
   const explore = page.getByRole('link', { name: 'Explore Kevin Gausman for TOR' });
   await expect(explore).toHaveAttribute('href', /view=explorer.*pitcher_id=592332.*team=TOR.*season=2025/);
@@ -124,12 +151,12 @@ test('team directory, profile links and an Explorer drilldown retain the club an
   await expect(page.locator('.explorer-search-bar')).toContainText('3,030 pitches');
   await expect(page).toHaveURL(/team=TOR/);
   await page.getByRole('link', { name: 'Toronto Blue Jays', exact: true }).click();
-  await expect(page.locator('.team-summary')).toContainText('3,030');
+  await expect(clubPitches).toHaveText(total);
   await page.goBack();
   await expect(page.locator('.explorer-search-bar')).toContainText('3,030 pitches');
   await page.goBack();
   await expect(page.getByRole('heading', { name: 'Toronto Blue Jays' })).toBeVisible();
-  await expect(page.locator('.team-summary')).toContainText('3,030');
+  await expect(clubPitches).toHaveText(total);
 });
 
 test('a failed club drilldown keeps the intended Explorer scope on reload', async ({ page }) => {
@@ -150,14 +177,19 @@ test('a failed club drilldown keeps the intended Explorer scope on reload', asyn
 
 test('club table sorting and monthly rates match the cached sample', async ({ page, request }) => {
   await page.goto('/?view=teams&team=PHI&season=2025');
+  const result = await (await request.get('/teams/PHI?season=2025')).json();
   const table = page.locator('.team-pitchers');
-  const names = table.locator('tbody th');
-  await expect(names).toHaveCount(2);
-  const defaultFirst = await names.first().innerText();
+  const pitches = table.locator('tbody td:first-of-type');
+  const counts = result.pitchers.map((row: { pitch_count: number }) => row.pitch_count)
+    .sort((a: number, b: number) => a - b).map((count: number) => count.toLocaleString('en-US'));
+  expect(counts).toHaveLength(result.summary.pitcher_count);
+  expect(counts.length).toBeGreaterThan(2);
+  await expect(pitches).toHaveText([...counts].reverse());
+  const defaultFirst = await table.locator('tbody th').first().innerText();
   await table.getByRole('button', { name: 'Pitches', exact: true }).click();
   await expect(table.getByRole('columnheader', { name: 'Pitches' })).toHaveAttribute('aria-sort', 'ascending');
-  await expect(names.last()).toHaveText(defaultFirst);
-  const result = await (await request.get('/teams/PHI?season=2025')).json();
+  await expect(pitches).toHaveText(counts);
+  await expect(table.locator('tbody th').last()).toHaveText(defaultFirst);
   await page.getByRole('group', { name: 'Monthly metric' }).getByRole('button', { name: 'Whiffs / pitch' }).click();
   const months = page.getByRole('list', { name: 'Whiffs / pitch by month' });
   await expect(months.getByRole('listitem')).toHaveCount(result.months.length);
@@ -208,15 +240,6 @@ test('phone team directory keeps filters on one line and opens a long club name 
 });
 
 test('club search recognizes alternate codes and opens only an unambiguous match on Enter', async ({ page }) => {
-  await page.route('**/teams', async route => {
-    const response = await route.fetch();
-    const body = await response.json();
-    const covered = new Set(body.results.filter((row: { season: number }) => row.season === 2026).map((row: { team: string }) => row.team));
-    for (const team of ['LAA', 'STL']) {
-      if (!covered.has(team)) body.results.push({ team, season: 2026, pitch_count: 1, pitcher_count: 1, game_count: 1 });
-    }
-    await route.fulfill({ response, json: body });
-  });
   await page.goto('/?view=teams&season=2026');
   const filter = page.getByRole('searchbox', { name: 'Club' });
   await filter.fill('Los Angeles');
@@ -240,46 +263,42 @@ test('club search recognizes alternate codes and opens only an unambiguous match
 
 test('larger club tables filter by pitcher name without changing club totals or scope', async ({ page, request }) => {
   await page.setViewportSize({ width: 320, height: 840 });
-  const index = await (await request.get('/pitchers')).json();
-  await page.route('**/teams/TOR?season=2026', async route => {
-    const response = await route.fetch();
-    const profile = await response.json();
-    const present = new Set(profile.pitchers.map((row: { pitcher: number }) => row.pitcher));
-    const extras = index.results.filter((row: { pitcher: number }) => !present.has(row.pitcher));
-    // Expand only the list in this browser fixture to exercise layout, not to model a real Toronto roster.
-    profile.pitchers.push(...extras.map(({ pitcher, player_name }: { pitcher: number; player_name: string }) => ({
-      pitcher, player_name, pitch_count: 0, game_count: 0, velocity: null, whiff_rate: null,
-    })));
-    await route.fulfill({ response, json: profile });
-  });
+  const profile: TeamProfile = await (await request.get('/teams/TOR?season=2026')).json();
+  const staffSize = profile.summary.pitcher_count;
+  expect(staffSize).toBeGreaterThanOrEqual(8);
+  expect(profile.pitchers).toHaveLength(staffSize);
   await page.goto('/?view=teams&team=TOR&season=2026');
   const filter = page.getByRole('searchbox', { name: 'Filter club pitchers' });
   const table = page.locator('.team-pitchers');
   const summary = page.locator('.team-summary');
-  await expect(table.locator('tbody tr')).toHaveCount(index.results.length);
+  await expect(table.locator('tbody tr')).toHaveCount(staffSize);
   const totals = await summary.innerText();
   await filter.fill('gaus, ke');
   await expect(table.locator('tbody tr')).toHaveCount(1);
   await expect(table.getByRole('link', { name: 'Kevin Gausman', exact: true })).toBeVisible();
-  await expect(page.getByText(`1 of ${index.results.length} cached pitchers`, { exact: true })).toBeVisible();
+  await expect(page.getByText(`1 of ${staffSize} cached pitchers`, { exact: true })).toBeVisible();
   await filter.fill('not cached');
   await expect(page.getByText('No cached pitchers match this search.')).toBeVisible();
   expect(await summary.innerText()).toBe(totals);
   await filter.fill('cease');
   await table.getByRole('link', { name: 'Explore Dylan Cease for TOR' }).click();
-  await expect(page).toHaveURL(/team=TOR/);
+  await expect(page).toHaveURL(/pitcher_id=656302.*team=TOR.*season=2026/);
   await expect(page.locator('.explorer-search-bar')).toContainText('Dylan Cease');
-  await page.goto(toronto);
-  await expect(page.locator('.team-pitchers tbody tr')).toHaveCount(1);
+  const cease = profile.pitchers.find(row => row.pitcher === 656302)!;
+  await expect(page.locator('.explorer-search-bar')).toContainText(`${cease.pitch_count.toLocaleString('en-US')} pitches`);
+  const small: TeamProfile = await (await request.get('/teams/WSH?season=2022')).json();
+  expect(small.summary.pitcher_count).toBeLessThan(8);
+  await page.goto('/?view=teams&team=WSH&season=2022');
+  await expect(page.locator('.team-pitchers tbody tr')).toHaveCount(small.summary.pitcher_count);
   await expect(filter).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
 });
 
-test('missing club season recovers by selecting a covered season', async ({ page }) => {
+test('missing club season recovers by selecting a covered season', async ({ page, request }) => {
   await page.goto('/?view=teams&team=TOR&season=2030');
   await expect(page.getByText('No cached pitches for this club and season.')).toBeVisible();
   await page.getByRole('combobox', { name: 'Team season' }).selectOption('2025');
-  await expect(page.locator('.team-summary')).toContainText('3,030');
+  await expect(page.locator('.team-summary dd').first()).toHaveText(await torontoTotal(request));
 });
 
 for (const theme of ['light', 'dark']) {

@@ -8,7 +8,7 @@ export function displayPitcherName(name: string | null | undefined) {
 
 export function normalizePitcherQuery(value: string) {
   return value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase()
-    .replace(/['\u2019]/g, "").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+    .replace(/['\u2019.]/g, "").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 }
 
 export function matchesPitcherName(value: string, normalized: string) {

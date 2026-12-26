@@ -557,6 +557,7 @@ function StrikeZoneChart({ pitches, sampleLabel, scope, embedded = false }: Stri
       </div>
 
       <div className="chart-body" id={`${inspection.id}-body`} hidden={isCollapsed}>
+      <div className="location-toolbar">
       <div className="location-controls">
         <div className="location-filters" role="group" aria-label="Strike zone lens">
           <label className="filter-field"><span>Color by</span>
@@ -632,6 +633,7 @@ function StrikeZoneChart({ pitches, sampleLabel, scope, embedded = false }: Stri
         </div>
       </div>
       <div className="pitch-legend strike-zone-legend location-legend" aria-label="Color legend">{renderLegend()}</div>
+      </div>
 
       <div className="strike-zone-frame">
         <svg
@@ -750,6 +752,7 @@ function StrikeZoneChart({ pitches, sampleLabel, scope, embedded = false }: Stri
         ) : null}
       </div>
 
+      <div className="zone-inspection">
       <ScatterInspection id={inspection.id}
         label={tooltipPitch ? formatPitchType(tooltipPitch.pitch_type) : visibleBucketSummary?.bucket.label}
         details={tooltipPitch ? [
@@ -886,6 +889,7 @@ function StrikeZoneChart({ pitches, sampleLabel, scope, embedded = false }: Stri
           </button>
         </div>
       ) : null}
+      </div>
       </div>
     </section>
   );

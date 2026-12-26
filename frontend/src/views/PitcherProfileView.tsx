@@ -4,10 +4,14 @@ import LoadingSkeleton from "../components/LoadingSkeleton";
 import ResearchActions from "../components/ResearchActions";
 import type { BookmarkAction } from "../components/BookmarkButton";
 import PitcherCombobox from "../components/PitcherCombobox";
+import StartingPitchers from "../components/StartingPitchers";
 import TeamLink from "../components/TeamLink";
 import ResearchLink from "../components/ResearchLink";
+import ProfileVelocityReference, { VelocityRank } from "../components/ProfileVelocityReference";
+import Icon from "../components/Icon";
 import {
   TimeSeriesChart,
+  TimeSeriesGrid,
   TrendChart,
   formatBucketLabel,
   trendMetrics,
@@ -23,6 +27,7 @@ import { whiffRateDefinition as whiffMethodology, strikeRateDefinition as strike
 
 type PitcherProfileViewContext = Record<string, any> & {
   pitchers: CachedPitcher[];
+  pins: number[];
   profilePitcherId: string;
   profilePitcherName: string;
   profileSeason: string;
@@ -103,6 +108,7 @@ function buildPitchTypeBucketSeriesFromRows({
 
   return pitchTypes.map((pitchType) => ({
     key: pitchType,
+    code: pitchType,
     label: formatPitchTypeWithCode(pitchType),
     color: pitchColor(pitchType),
     methodology: metric === "usage"
@@ -301,7 +307,6 @@ function PitcherProfileView({ hidden, context }: PitcherProfileViewProps) {
     formatPersonName,
     formatNumber,
     formatRate,
-    formatBreak,
     averageNumbers,
     openProfileInExplorer,
     openProfileClubInExplorer,
@@ -357,6 +362,7 @@ function PitcherProfileView({ hidden, context }: PitcherProfileViewProps) {
     });
   }, [arsenalSort, profileTotalPitchCount, summaries, ranks]);
   const timeBucketMode = context.profileBucket as TimeBucketMode;
+  const calendarKey = `${context.profilePitcherId}:${activeSeason}:${timeBucketMode}`;
   const setTimeBucketMode = context.setProfileBucket as (mode: TimeBucketMode) => void;
   const [inspectedOutcomeBucket, setInspectedOutcomeBucket] = useState("");
   const requestedPitchTypes = profilePitchType.split(",").map((value) => value.trim());
@@ -379,6 +385,10 @@ function PitcherProfileView({ hidden, context }: PitcherProfileViewProps) {
   );
   const selectedTrendUsage = selectedTrendSummary ? selectedTrendSummary.count / profileTotalPitchCount : null;
   const timeBuckets = useMemo(() => sortedBucketKeysFromRows(timeRows), [timeRows]);
+  const seasonGameCount = useMemo(
+    () => new Set(rowsForMode(profileSummary, "game").map(row => row.bucket)).size,
+    [profileSummary],
+  );
   const timePitchTypes = useMemo(() => qualifiedTrendSummaries.map((pitch) => pitch.pitchType), [qualifiedTrendSummaries]);
   const timeUsageSeries = useMemo(
     () =>
@@ -493,7 +503,7 @@ function PitcherProfileView({ hidden, context }: PitcherProfileViewProps) {
     setInspectedOutcomeBucket("");
   }
 
-  function arsenalHeader(key: ArsenalSortKey, label: string, methodology?: string) {
+  function arsenalHeader(key: ArsenalSortKey, label: string, methodology?: string, compact?: string) {
     const active = arsenalSort.key === key;
     return (
       <th scope="col" data-arsenal-column={key} aria-sort={active ? arsenalSort.direction : "none"} style={key === "pitchType" ? undefined : numericStyle}>
@@ -507,7 +517,9 @@ function PitcherProfileView({ hidden, context }: PitcherProfileViewProps) {
           title={methodology ?? `Sort by ${label}`}
           type="button"
         >
-          <span>{label}</span>
+          <span className={compact ? "profile-full-label" : undefined}>{label}</span>
+          {compact ? <span className="profile-short-label">{compact}</span> : null}
+          {active ? <Icon name="chevronDown" /> : null}
         </button>
       </th>
     );
@@ -546,6 +558,13 @@ function PitcherProfileView({ hidden, context }: PitcherProfileViewProps) {
             {selectedTrendGameCount >= 2 ? "Compare last two games" : "Choose comparison period"}
           </button>
         </div>
+        {hasProfileData ? (
+          <nav className="profile-section-index" id="profile-section-index" tabIndex={-1} aria-label="Pitcher profile sections">
+            {[["profile-arsenal", "Arsenal"], ["profile-arsenal-trends", "Arsenal trends"], ["profile-pitch-trends", "Pitch trends"]].map(([id, label]) => (
+              <ResearchLink key={id} href={`#${id}`} onOpen={() => jumpToProfileSection(id)}>{label}</ResearchLink>
+            ))}
+          </nav>
+        ) : null}
       </section>
 
       {profileError ? <div className="explorer-panel-status error-banner">
@@ -557,10 +576,11 @@ function PitcherProfileView({ hidden, context }: PitcherProfileViewProps) {
       {selectedPitcher ? (
         <section className="profile-hero">
           <div className="profile-player-heading">
-            <h3>{formatPersonName(selectedPitcher.player_name)}{activeSeason ? ` | ${activeSeason}` : ""}</h3>
+            <h3>{formatPersonName(selectedPitcher.player_name)}{activeSeason ? <span> | {activeSeason}</span> : null}</h3>
             {isProfileLoading ? <p role="status">Loading season...</p> : profileSummary ? (
               <div className="profile-season-context">
                 <p>{countLabel(profileTotalPitchCount, "pitch")}</p>
+                {seasonGameCount > 0 ? <span>{countLabel(seasonGameCount, "game")}</span> : null}
                 {clubs.length > 0 ? <ul aria-label="Clubs in this cached season" className={showClubCounts ? "profile-club-splits" : undefined}>
                   {clubs.map(({ team, pitch_count }) => {
                     const club = teamName(team, activeSeason);
@@ -580,7 +600,7 @@ function PitcherProfileView({ hidden, context }: PitcherProfileViewProps) {
             ) : null}
           </div>
           <div className="profile-hero-side">
-            <div className="profile-season-switcher" aria-label="Profile season">
+            <div className="profile-season-switcher" role="group" aria-label="Profile season">
               <span>Season</span>
               <div>
                 {availableSeasons.map((season: string) => (
@@ -605,37 +625,52 @@ function PitcherProfileView({ hidden, context }: PitcherProfileViewProps) {
 
       {hasProfileData ? (
         <>
-          <nav className="profile-section-index" id="profile-section-index" tabIndex={-1} aria-label="Pitcher profile sections">
-            {[["profile-arsenal", "Arsenal"], ["profile-arsenal-trends", "Arsenal trends"], ["profile-pitch-trends", "Pitch trends"]].map(([id, label]) => (
-              <ResearchLink key={id} href={`#${id}`} onOpen={() => jumpToProfileSection(id)}>{label}</ResearchLink>
-            ))}
-          </nav>
-          <section className="profile-metric-grid">
-            <div className="metric-card">
-              <span>Average Velocity</span>
-              <strong>{formatNumber(averageVelocity)} mph</strong>
+          <section className="profile-season-line" aria-label={`${activeSeason} season averages and pitch mix`}>
+            <div className="profile-metric-grid">
+              <div className="metric-card">
+                <span>Avg. velocity</span>
+                <strong>{formatNumber(averageVelocity)} <small>mph</small></strong>
+              </div>
+              <div className="metric-card">
+                <span>Avg. spin</span>
+                <strong>{formatNumber(averageSpin, 0)} <small>rpm</small></strong>
+              </div>
+              <div className="metric-card">
+                <span title={strikeMethodology}>Strike events<span className="sr-only"> per pitch</span></span>
+                <strong>{formatRate(strikeRate)}</strong>
+              </div>
+              <div className="metric-card">
+                <span title={whiffMethodology}>Whiffs / pitch</span>
+                <strong>{formatRate(whiffRate)}</strong>
+              </div>
+              <div className="metric-card">
+                <span title={zoneMethodology}>Zone rate</span>
+                <strong>{formatRate(inZoneRate)}</strong>
+              </div>
             </div>
-            <div className="metric-card">
-              <span>Average Spin</span>
-              <strong>{formatNumber(averageSpin, 0)} rpm</strong>
-            </div>
-            <div className="metric-card">
-              <span title={strikeMethodology}>Strike events / pitch</span>
-              <strong>{formatRate(strikeRate)}</strong>
-            </div>
-            <div className="metric-card">
-              <span title={whiffMethodology}>Whiffs / pitch</span>
-              <strong>{formatRate(whiffRate)}</strong>
-            </div>
-            <div className="metric-card">
-              <span title={zoneMethodology}>Zone Rate</span>
-              <strong>{formatRate(inZoneRate)}</strong>
+            <div className="profile-season-mix" aria-hidden="true">
+              <div className="profile-mix-strip">
+                {summaries.map(({ pitchType, count }) => (
+                  <i key={pitchType} style={{ width: `${count / profileTotalPitchCount * 100}%`, background: pitchColor(pitchType) }}
+                    title={`${formatPitchTypeWithCode(pitchType)}: ${countLabel(count, "pitch")} (${formatRate(rate(count, profileTotalPitchCount))})`} />
+                ))}
+              </div>
+              <div className="profile-mix-key">
+                {summaries.map(({ pitchType, count }) => (
+                  <span key={pitchType}><i style={{ background: pitchColor(pitchType) }} />{pitchType} <strong>{formatRate(rate(count, profileTotalPitchCount))}</strong></span>
+                ))}
+              </div>
             </div>
           </section>
           <section className="chart-panel profile-arsenal profile-jump-target" id="profile-arsenal" tabIndex={-1} aria-labelledby="profile-arsenal-title">
             <div className="chart-heading">
               <h3 id="profile-arsenal-title">Arsenal</h3>
               <span>{countLabel(summaries.length, "pitch type")}</span>
+              {selectedTrendSummary ? (
+                <button className="comparison-profile-link profile-selected-jump" type="button" onClick={() => jumpToProfileSection("profile-pitch-trends")}>
+                  {selectedTrendSummary.pitchType} pitch trends <Icon name="chevronDown" />
+                </button>
+              ) : null}
             </div>
             <div className="table-wrap compact-table-wrap">
               <table className="mini-table profile-arsenal-table">
@@ -644,11 +679,11 @@ function PitcherProfileView({ hidden, context }: PitcherProfileViewProps) {
                     {arsenalHeader("pitchType", "Pitch")}
                     {arsenalHeader("count", "Count")}
                     {arsenalHeader("usage", "Usage", "Pitch count divided by all season pitches.")}
-                    {arsenalHeader("velocity", "Velo (mph)")}
-                    {arsenalHeader("spin", "Spin (rpm)")}
-                    {arsenalHeader("ivb", "IVB (in)", "Induced vertical break: 12 * pfx_z, in inches.")}
-                    {arsenalHeader("hb", "HB (in)", "Horizontal break: -12 * pfx_x, in inches, pitcher-view.")}
-                    {arsenalHeader("strikes", "Strike events / pitch", strikeMethodology)}
+                    {arsenalHeader("velocity", "Velo (mph)", "Average velocity in mph.", "Velo")}
+                    {arsenalHeader("spin", "Spin (rpm)", "Average spin in rpm.", "Spin")}
+                    {arsenalHeader("ivb", "IVB (in)", "Induced vertical break: 12 * pfx_z, in inches.", "IVB")}
+                    {arsenalHeader("hb", "HB (in)", "Horizontal break: -12 * pfx_x, in inches, pitcher-view.", "HB")}
+                    {arsenalHeader("strikes", "Strike events / pitch", strikeMethodology, "Strike events")}
                     {arsenalHeader("whiffs", "Whiffs / pitch", whiffMethodology)}
                     {arsenalHeader("rank", "MLB velo percentile", "Velocity percentile among MLB pitcher averages for the same pitch and season")}
                   </tr>
@@ -666,12 +701,17 @@ function PitcherProfileView({ hidden, context }: PitcherProfileViewProps) {
                     >
                       <td><button className="profile-arsenal-pick" type="button"
                         aria-pressed={pitch.pitchType === selectedTrendSummary?.pitchType}
-                        style={{ borderInlineStartColor: pitchColor(pitch.pitchType) }}
                         onClick={event => { event.stopPropagation(); chooseTrendPitchType(pitch.pitchType); }}>
+                        <i aria-hidden="true" style={{ background: pitchColor(pitch.pitchType) }} />
                         {formatPitchTypeWithCode(pitch.pitchType)}
                       </button></td>
-                      <td style={numericStyle}>{pitch.count}</td>
-                      <td style={numericStyle}>{formatRate(rate(pitch.count, profileTotalPitchCount))}</td>
+                      <td style={numericStyle}>{pitch.count.toLocaleString("en-US")}</td>
+                      <td style={numericStyle}>
+                        <div className="profile-usage">
+                          <span aria-hidden="true"><i style={{ width: `${pitch.count / profileTotalPitchCount * 100}%`, background: pitchColor(pitch.pitchType) }} /></span>
+                          {formatRate(rate(pitch.count, profileTotalPitchCount))}
+                        </div>
+                      </td>
                       <td style={numericStyle}>{formatNumber(averageNumbers(pitch.velocity))}</td>
                       <td style={numericStyle}>{formatNumber(averageNumbers(pitch.spin), 0)}</td>
                       <td style={numericStyle}>{formatNumber(averageNumbers(pitch.ivb))}</td>
@@ -679,10 +719,7 @@ function PitcherProfileView({ hidden, context }: PitcherProfileViewProps) {
                       <td style={numericStyle} title={`${pitch.strikes} events / ${pitch.count} pitches. ${strikeMethodology}`}>{formatRate(rate(pitch.strikes, pitch.count))}</td>
                       <td style={numericStyle} title={`${pitch.whiffs} whiffs / ${pitch.count} pitches. ${whiffMethodology}`}>{formatRate(rate(pitch.whiffs, pitch.count))}</td>
                       <td style={numericStyle}>
-                        <span className="velocity-rank">
-                          {ranks.get(pitch.pitchType)?.percentile ?? "-"}
-                          {ranks.get(pitch.pitchType) && <small> (n={ranks.get(pitch.pitchType)?.total})</small>}
-                        </span>
+                        <VelocityRank rank={ranks.get(pitch.pitchType) ?? null} />
                       </td>
                     </tr>
                   ))}
@@ -702,16 +739,23 @@ function PitcherProfileView({ hidden, context }: PitcherProfileViewProps) {
                   <div><dt>Spin (rpm)</dt><dd>{formatNumber(averageNumbers(selectedTrendSummary.spin), 0)}</dd></div>
                   <div><dt>IVB (in)</dt><dd>{formatNumber(averageNumbers(selectedTrendSummary.ivb))}</dd></div>
                   <div><dt>HB (in)</dt><dd>{formatNumber(averageNumbers(selectedTrendSummary.hb))}</dd></div>
-                  <div><dt title={strikeMethodology}>Strike events / pitch</dt><dd>{formatRate(rate(selectedTrendSummary.strikes, selectedTrendSummary.count))}</dd></div>
+                  <div><dt title={strikeMethodology}>Strike events<span className="sr-only"> per pitch</span></dt><dd>{formatRate(rate(selectedTrendSummary.strikes, selectedTrendSummary.count))}</dd></div>
                   <div><dt title={whiffMethodology}>Whiffs / pitch</dt><dd>{formatRate(rate(selectedTrendSummary.whiffs, selectedTrendSummary.count))}</dd></div>
-                  <div><dt>MLB velo percentile</dt><dd>{ranks.get(selectedTrendSummary.pitchType)?.percentile ?? "-"}</dd></div>
                 </dl>
               </div>
             ) : null}
+            {selectedTrendSummary ? <ProfileVelocityReference
+              season={activeSeason}
+              pitchType={selectedTrendSummary.pitchType}
+              count={selectedTrendSummary.count}
+              velocity={selectedTrendSummary.velocity[0] ?? null}
+              rank={ranks.get(selectedTrendSummary.pitchType) ?? null}
+            /> : null}
             <details className="profile-methodology">
               <summary>MLB velocity percentile</summary>
               <p>Higher means faster, not necessarily better. Each pitcher's average counts once.
                 Relay compares the same pitch and season at 0.1 mph precision, counting half of ties.
+                The histogram groups pitcher averages in 0.5 mph intervals. The dashed line marks the MLB median and the solid line marks this pitcher's average.
                 The number of pitchers is the reference sample, not a rank denominator.
                 No percentile for fewer than 30 pitches, fewer than 30 reference pitchers or unmatched pitch types.{" "}
                 <a href={`https://baseballsavant.mlb.com/leaderboard/pitch-arsenals?year=${activeSeason}&type=avg_speed&min=100`}>
@@ -730,18 +774,18 @@ function PitcherProfileView({ hidden, context }: PitcherProfileViewProps) {
                 <TrendBucketControl value={timeBucketMode} onChange={setTimeBucketMode} label="Arsenal trend interval" />
               </div>
             </div>
-            <p className="inline-note" title="Frontend display qualification only, not a baseball significance standard. Pitch mix denominators still include all pitches in each period.">
-              Trend qualification: at least 5 pitches and 0.5% of season ({arsenalTrendMinimum} pitches here).
-              {" "}{countLabel(excludedTrendPitchCount, "excluded pitch")} {excludedTrendPitchCount === 1 ? "remains" : "remain"} in the table.
+            <p className="inline-note profile-trend-sample" title="Trend qualification: at least 5 pitches and 0.5% of the season. The threshold affects display only.">
+              {countLabel(qualifiedTrendSummaries.length, "pitch type")} with at least {arsenalTrendMinimum} pitches (5 minimum, 0.5% of season).
+              {excludedTrendPitchCount > 0 ? ` Mix includes ${countLabel(excludedTrendPitchCount, "unplotted pitch")}.` : ""}
             </p>
-            <div className="profile-time-grid profile-time-grid--arsenal">
+            <TimeSeriesGrid className="profile-time-grid--arsenal" key={calendarKey}>
               <TimeSeriesChart
                 bucketMode={timeBucketMode}
                 buckets={timeBuckets}
-                digits={0}
+                digits={1}
                 formatShortDate={formatShortDate}
                 series={timeUsageSeries}
-                subtitle="Share of total pitches in each bucket"
+                subtitle={`Share of all pitches per ${timeBucketMode}`}
                 title="Pitch Mix"
                 unit="%"
               />
@@ -750,11 +794,11 @@ function PitcherProfileView({ hidden, context }: PitcherProfileViewProps) {
                 buckets={timeBuckets}
                 formatShortDate={formatShortDate}
                 series={timeVelocitySeries}
-                subtitle="Average velocity for every pitch type"
+                subtitle={`Average release speed per ${timeBucketMode} (mph)`}
                 title="Velocity"
                 unit="mph"
               />
-            </div>
+            </TimeSeriesGrid>
           </section>
 
           <section className="profile-trends-section profile-jump-target" id="profile-pitch-trends" tabIndex={-1} aria-label="Pitch-specific trends">
@@ -763,7 +807,7 @@ function PitcherProfileView({ hidden, context }: PitcherProfileViewProps) {
                 <h3>Pitch Trends</h3>
                 <p>
                   {selectedTrendSummary
-                    ? `${formatPitchTypeWithCode(selectedTrendSummary.pitchType)} across ${countLabel(selectedTrendSummary.count, "pitch")}`
+                    ? formatPitchTypeWithCode(selectedTrendSummary.pitchType)
                     : "Choose a pitch type"}
                 </p>
               </div>
@@ -780,15 +824,16 @@ function PitcherProfileView({ hidden, context }: PitcherProfileViewProps) {
                     onClick={() => chooseTrendPitchType(pitch.pitchType)}
                     type="button"
                   >
+                    <i aria-hidden="true" style={{ background: pitchColor(pitch.pitchType) }} />
                     {formatPitchTypeWithCode(pitch.pitchType)}
                   </button>
                 ))}
               </div>
             </div>
             {selectedTrendSummary ? (
-              <p className="inline-note" aria-label="Selected pitch sample">
-                {countLabel(selectedTrendGameCount, "game")} | {formatRate(selectedTrendUsage)} usage.
-                {" "}Descriptive samples; small counts can produce unstable averages and rates.
+              <p className="inline-note profile-trend-sample" aria-label="Selected pitch sample">
+                {countLabel(selectedTrendSummary.count, "pitch")} in {countLabel(selectedTrendGameCount, "game")} | {formatRate(selectedTrendUsage)} usage.
+                {" "}Small samples can produce unstable averages and rates.
               </p>
             ) : null}
             <div className="profile-analysis-toolbar">
@@ -823,13 +868,13 @@ function PitcherProfileView({ hidden, context }: PitcherProfileViewProps) {
               <>
               <section className="profile-time-selected-block" role="tabpanel" id="profile-analysis-shape" aria-labelledby="profile-analysis-tab-shape" hidden={analysisView !== "Shape"} tabIndex={0}>
                 {analysisView === "Shape" ? <>
-                <div className="profile-time-grid profile-time-grid--selected">
+                <TimeSeriesGrid className="profile-time-grid--selected" key={`${calendarKey}:${selectedTrendSummary.pitchType}`}>
                   <TimeSeriesChart
                     bucketMode={timeBucketMode}
                     buckets={timeBuckets}
                     formatShortDate={formatShortDate}
                     series={timeMovementSeries}
-                    subtitle="Average IVB (solid) and pitcher-view HB (dashed)"
+                    subtitle="Average IVB and pitcher-view HB (in)"
                     title="Movement"
                     unit="in"
                   />
@@ -838,12 +883,12 @@ function PitcherProfileView({ hidden, context }: PitcherProfileViewProps) {
                     buckets={timeBuckets}
                     formatShortDate={formatShortDate}
                     series={timeArmSeries}
-                    subtitle="Release slot on a shared season scale"
+                    subtitle="Release slot on a shared season scale (deg)"
                     title="Arm Angle"
                     unit="deg"
                     yDomain={timeArmDomain}
                   />
-                </div>
+                </TimeSeriesGrid>
                 <details className="profile-methodology">
                   <summary>Shape methodology</summary>
                   <p>IVB = 12 * pfx_z; HB = -12 * pfx_x (pitcher-view), in inches. Averages use non-null measurements; pitch counts include pitches missing that measurement. Missing periods are gaps.</p>
@@ -852,7 +897,7 @@ function PitcherProfileView({ hidden, context }: PitcherProfileViewProps) {
               </section>
               <section className="profile-time-selected-block" role="tabpanel" id="profile-analysis-outcomes" aria-labelledby="profile-analysis-tab-outcomes" hidden={analysisView !== "Outcomes"} tabIndex={0}>
                 {analysisView === "Outcomes" ? <>
-                <div className="profile-time-grid profile-time-grid--selected">
+                <TimeSeriesGrid className="profile-time-grid--selected" key={`${calendarKey}:${selectedTrendSummary.pitchType}`}>
                   <TimeSeriesChart
                     bucketMode={timeBucketMode}
                     buckets={timeBuckets}
@@ -899,7 +944,7 @@ function PitcherProfileView({ hidden, context }: PitcherProfileViewProps) {
                       </div>
                     </div>
                   </section>
-                </div>
+                </TimeSeriesGrid>
                 <details className="profile-methodology">
                   <summary>Outcome methodology</summary>
                   <p>{whiffMethodology}</p>
@@ -936,7 +981,9 @@ function PitcherProfileView({ hidden, context }: PitcherProfileViewProps) {
           </section>
         </>
       ) : !waitingForLinkedPitcher && !isProfileLoading && !profileError ? (
-        <div className="empty-state profile-empty-state">
+        !selectedPitcher && !profilePitcherName && context.pitchers.length ? (
+          <StartingPitchers pitchers={context.pitchers} pins={context.pins} onPick={context.selectProfilePitcher} />
+        ) : <div className="empty-state profile-empty-state">
           <p>
             {selectedPitcher
                 ? profileSummary && profileTotalPitchCount === 0 && !profileError

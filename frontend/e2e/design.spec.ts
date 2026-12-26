@@ -216,6 +216,7 @@ test('Explorer tabs use the applied search and support keyboard navigation and r
 });
 
 test('a Home example opens the relevant Explorer tab', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 850 });
   await page.goto('/');
   await page.getByText('Example questions', { exact: true }).click();
   await page.getByRole('button', { name: /Where does Gausman locate his splitter/ }).click();
@@ -426,21 +427,19 @@ test('touch pins the actual game on a narrow trend and keeps the outcome details
 });
 
 test('pitcher search accepts comma-order names and requires a choice for multiple matches', async ({ page }) => {
-  await page.route('**/pitchers', async route => {
-    const response = await route.fetch();
-    const payload = await response.json();
-    const gausman = payload.results.find((pitcher: { pitcher: number }) => pitcher.pitcher === 592332);
-    payload.results.push({ ...gausman, player_name: 'Gausman, Alex', pitcher: 999999999 });
-    await route.fulfill({ response, json: payload });
-  });
   await page.goto('/?view=profile');
   const field = page.getByRole('combobox', { name: 'Pitcher' });
-  await field.fill('Gausman');
-  await expect(page.getByRole('option')).toHaveCount(2);
+  await field.fill('Webb');
+  const options = page.getByRole('listbox').getByRole('option');
+  await expect(options).toHaveCount(2);
+  await expect(options.filter({ hasText: 'Logan Webb' })).toBeVisible();
+  await expect(options.filter({ hasText: 'Jacob Webb' })).toBeVisible();
   await field.press('Enter');
-  await expect(field).toHaveValue('Gausman');
+  await expect(field).toHaveValue('Webb');
   await expect(page.locator('.profile-arsenal-row')).toHaveCount(0);
-  await field.fill('Gausman, Kev');
+  await expect(page).not.toHaveURL(/pitcher_id=/);
+  await field.fill('Webb, Log');
   await field.press('Enter');
-  await expect(page.locator('.profile-hero h3')).toContainText('Kevin Gausman');
+  await expect(page.locator('.profile-hero h3')).toContainText('Logan Webb');
+  await expect(page).toHaveURL(/pitcher_id=657277/);
 });

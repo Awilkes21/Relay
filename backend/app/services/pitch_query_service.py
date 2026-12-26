@@ -1,12 +1,15 @@
 from __future__ import annotations
 
+from collections.abc import Generator
 from datetime import date, datetime
 from decimal import Decimal
 from functools import lru_cache
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Any
 
 from app.db.statcast import (
+    BALL_IN_PLAY_SQL,
     DEFAULT_STATCAST_PARQUET,
     FIELDING_TEAM_SQL,
     LEGACY_STATCAST_PARQUET,
@@ -27,6 +30,7 @@ HEATMAP_X_MAX = 2.5
 HEATMAP_Z_MIN = 0.0
 HEATMAP_Z_MAX = 5.0
 HARD_CONTACT_MIN_LAUNCH_SPEED = 95
+EXPORT_BATCH_SIZE = 1024
 WHIFF_DESCRIPTIONS = ("swinging_strike", "swinging_strike_blocked", "missed_bunt")
 STRIKE_DESCRIPTIONS = (
     "called_strike",
@@ -41,7 +45,7 @@ STRIKE_DESCRIPTIONS = (
 )
 PITCH_TYPE_GROUPS = {
     "fastball": ("FF", "SI", "FC", "FA"),
-    "breaking": ("SL", "ST", "CU", "KC", "SV"),
+    "breaking": ("SL", "ST", "CU", "KC", "SV", "CS"),
     "offspeed": ("CH", "FS", "FO", "SC", "EP"),
 }
 
@@ -396,6 +400,24 @@ def search_pitches(
         }
 
 
+def iter_pitch_export_batches(
+    filters: dict[str, Any],
+    select_fields: list[str],
+    parquet_path: Path | str = DEFAULT_STATCAST_PARQUET,
+) -> Generator[list[tuple[Any, ...]], None, None]:
+    """Yield all matches in CSV column order, keeping the connection open between batches."""
+    with TemporaryDirectory(prefix="relay-export-") as spill_dir, statcast_connection(parquet_path) as connection:
+        # ORDER BY can exceed RAM even with bounded Python batches. Isolate concurrent spills.
+        connection.execute("SET threads = 1")
+        connection.execute("SET memory_limit = '128MB'")
+        connection.execute("SET temp_directory = ?", [spill_dir])
+        select_sql = _select_sql_for_fields(table_columns(connection), select_fields)
+        query, params = _build_pitch_query_with_select({**filters, "limit": None}, select_sql)
+        cursor = connection.execute(query, params)
+        while rows := cursor.fetchmany(EXPORT_BATCH_SIZE):
+            yield [tuple(map(_to_json_value, row)) for row in rows]
+
+
 def get_pitch_summary(
     filters: dict[str, Any],
     parquet_path: Path | str = DEFAULT_STATCAST_PARQUET,
@@ -422,7 +444,6 @@ def _get_pitch_summary_uncached(
     strike_values = _sql_in_values(STRIKE_DESCRIPTIONS)
     whiff_values = _sql_in_values(WHIFF_DESCRIPTIONS)
     zone_condition = _zone_condition()
-    batted_ball_condition = "description IN ('hit_into_play', 'hit_into_play_no_out', 'hit_into_play_score')"
 
     total_query = "SELECT count(*) AS pitch_count FROM statcast_pitches" + where_sql
     arsenal_query = (
@@ -437,7 +458,7 @@ def _get_pitch_summary_uncached(
         f"sum(CASE WHEN description IN {whiff_values} THEN 1 ELSE 0 END) AS whiffs, "
         "sum(CASE WHEN plate_x IS NOT NULL AND plate_z IS NOT NULL THEN 1 ELSE 0 END) AS located_count, "
         f"sum(CASE WHEN {zone_condition} THEN 1 ELSE 0 END) AS zone_count, "
-        f"sum(CASE WHEN {batted_ball_condition} THEN 1 ELSE 0 END) AS balls_in_play, "
+        f"sum(CASE WHEN {BALL_IN_PLAY_SQL} THEN 1 ELSE 0 END) AS balls_in_play, "
         "sum(CASE WHEN launch_speed IS NOT NULL THEN 1 ELSE 0 END) AS contacted_count, "
         "sum(CASE WHEN launch_speed >= 95 THEN 1 ELSE 0 END) AS hard_contact_count, "
         "avg(launch_speed) AS average_exit_velocity, "
@@ -464,10 +485,6 @@ def get_pitch_data_quality(
     parquet_path: Path | str = DEFAULT_STATCAST_PARQUET,
 ) -> dict[str, Any]:
     where_sql, params = _build_where_clause(filters)
-    contact_condition = (
-        "(bb_type IS NOT NULL OR launch_speed IS NOT NULL OR launch_angle IS NOT NULL "
-        "OR hit_distance_sc IS NOT NULL OR description = 'hit_into_play' OR events IS NOT NULL)"
-    )
     query = (
         "SELECT "
         "count(*) AS pitch_count, "
@@ -475,8 +492,8 @@ def get_pitch_data_quality(
         "sum(CASE WHEN pfx_x IS NOT NULL AND pfx_z IS NOT NULL THEN 1 ELSE 0 END) AS movement_available, "
         "sum(CASE WHEN release_spin_rate IS NOT NULL THEN 1 ELSE 0 END) AS spin_available, "
         "sum(CASE WHEN arm_angle IS NOT NULL THEN 1 ELSE 0 END) AS arm_angle_available, "
-        f"sum(CASE WHEN {contact_condition} THEN 1 ELSE 0 END) AS batted_ball_denominator, "
-        f"sum(CASE WHEN {contact_condition} AND launch_speed IS NOT NULL AND launch_angle IS NOT NULL THEN 1 ELSE 0 END) "
+        f"sum(CASE WHEN {BALL_IN_PLAY_SQL} THEN 1 ELSE 0 END) AS batted_ball_denominator, "
+        f"sum(CASE WHEN {BALL_IN_PLAY_SQL} AND launch_speed IS NOT NULL AND launch_angle IS NOT NULL THEN 1 ELSE 0 END) "
         "AS batted_ball_available "
         f"FROM statcast_pitches{where_sql}"
     )
@@ -546,7 +563,6 @@ def _get_pitcher_profile_summary_uncached(
     strike_values = _sql_in_values(STRIKE_DESCRIPTIONS)
     whiff_values = _sql_in_values(WHIFF_DESCRIPTIONS)
     zone_condition = _zone_condition()
-    batted_ball_condition = "description IN ('hit_into_play', 'hit_into_play_no_out', 'hit_into_play_score')"
 
     season_query = (
         "SELECT "
@@ -589,7 +605,7 @@ def _get_pitcher_profile_summary_uncached(
         f"sum(CASE WHEN description IN {whiff_values} THEN 1 ELSE 0 END) AS whiffs, "
         "sum(CASE WHEN plate_x IS NOT NULL AND plate_z IS NOT NULL THEN 1 ELSE 0 END) AS located_count, "
         f"sum(CASE WHEN {zone_condition} THEN 1 ELSE 0 END) AS zone_count, "
-        f"sum(CASE WHEN {batted_ball_condition} THEN 1 ELSE 0 END) AS balls_in_play, "
+        f"sum(CASE WHEN {BALL_IN_PLAY_SQL} THEN 1 ELSE 0 END) AS balls_in_play, "
         "sum(CASE WHEN launch_speed IS NOT NULL THEN 1 ELSE 0 END) AS contacted_count, "
         "sum(CASE WHEN launch_speed >= 95 THEN 1 ELSE 0 END) AS hard_contact_count, "
         "avg(launch_speed) AS average_exit_velocity, "

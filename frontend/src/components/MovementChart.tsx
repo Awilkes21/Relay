@@ -124,9 +124,20 @@ function MovementChart({ pitches, sampleLabel }: MovementChartProps) {
     centerY,
     plotRadius,
   );
-  const plottedPitchTypes = Array.from(
-    new Set(shownPitches.map((pitch) => pitch.pitch_type).filter(Boolean)),
-  ).sort((a, b) => formatPitchType(a).localeCompare(formatPitchType(b)));
+  const groups = useMemo(() => {
+    const byType = new Map<string, PlottedMovementPitch[]>();
+    for (const pitch of shownPitches) {
+      const type = pitch.pitch_type || "Unknown";
+      if (!byType.has(type)) byType.set(type, []);
+      byType.get(type)!.push(pitch);
+    }
+    return Array.from(byType, ([type, group]) => ({
+      type,
+      count: group.length,
+      hb: average(group.map(pitch => pitch.horizontalBreak)),
+      ivb: average(group.map(pitch => pitch.inducedVerticalBreak)),
+    })).sort((a, b) => b.count - a.count || a.type.localeCompare(b.type));
+  }, [shownPitches]);
   const togglePitch = (pitch: PlottedMovementPitch) => setSelectedPitch(current => current === pitch ? null : pitch);
   const inspection = useScatterInspection(shownPitches, togglePitch);
   const keyboardPitch = inspection.point;
@@ -183,6 +194,7 @@ function MovementChart({ pitches, sampleLabel }: MovementChartProps) {
       <div className="chart-body" id={`${inspection.id}-body`} hidden={isCollapsed}>
       {pitches.length > plottedPitches.length && <p className="inline-note">{countLabel(pitches.length - plottedPitches.length, "pitch")} without both movement measurements.</p>}
       {plottedPitches.length ? <>
+      <div className="movement-summary">
       <div className="strike-zone-toolbar movement-toolbar">
         <div className="strike-zone-toolbar-row">
           <span className="chart-view-note strike-zone-orientation">
@@ -203,23 +215,21 @@ function MovementChart({ pitches, sampleLabel }: MovementChartProps) {
             <Icon name={isExpanded ? "minimize" : "maximize"} />
           </button>
         </div>
-        <div className="strike-zone-toolbar-row strike-zone-toolbar-row--secondary">
-          <div className="pitch-legend movement-pitch-legend strike-zone-legend" aria-label="Pitch type colors">
-            {plottedPitchTypes.map((pitchType) => (
-              <span className="legend-item" key={pitchType}>
-                <i
-                  className="legend-swatch"
-                  style={{ backgroundColor: pitchColor(pitchType) }}
-                />
-                <span className="legend-label">{formatPitchType(pitchType)}</span>
-              </span>
-            ))}
-          </div>
-        </div>
       </div>
+      {groups.length > 0 && <table className="movement-averages">
+        <caption>Mean break of plotted pitches</caption>
+        <thead><tr><th scope="col">Pitch</th><th scope="col">Count</th><th scope="col">HB (in)</th><th scope="col">IVB (in)</th></tr></thead>
+        <tbody>{groups.map(({ type, count, hb, ivb }) => (
+          <tr key={type} className={tooltipPitch && (tooltipPitch.pitch_type || "Unknown") === type ? "inspected" : undefined}>
+            <th scope="row"><span style={{ borderColor: pitchColor(type) }}>{formatPitchType(type)}</span></th>
+            <td>{count.toLocaleString()}</td><td>{formatNumber(hb)}</td><td>{formatNumber(ivb)}</td>
+          </tr>
+        ))}</tbody>
+      </table>}
 
       {isCentered && <p className="inline-note" role="status">{countLabel(outsideCount, "pitch")} outside the 30 in radius.</p>}
       {armSlotLine && <p className="inline-note movement-arm-summary">Mean arm angle: {formatNumber(averageArmSlot, 0)} deg ({countLabel(armSamples.length, "measured pitch")})</p>}
+      </div>
       {shownPitches.length ? <>
       <div className="strike-zone-frame movement-plot-frame">
         <svg

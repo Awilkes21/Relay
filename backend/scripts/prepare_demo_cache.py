@@ -3,6 +3,7 @@ import json
 import logging
 import shutil
 import sys
+import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -12,36 +13,30 @@ BACKEND_DIR = Path(__file__).resolve().parents[1]
 if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
-from app.db.statcast import duckdb_string_literal  # noqa: E402
+from app.db.statcast import FIELDING_TEAM_SQL, duckdb_string_literal, known_pitch_type_condition  # noqa: E402
 from ingest_statcast_batch import summarize_parquet  # noqa: E402
 
 
 LOGGER = logging.getLogger("relay.prepare_demo_cache")
-DEFAULT_DEMO_PITCHER_IDS = [
-    669373,  # Tarik Skubal
-    694973,  # Paul Skenes
-    605400,  # Aaron Nola
-    669203,  # Corbin Burnes
-    554430,  # Zack Wheeler
-    543037,  # Gerrit Cole
-    657277,  # Logan Webb
-    592332,  # Kevin Gausman
-    675911,  # Spencer Strider
-    656302,  # Dylan Cease
-    680694,  # Kyle Bradish
-    669923,  # George Kirby
-]
 DEFAULT_DEMO_SEASONS = [2021, 2022, 2023, 2024, 2025, 2026]
+MIN_SEASON_PITCHES = 100
+MIN_SEASONS = 3
 
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description="Create or install a curated Relay demo Statcast cache."
     )
-    parser.add_argument(
+    inputs = parser.add_mutually_exclusive_group()
+    inputs.add_argument(
         "--source",
         default="../data/statcast.parquet",
         help="Source parquet to subset when building demo data.",
+    )
+    inputs.add_argument(
+        "--league-dir",
+        type=Path,
+        help="Build the portfolio cohort from SportsDataverse season files and MLB player names.",
     )
     parser.add_argument(
         "--demo-dir",
@@ -63,7 +58,7 @@ def parse_args() -> argparse.Namespace:
         action="append",
         type=int,
         default=[],
-        help="Pitcher MLBAM ID to include. Defaults to the curated demo pitchers.",
+        help="Pitcher MLBAM ID to include. Defaults to all pitchers in the local cache.",
     )
     parser.add_argument(
         "--season",
@@ -88,7 +83,10 @@ def parse_args() -> argparse.Namespace:
         action="store_true",
         help="Install the demo artifacts into the active data/statcast cache paths.",
     )
-    return parser.parse_args()
+    args = parser.parse_args()
+    if args.league_dir and (args.skip_build or args.pitcher_id or args.season or args.max_pitches_per_pitcher_season):
+        parser.error("--league-dir builds the full portfolio cohort; use --source for custom subsets")
+    return args
 
 
 def import_duckdb() -> Any:
@@ -114,6 +112,7 @@ def write_manifest(
     pitcher_ids: list[int],
     seasons: list[int],
     max_pitches_per_pitcher_season: int,
+    cohort: dict[str, Any] | None = None,
 ) -> None:
     cache_summary = summarize_parquet(parquet_path)
     # The default cache and manifest travel together into the Docker image.
@@ -121,7 +120,7 @@ def write_manifest(
     manifest = {
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "output_path": output_path,
-        "manifest_path": manifest_path.as_posix(),
+        "manifest_path": manifest_path.name,
         "date_range": {
             "start": cache_summary.get("first_game_date"),
             "end": cache_summary.get("last_game_date"),
@@ -129,10 +128,11 @@ def write_manifest(
         "game_types": "source_subset",
         "replace": True,
         "demo": {
-            "source_path": source_path.as_posix(),
-            "pitcher_ids": pitcher_ids,
+            "source_path": source_path.name,
+            "pitcher_ids": pitcher_ids or sorted(row["pitcher_id"] for row in cache_summary["pitchers"]),
             "seasons": seasons,
             "max_pitches_per_pitcher_season": max_pitches_per_pitcher_season or None,
+            **({"cohort": cohort} if cohort else {}),
         },
         "ingestion_results": [
             {
@@ -151,6 +151,98 @@ def write_manifest(
     manifest_path.write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8")
 
 
+def select_league_pitchers(connection: Any, latest: int) -> list[int]:
+    # Qualify on substantial seasons, then retain *all* their regular-season
+    # pitches, including short seasons and stints on other teams.
+    rows = connection.execute("""
+        WITH seasons AS (
+            SELECT pitcher, game_year
+            FROM regular GROUP BY pitcher, game_year
+            HAVING count(*) >= ?
+        )
+        SELECT pitcher FROM seasons GROUP BY pitcher
+        HAVING count(*) >= ? AND max(game_year) = ?
+        ORDER BY pitcher
+    """, [MIN_SEASON_PITCHES, MIN_SEASONS, latest]).fetchall()
+    return [row[0] for row in rows]
+
+
+def validate_league_cache(connection: Any, output: Path, seasons: list[int]) -> None:
+    if output.stat().st_size >= 100 * 1024 * 1024:
+        raise ValueError("The demo snapshot must stay below 100 MiB for a single Git file")
+    connection.read_parquet(str(output)).create_view("snapshot")
+    count, unique, missing = connection.execute("""
+        SELECT count(*), count(DISTINCT (game_pk, at_bat_number, pitch_number)),
+               count(*) FILTER (WHERE nullif(trim(player_name), '') IS NULL
+                  OR game_pk IS NULL OR at_bat_number IS NULL OR pitch_number IS NULL
+                  OR inning_topbot NOT IN ('Top', 'Bot') OR inning_topbot IS NULL
+                  OR home_team IS NULL OR away_team IS NULL)
+        FROM snapshot
+    """).fetchone()
+    if not count or count != unique or missing:
+        raise ValueError(f"Invalid snapshot: {count} pitches, {unique} unique, {missing} incomplete identities")
+    coverage = connection.execute(f"""
+        SELECT game_year, count(*), min(pitchers) FROM (
+            SELECT game_year, {FIELDING_TEAM_SQL} AS team, count(DISTINCT pitcher) AS pitchers
+            FROM snapshot GROUP BY game_year, team
+        ) GROUP BY game_year ORDER BY game_year
+    """).fetchall()
+    if [row[0] for row in coverage] != seasons or any(clubs != 30 or minimum < 5 for _, clubs, minimum in coverage):
+        raise ValueError(f"Expected 30 clubs with at least 5 pitchers each season, got {coverage}")
+
+
+def build_league_cache(source: Path, demo_dir: Path) -> None:
+    seasons = DEFAULT_DEMO_SEASONS
+    latest = seasons[-1]
+    files = [str(source / f"mlb_statcast_{year}.parquet") for year in seasons]
+    players = source / f"players_{latest}.json"
+    demo_dir.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=demo_dir) as stage:
+        output = Path(stage) / "statcast.parquet"
+        manifest = Path(stage) / "statcast_manifest.json"
+        with import_duckdb().connect(config={"threads": 3, "memory_limit": "1450MB"}) as connection:
+            connection.read_parquet(files, union_by_name=True).create_view("league")
+            connection.execute(f"""
+                CREATE VIEW regular AS SELECT * FROM league
+                WHERE game_type = 'R' AND {known_pitch_type_condition()}
+                  AND game_year IN ({', '.join(map(str, seasons))})
+            """)
+            ids = select_league_pitchers(connection, latest)
+            if not ids:
+                raise ValueError("No pitchers met the demo cohort criteria")
+            # These league exports are batter-oriented. The pitcher must come
+            # from the MLB ID, never from the source player_name column.
+            connection.execute("""
+                CREATE TEMP TABLE names AS
+                SELECT unnest(people, recursive := true) FROM read_json_auto(?)
+            """, [str(players)])
+            connection.execute(f"""
+                COPY (
+                    SELECT game_year, game_date, game_type, game_pk, at_bat_number, pitch_number,
+                           inning_topbot, home_team, away_team, pitcher, lastFirstName AS player_name,
+                           batter, regular.player_name AS batter_name, p_throws, stand, pitch_type,
+                           release_speed, release_spin_rate, release_pos_x, release_pos_z, arm_angle,
+                           pfx_x, pfx_z, plate_x, plate_z, launch_speed, launch_angle, bb_type,
+                           hit_distance_sc, estimated_ba_using_speedangle, estimated_woba_using_speedangle,
+                           woba_value, balls, strikes, description, events, on_1b, on_2b, on_3b
+                    FROM regular LEFT JOIN names ON names.id = pitcher
+                    WHERE pitcher IN (SELECT unnest(?))
+                    ORDER BY game_year, pitcher, game_date, game_pk, at_bat_number, pitch_number
+                ) TO {duckdb_string_literal(str(output))}
+                (FORMAT PARQUET, COMPRESSION ZSTD, COMPRESSION_LEVEL 8, ROW_GROUP_SIZE 49152)
+            """, [ids])
+            validate_league_cache(connection, output, seasons)
+        write_manifest(
+            output, manifest, source_path=source, pitcher_ids=ids, seasons=seasons,
+            max_pitches_per_pitcher_season=0,
+            cohort={"source": "SportsDataverse mlb_statcast", "names": players.name,
+                    "game_type": "R", "required_year": latest, "min_seasons": MIN_SEASONS,
+                    "min_season_pitches": MIN_SEASON_PITCHES},
+        )
+        output.replace(demo_dir / output.name)
+        manifest.replace(demo_dir / manifest.name)
+
+
 def build_demo_cache(
     source_path: Path,
     demo_parquet_path: Path,
@@ -165,19 +257,19 @@ def build_demo_cache(
     duckdb = import_duckdb()
     demo_parquet_path.parent.mkdir(parents=True, exist_ok=True)
     pitcher_list = ", ".join(str(pitcher_id) for pitcher_id in pitcher_ids)
+    pitcher_filter = f"AND pitcher IN ({pitcher_list})" if pitcher_ids else ""
     season_list = ", ".join(str(season) for season in seasons)
     source_literal = duckdb_string_literal(str(source_path))
     output_literal = duckdb_string_literal(str(demo_parquet_path))
     base_query = (
         "SELECT * FROM read_parquet("
         f"{source_literal}) "
-        f"WHERE pitcher IN ({pitcher_list}) "
-        f"AND game_year IN ({season_list})"
+        f"WHERE game_year IN ({season_list}) {pitcher_filter}"
     )
 
     if max_pitches_per_pitcher_season > 0:
         base_query = (
-            "SELECT * FROM ("
+            "SELECT * EXCLUDE (relay_demo_row_number) FROM ("
             "SELECT *, row_number() OVER ("
             "PARTITION BY pitcher, game_year ORDER BY game_date, at_bat_number, pitch_number"
             ") AS relay_demo_row_number "
@@ -187,7 +279,8 @@ def build_demo_cache(
 
     with duckdb.connect() as connection:
         connection.execute(
-            f"COPY ({base_query}) TO {output_literal} (FORMAT PARQUET)"
+            f"COPY ({base_query}) TO {output_literal} "
+            "(FORMAT PARQUET, COMPRESSION ZSTD, COMPRESSION_LEVEL 8, ROW_GROUP_SIZE 49152)"
         )
 
     write_manifest(
@@ -223,6 +316,7 @@ def install_demo_cache(
         pitcher_ids=[int(value) for value in demo.get("pitcher_ids", [])],
         seasons=[int(value) for value in demo.get("seasons", [])],
         max_pitches_per_pitcher_season=int(demo.get("max_pitches_per_pitcher_season") or 0),
+        cohort=demo.get("cohort"),
     )
 
 
@@ -235,11 +329,13 @@ def main() -> int:
     demo_manifest_path = demo_dir / "statcast_manifest.json"
     active_output_path = Path(args.active_output)
     active_manifest_path = Path(args.active_manifest)
-    pitcher_ids = unique_ints(args.pitcher_id, DEFAULT_DEMO_PITCHER_IDS)
+    pitcher_ids = unique_ints(args.pitcher_id, [])
     seasons = unique_ints(args.season, DEFAULT_DEMO_SEASONS)
 
     try:
-        if not args.skip_build:
+        if args.league_dir:
+            build_league_cache(args.league_dir, demo_dir)
+        elif not args.skip_build:
             LOGGER.info("building demo cache: %s", demo_parquet_path)
             build_demo_cache(
                 source_path,

@@ -1,0 +1,305 @@
+/* Club samples and the season index. */
+.team-view, .coverage-matrix {
+  font-variant-numeric: tabular-nums;
+  min-width: 0;
+}
+
+.team-view .team-section h3, .coverage-matrix h3 {
+  font: 650 19px/1.3 var(--font-display, system-ui, sans-serif);
+}
+
+.team-view .team-controls {
+  border: 0;
+  margin: 0 0 16px;
+  padding: 0;
+}
+
+.team-controls > .scope-team-link, .team-view .team-controls .filter-field > span,
+.team-view .team-source-note, .team-view .team-summary dt, .team-view .team-month-scale {
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.team-view .team-controls :is(input, select), .team-pitcher-tools .index-search input,
+.coverage-matrix-tools :is(input, select) {
+  border-radius: 4px;
+  font-size: 16px;
+  min-width: 0;
+}
+
+.team-view .team-controls select { min-width: 90px; }
+.team-view .team-controls .team-search { min-width: 0; }
+.team-view .team-search input { width: 100%; }
+.team-view .section-heading > p { font-size: 15px; }
+.team-view .section-heading strong { color: var(--relay-text); font-weight: 650; }
+.club-context { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
+.club-context span { border-inline-start: 1px solid var(--relay-border); padding-inline-start: 12px; }
+.team-view .team-summary {
+  padding: 14px 0;
+  margin: 0;
+  border-block: 1px solid var(--relay-border);
+}
+
+.team-view .team-summary dd {
+  font-size: 24px;
+  line-height: 1.15;
+  font-weight: 650;
+}
+
+.team-summary dd span { font-size: 15px; font-weight: 500; color: var(--relay-muted); }
+.team-view .team-section { margin: 22px 0 0; }
+.team-view .team-pitcher-scope { margin: -4px 0 12px; }
+.team-view .team-analysis-grid { gap: 28px; }
+.team-view .team-analysis-grid .team-section { margin-top: 26px; }
+
+@media (min-width: 860px) {
+  .team-view:has(.team-search, .team-summary) { display: grid; grid-template-columns: auto minmax(0, 1fr); }
+  .team-view:has(.team-search) { grid-template-columns: minmax(0, 1fr) auto; }
+  .team-view > * { grid-column: 1 / -1; min-width: 0; }
+  .team-view:has(.team-search) > .section-heading { grid-column: 1; align-self: center; }
+  .team-view .team-controls:has(.team-search) { grid-column: 2; width: 366px; }
+  .team-view .team-controls:has(+ .team-summary) {
+    grid-column: 1;
+    margin: 0;
+    padding: 12px 28px 12px 0;
+    border-block: 1px solid var(--relay-border);
+  }
+  .team-view .team-summary { grid-column: 2; align-items: center; }
+  .team-view .team-summary > div {
+    border-inline-start: 1px solid var(--relay-border);
+    padding-inline-start: 18px;
+  }
+}
+
+.team-table-wrap, .coverage-matrix-scroll {
+  border-inline: 0;
+  border-radius: 0;
+}
+
+.team-view .team-table, .coverage-matrix-table {
+  font-size: 15px;
+  line-height: 1.35;
+}
+
+.team-view .team-table thead th, .coverage-matrix-table thead th {
+  font: 600 14px/1.3 var(--font-display, system-ui, sans-serif);
+  vertical-align: middle;
+}
+
+.team-view .team-table tbody th, .coverage-matrix-table tbody th {
+  font: inherit;
+  font-weight: 550;
+}
+
+.team-table .table-sort-button { min-height: 30px; }
+.team-table .table-sort-button:hover { color: var(--relay-link); }
+.team-table thead th:not(:first-child) .table-sort-button { text-align: right; }
+.team-table thead th { padding-block: 4px; overflow-wrap: normal; }
+.team-table th[aria-sort="none"] .team-sort-mark { color: var(--relay-muted); font-weight: 400; }
+.team-table th:is([aria-sort="descending"], [aria-sort="ascending"]) { color: var(--relay-text); }
+.team-table :is(.player-link, .scope-team-link) {
+  display: inline-flex;
+  align-items: center;
+  min-height: 30px;
+  font-size: inherit;
+  color: var(--relay-link);
+  text-underline-offset: 3px;
+}
+
+.team-table :is(.player-link, .scope-team-link):hover { color: var(--relay-primary); }
+.club-directory tbody :is(th, td), .team-pitchers tbody :is(th, td) { padding-block: 6px; }
+.club-directory th:first-child { width: 27%; }
+.club-directory th:nth-child(2) { width: 36%; }
+.club-compact-detail { display: none; }
+.ledger-measure {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 7ch;
+  align-items: center;
+  gap: 10px;
+  font-weight: 650;
+}
+
+.ledger-track, .team-view .team-month-track:not(.is-unavailable) {
+  display: block;
+  background: var(--relay-surface-soft);
+  height: 9px;
+}
+
+.ledger-track i { display: block; height: 100%; background-color: var(--relay-data); }
+.team-view .team-month-track i { background-color: var(--relay-data); }
+.club-mix th:first-child { width: 33%; }
+.club-mix th:nth-child(2) { width: 27%; }
+.club-mix .team-pitch-swatch { display: block; }
+.club-mix .ledger-measure { grid-template-columns: minmax(0, 1fr) 6ch; gap: 6px; }
+.club-mix thead th { height: 39px; }
+.club-mix tbody :is(th, td) { padding-block: 11px; }
+
+.team-view .team-month-metrics { gap: 4px; }
+.team-view .team-month-metrics button { min-height: 36px; font-size: 14px; font-weight: 550; }
+.team-month-metrics button[aria-pressed="false"]:hover { background: var(--relay-hover); }
+.team-view .team-month-scale {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin: 10px 0;
+}
+
+.club-rate-key { display: inline-flex; align-items: center; gap: 6px; color: var(--relay-text); }
+.club-rate-key::before, .club-rate-tick {
+  content: "";
+  border-inline-start: 2px solid var(--relay-text);
+  height: 17px;
+}
+
+.team-view .team-month-chart { gap: 0; }
+.team-view .team-month-chart li {
+  grid-template-columns: 36px minmax(0, 1fr) 12ch;
+  font-size: 15px;
+  min-height: 34px;
+}
+
+.team-month-chart:has(.club-month-size) li { grid-template-columns: 36px minmax(0, 1fr) 21ch; }
+.team-month-track { position: relative; }
+.club-rate-tick {
+  position: absolute;
+  inset-block-start: -4px;
+  transform: translateX(-50%);
+  box-shadow: 0 0 0 1px var(--relay-surface);
+}
+
+.club-month-size { font-size: 13px; color: var(--relay-muted); }
+
+/* Each filled cell is a link. Checkmarks carry no quantitative encoding. */
+.coverage-matrix .research-section-heading { margin-bottom: 14px; gap: 10px 20px; flex-wrap: wrap; }
+.coverage-matrix-tools .research-segments { border-radius: 4px; }
+.coverage-matrix-tools .research-segments button { font-size: 14px; min-height: 34px; }
+.coverage-key, .coverage-key > span { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; }
+.coverage-key { column-gap: 18px; }
+.coverage-matrix .coverage-key > span { font-size: 14px; }
+.coverage-key b { color: var(--relay-text); font-size: 17px; }
+.coverage-key span:first-child b { color: var(--relay-link); }
+.coverage-key .coverage-range { display: inline-flex; align-items: center; gap: 8px; font-size: inherit; }
+.coverage-range::before {
+  content: "";
+  width: 60px;
+  height: 11px;
+  background: linear-gradient(to right,
+    color-mix(in srgb, var(--relay-data) 5%, var(--relay-surface)),
+    color-mix(in srgb, var(--relay-data) 33%, var(--relay-surface)));
+}
+
+.coverage-matrix-scroll { max-height: min(680px, 75vh); scroll-padding-block-start: 44px; }
+.coverage-matrix-table { min-width: 100%; }
+.coverage-matrix-table th:first-child { width: 24%; min-width: 165px; }
+.coverage-matrix-table thead tr:first-child th { padding: 10px 6px; }
+.coverage-matrix-table .coverage-span { width: 8%; border-inline-end: 1px solid var(--relay-border); }
+.coverage-matrix-table .coverage-totals > :is(th, td) {
+  position: static;
+  padding: 8px 6px;
+  box-shadow: none;
+  font-size: 14px;
+  font-weight: 550;
+  color: var(--relay-text);
+  background: var(--relay-surface);
+  border-bottom: 1px solid var(--relay-border);
+}
+
+.coverage-matrix-table tr > :is(th, td):not(:first-child) { text-align: center; }
+.coverage-matrix-table tbody td { padding: 3px; }
+.coverage-matrix-table .coverage-cell {
+  justify-content: center;
+  min-height: 35px;
+  color: var(--relay-text);
+  font-weight: 600;
+}
+
+.coverage-by-pitchers .coverage-cell {
+  color: var(--relay-link);
+  background: color-mix(in srgb, var(--relay-data) 10%, transparent);
+  font: 700 18px/1 system-ui, sans-serif;
+}
+
+.coverage-matrix-table .coverage-cell:hover {
+  outline: 1px solid var(--relay-link);
+  outline-offset: -1px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.coverage-matrix-table .coverage-cell:focus-visible { outline: 2px solid var(--relay-focus); outline-offset: -2px; }
+.coverage-gap { color: var(--relay-muted); }
+
+@media (max-width: 1080px) {
+  .team-view .team-analysis-grid { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .coverage-matrix-table .coverage-totals td { white-space: normal; min-width: 65px; }
+}
+
+@media (max-width: 859px) {
+  .club-directory th:nth-child(2) { width: 28%; }
+  .team-view .team-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .coverage-matrix-tools { width: 100%; }
+  .coverage-matrix-tools .index-search { flex: 1 1 140px; min-width: 0; }
+  .coverage-matrix-tools .index-search input { width: 100%; }
+  .coverage-matrix-table th:first-child { min-width: 126px; }
+}
+
+@media (min-width: 601px) and (max-width: 720px) {
+  .coverage-matrix-table th:first-child { min-width: 0; overflow-wrap: anywhere; }
+  .coverage-matrix-table .coverage-totals td { min-width: 0; padding-inline: 3px; }
+  .coverage-matrix-table .coverage-totals > :is(th, td) { font-size: 13px; }
+}
+
+@media (max-width: 680px) {
+  .team-view .section-heading > p { font-size: 14px; }
+  .team-view .team-table, .coverage-matrix-table { font-size: 14px; }
+  .team-view .team-table thead th, .coverage-matrix-table thead th { font-size: 13px; }
+  .team-view .team-table :is(th, td) { padding-inline: 5px; }
+  .team-view .team-table thead th { padding-block: 5px; }
+  .team-view .team-table tbody :is(td, th) { padding-block: 8px; }
+  .club-directory tr > :is(:nth-child(3), :nth-child(4)), .club-mix tr > :nth-child(3) { display: none; }
+  .club-directory th:first-child { width: 48%; }
+  .club-directory th:nth-child(2) { width: 25%; }
+  .team-view .team-table .scope-team-link { min-height: 0; padding-block: 3px; }
+  .club-compact-detail { display: block; color: var(--relay-muted); font-size: 13px; font-weight: 400; }
+  .ledger-measure, .club-mix .ledger-measure { grid-template-columns: 1fr; gap: 5px; }
+  .ledger-track { grid-row: 2; height: 6px; }
+  .club-mix th:first-child { width: 39%; }
+  .club-mix th:nth-child(2) { width: 21%; }
+  .club-mix .team-pitch-swatch { padding-inline-start: 5px; }
+  .team-view .team-summary dd { font-size: 21px; }
+  .team-view .team-controls { gap: 10px; }
+  .team-view .team-month-metrics button { padding-inline: 6px; font-size: 13px; }
+  .team-view .team-month-chart li { font-size: 14px; }
+  .team-month-chart:has(.club-month-size) li { grid-template-columns: 32px minmax(0, 1fr) 14ch; padding-block: 3px; }
+  .club-month-size { display: block; }
+}
+
+@media (max-width: 600px) {
+  .coverage-matrix-table th:first-child { min-width: 0; width: 60%; overflow-wrap: anywhere; }
+  .coverage-matrix-table .coverage-totals td { min-width: 0; }
+  .coverage-matrix-tools .coverage-year-picker select { min-height: 40px; }
+  .coverage-matrix-tools .index-search { flex-basis: 100%; }
+  .coverage-matrix-tools { justify-content: space-between; }
+  .coverage-matrix-table .coverage-cell { min-height: 39px; }
+  .coverage-matrix-scroll { max-height: 70vh; }
+}
+
+@media (max-width: 400px) {
+  .team-view .team-month-metrics { display: grid; grid-template-columns: auto 1.4fr 1fr; }
+  .team-view .team-table :is(th, td) { padding-inline: 3px; }
+  .team-view .team-summary dt { font-size: 13px; }
+  .team-view .team-pitchers td:last-child { padding-inline-start: 8px; }
+  .club-context span:last-child { flex-basis: 100%; border: 0; padding: 0; }
+}
+
+@media (forced-colors: active) {
+  .ledger-track i, .team-month-track i {
+    forced-color-adjust: none;
+    background-color: CanvasText !important;
+  }
+  .club-rate-tick, .club-rate-key::before { border-color: Highlight; }
+  .coverage-range::before { display: none; }
+  .coverage-cell { text-decoration: underline; }
+  .coverage-matrix-table .coverage-cell:focus-visible { outline-color: Highlight; }
+}
