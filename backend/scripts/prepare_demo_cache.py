@@ -13,8 +13,15 @@ BACKEND_DIR = Path(__file__).resolve().parents[1]
 if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
-from app.db.statcast import FIELDING_TEAM_SQL, duckdb_string_literal, known_pitch_type_condition  # noqa: E402
+from app.db.statcast import (  # noqa: E402
+    FIELDING_TEAM_SQL,
+    duckdb_string_literal,
+    eligible_pitch_condition,
+    statcast_connection,
+)
 from ingest_statcast_batch import summarize_parquet  # noqa: E402
+from app.services.pitch_query_service import list_cached_pitchers  # noqa: E402
+from app.services.team_query_service import get_team_coverage  # noqa: E402
 
 
 LOGGER = logging.getLogger("relay.prepare_demo_cache")
@@ -74,6 +81,11 @@ def parse_args() -> argparse.Namespace:
         help="Optional cap per pitcher-season. Use 0 to keep every matching row.",
     )
     parser.add_argument(
+        "--index-only",
+        action="store_true",
+        help="Refresh the demo manifest and navigation indexes without rebuilding the Parquet.",
+    )
+    parser.add_argument(
         "--skip-build",
         action="store_true",
         help="Do not rebuild demo artifacts; only install existing demo artifacts.",
@@ -84,6 +96,9 @@ def parse_args() -> argparse.Namespace:
         help="Install the demo artifacts into the active data/statcast cache paths.",
     )
     args = parser.parse_args()
+    if args.index_only and (args.league_dir or args.skip_build or args.install or args.pitcher_id or args.season
+                            or args.max_pitches_per_pitcher_season):
+        parser.error("--index-only takes only an existing --demo-dir")
     if args.league_dir and (args.skip_build or args.pitcher_id or args.season or args.max_pitches_per_pitcher_season):
         parser.error("--league-dir builds the full portfolio cohort; use --source for custom subsets")
     return args
@@ -113,12 +128,14 @@ def write_manifest(
     seasons: list[int],
     max_pitches_per_pitcher_season: int,
     cohort: dict[str, Any] | None = None,
+    generated_at: str | None = None,
 ) -> None:
     cache_summary = summarize_parquet(parquet_path)
+    cache_summary["file_size_bytes"] = parquet_path.stat().st_size
     # The default cache and manifest travel together into the Docker image.
     output_path = parquet_path.name if parquet_path.parent.resolve() == manifest_path.parent.resolve() else parquet_path.as_posix()
     manifest = {
-        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "generated_at": generated_at or datetime.now(timezone.utc).isoformat(),
         "output_path": output_path,
         "manifest_path": manifest_path.name,
         "date_range": {
@@ -146,6 +163,10 @@ def write_manifest(
             for pitcher in cache_summary.get("pitchers", [])
         ],
         "cache": cache_summary,
+        "navigation": {
+            "pitchers": list_cached_pitchers(parquet_path),
+            "teams": get_team_coverage(parquet_path)["results"],
+        },
     }
     manifest_path.parent.mkdir(parents=True, exist_ok=True)
     manifest_path.write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8")
@@ -201,10 +222,11 @@ def build_league_cache(source: Path, demo_dir: Path) -> None:
         output = Path(stage) / "statcast.parquet"
         manifest = Path(stage) / "statcast_manifest.json"
         with import_duckdb().connect(config={"threads": 3, "memory_limit": "1450MB"}) as connection:
-            connection.read_parquet(files, union_by_name=True).create_view("league")
+            league = connection.read_parquet(files, union_by_name=True)
+            league.create_view("league")
             connection.execute(f"""
                 CREATE VIEW regular AS SELECT * FROM league
-                WHERE game_type = 'R' AND {known_pitch_type_condition()}
+                WHERE game_type = 'R' AND {eligible_pitch_condition(set(league.columns))}
                   AND game_year IN ({', '.join(map(str, seasons))})
             """)
             ids = select_league_pitchers(connection, latest)
@@ -254,18 +276,12 @@ def build_demo_cache(
     if not source_path.exists():
         raise FileNotFoundError(f"Source parquet not found: {source_path}")
 
-    duckdb = import_duckdb()
     demo_parquet_path.parent.mkdir(parents=True, exist_ok=True)
     pitcher_list = ", ".join(str(pitcher_id) for pitcher_id in pitcher_ids)
     pitcher_filter = f"AND pitcher IN ({pitcher_list})" if pitcher_ids else ""
     season_list = ", ".join(str(season) for season in seasons)
-    source_literal = duckdb_string_literal(str(source_path))
     output_literal = duckdb_string_literal(str(demo_parquet_path))
-    base_query = (
-        "SELECT * FROM read_parquet("
-        f"{source_literal}) "
-        f"WHERE game_year IN ({season_list}) {pitcher_filter}"
-    )
+    base_query = f"SELECT * FROM statcast_pitches WHERE game_year IN ({season_list}) {pitcher_filter}"
 
     if max_pitches_per_pitcher_season > 0:
         base_query = (
@@ -277,7 +293,7 @@ def build_demo_cache(
             f") WHERE relay_demo_row_number <= {max_pitches_per_pitcher_season}"
         )
 
-    with duckdb.connect() as connection:
+    with statcast_connection(source_path, isolated=True) as connection:
         connection.execute(
             f"COPY ({base_query}) TO {output_literal} "
             "(FORMAT PARQUET, COMPRESSION ZSTD, COMPRESSION_LEVEL 8, ROW_GROUP_SIZE 49152)"
@@ -307,16 +323,21 @@ def install_demo_cache(
     active_output_path.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy2(demo_parquet_path, active_output_path)
 
-    demo_manifest = json.loads(demo_manifest_path.read_text(encoding="utf-8"))
+    refresh_demo_index(active_output_path, active_manifest_path, demo_manifest_path)
+
+
+def refresh_demo_index(parquet_path: Path, manifest_path: Path, previous_manifest: Path) -> None:
+    demo_manifest = json.loads(previous_manifest.read_text(encoding="utf-8")) if previous_manifest.exists() else {}
     demo = demo_manifest.get("demo") if isinstance(demo_manifest.get("demo"), dict) else {}
     write_manifest(
-        active_output_path,
-        active_manifest_path,
-        source_path=Path(str(demo.get("source_path") or demo_parquet_path)),
+        parquet_path,
+        manifest_path,
+        source_path=Path(str(demo.get("source_path") or parquet_path)),
         pitcher_ids=[int(value) for value in demo.get("pitcher_ids", [])],
         seasons=[int(value) for value in demo.get("seasons", [])],
         max_pitches_per_pitcher_season=int(demo.get("max_pitches_per_pitcher_season") or 0),
         cohort=demo.get("cohort"),
+        generated_at=demo_manifest.get("generated_at"),
     )
 
 
@@ -333,6 +354,9 @@ def main() -> int:
     seasons = unique_ints(args.season, DEFAULT_DEMO_SEASONS)
 
     try:
+        if args.index_only:
+            refresh_demo_index(demo_parquet_path, demo_manifest_path, demo_manifest_path)
+            return 0
         if args.league_dir:
             build_league_cache(args.league_dir, demo_dir)
         elif not args.skip_build:

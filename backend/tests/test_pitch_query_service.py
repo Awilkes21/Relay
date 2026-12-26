@@ -19,10 +19,44 @@ from app.services.pitch_query_service import (
     get_pitch_data_quality,
     get_pitch_heatmap,
     iter_pitch_export_batches,
+    list_pitch_filter_options,
+    search_pitches,
 )
 
 
 class PitchQueryServiceTests(unittest.TestCase):
+    def test_filter_options_ignore_only_their_own_constraints(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "scope.parquet"
+            with duckdb.connect() as connection:
+                connection.sql("""
+                    SELECT *, 'R' AS stand, 'ball' AS description, NULL AS events FROM (VALUES
+                        (1, 2025, DATE '2025-07-03', 'FF', 95),
+                        (1, 2025, DATE '2025-06-05', 'FF', 98),
+                        (1, 2025, DATE '2025-07-01', 'SL', 87),
+                        (1, 2024, DATE '2024-07-01', 'FF', 94),
+                        (1, 2025, DATE '2025-07-01', 'PO', 76),
+                        (2, 2025, DATE '2025-07-05', 'SI', 91)
+                    ) t(pitcher, game_year, game_date, pitch_type, release_speed)
+                """).write_parquet(str(path))
+            filters = {"pitcher_id": 1, "season": 2025, "pitch_type": "FF"}
+            options = list_pitch_filter_options(filters, path)
+            self.assertEqual(options["seasons"], [2024, 2025])
+            self.assertEqual(options["pitch_types"], ["FF", "SL"])
+            self.assertEqual(options["events"], [])
+            self.assertEqual(options["velocity"], {"min": 95, "max": 98})
+            scoped = list_pitch_filter_options({**filters, "start_date": "2025-07-01"}, path)
+            self.assertEqual(scoped["seasons"], [2025])
+            self.assertEqual(scoped["velocity"], {"min": 95, "max": 95})
+            self.assertEqual([game["game_date"] for game in scoped["game_dates"]], ["2025-07-03", "2025-06-05"])
+            empty = list_pitch_filter_options({**filters, "pitcher_id": 99}, path)
+            self.assertEqual(empty["pitch_types"], [])
+            self.assertEqual(empty["velocity"], {"min": None, "max": None})
+            with patch("app.services.pitch_query_service._build_pitch_count_query") as count:
+                self.assertEqual(search_pitches({**filters, "limit": 3}, path)["total_count"], 2)
+                count.assert_not_called()
+            self.assertEqual(search_pitches({**filters, "limit": 1}, path)["total_count"], 2)
+
     def test_quality_counts_only_balls_in_play_not_all_events_or_tracked_contact(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "sample.parquet"
@@ -195,6 +229,7 @@ class PitchQueryServiceTests(unittest.TestCase):
                         (0.01, 2.43, 'FF', 95.0, 90.0),
                         (0.01, 2.43, 'SL', 88.0, NULL),
                         (0.01, 2.43, 'SL', NULL, NULL),
+                        (0.21, 2.43, 'PO', 85.0, NULL),
                         (0.21, 2.43, 'FF', 96.0, 100.0)
                     ) AS t(plate_x, plate_z, pitch_type, release_speed, launch_speed)
                 """)
@@ -206,6 +241,8 @@ class PitchQueryServiceTests(unittest.TestCase):
             first, second = result["cells"]
             self.assertEqual(first["pitch_type_counts"], {"FF": 1, "SL": 2})
             self.assertEqual(first["velocity_count"], 2)
+            self.assertIsNone(first["average_velocity"])
+            self.assertEqual(second["average_velocity"], 96)
             self.assertEqual(first["exit_velocity_count"], 1)
             self.assertEqual(first["average_exit_velocity"], 90)
             self.assertEqual(second["pitch_type_counts"], {"FF": 1})

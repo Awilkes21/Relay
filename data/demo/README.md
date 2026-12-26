@@ -1,17 +1,17 @@
 # Relay Demo Data
 
-The portfolio snapshot on `demo` contains **2,605,630 regular-season pitches for 466 pitchers**, April 1, 2021 through September 27, 2026. `main` does not include the snapshot files.
+The portfolio snapshot on `demo` provides **2,605,479 eligible regular-season pitches for 466 pitchers**, April 1, 2021 through September 27, 2026. The original Parquet has 2,605,630 rows, including 151 pitchouts excluded from analysis. `main` does not include the snapshot files.
 
-Each pitcher recorded at least 100 known-type pitches in 2026 and in at least two other seasons in this window. For those pitchers, the snapshot keeps every known-type regular-season pitch, even in shorter seasons and across trades. All 30 clubs appear each year. Team totals reflect this group, **not complete MLB staffs**. Requiring recent activity favors longer careers and leaves out rookies and pitchers who last appeared before 2026.
+Each pitcher recorded at least 100 eligible pitches in 2026 and in at least two other seasons in this window. For those pitchers, Relay uses every eligible regular-season pitch, even in shorter seasons and across trades. All 30 clubs appear each year. Team totals reflect this group, **not complete MLB staffs**. Requiring recent activity favors longer careers and leaves out rookies and pitchers who last appeared before 2026.
 
 | Season | Pitches | Pitchers | Pitchers per club |
 | --- | ---: | ---: | ---: |
-| 2021 | 293,057 | 253 | 5-14 |
-| 2022 | 358,981 | 308 | 5-17 |
-| 2023 | 427,565 | 365 | 9-19 |
-| 2024 | 485,121 | 428 | 10-22 |
-| 2025 | 521,369 | 430 | 9-23 |
-| 2026 | 519,537 | 466 | 14-27 |
+| 2021 | 293,048 | 253 | 5-14 |
+| 2022 | 358,970 | 308 | 5-17 |
+| 2023 | 427,543 | 365 | 9-19 |
+| 2024 | 485,080 | 428 | 10-22 |
+| 2025 | 521,333 | 430 | 9-23 |
+| 2026 | 519,505 | 466 | 14-27 |
 
 Source: [SportsDataverse Statcast files](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/mlb_statcast), with pitcher names joined by MLBAM ID from the [MLB player directory](https://statsapi.mlb.com/api/v1/sports/1/players?season=2026&fields=people,id,lastFirstName). See [rebuild instructions](../../docs/data-ingestion.md#portfolio-demo-cache). Upstream revisions may change counts or classifications.
 

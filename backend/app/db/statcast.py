@@ -4,6 +4,7 @@ import json
 from contextlib import contextmanager
 from functools import lru_cache
 from pathlib import Path
+from threading import Lock
 from typing import Any, Iterator
 
 
@@ -17,7 +18,9 @@ STATCAST_VIEW_NAME = "statcast_pitches"
 RAW_STATCAST_VIEW_NAME = "_raw_statcast_pitches"
 FIELDING_TEAM_SQL = "CASE inning_topbot WHEN 'Top' THEN home_team WHEN 'Bot' THEN away_team END"
 BALL_IN_PLAY_SQL = "description IN ('hit_into_play', 'hit_into_play_no_out', 'hit_into_play_score')"
-UNKNOWN_PITCH_TYPES = frozenset({"", "unknown", "unkown", "un"})
+EXCLUDED_PITCH_TYPES = frozenset({"", "unknown", "unkown", "un", "po", "pitchout", "pitch out"})
+PITCHOUT_DESCRIPTIONS = frozenset({"pitchout", "swinging_pitchout", "foul_pitchout"})
+PITCH_ELIGIBILITY_VERSION = 2
 DATA_QUALITY_METRICS = (
     {
         "key": "arm_angle",
@@ -52,18 +55,23 @@ DATA_QUALITY_METRICS = (
 )
 
 
-def is_known_pitch_type(value: Any) -> bool:
-    if value is None:
-        return False
-    return str(value).strip().lower() not in UNKNOWN_PITCH_TYPES
-
-
-def known_pitch_type_condition(column_name: str = "pitch_type") -> str:
-    unknown_values = ", ".join(duckdb_string_literal(value) for value in sorted(UNKNOWN_PITCH_TYPES))
+def is_eligible_pitch(pitch_type: Any, description: Any = None) -> bool:
     return (
-        f"{column_name} IS NOT NULL "
-        f"AND lower(trim(CAST({column_name} AS VARCHAR))) NOT IN ({unknown_values})"
+        pitch_type is not None
+        and str(pitch_type).strip().lower() not in EXCLUDED_PITCH_TYPES
+        and str(description).strip().lower() not in PITCHOUT_DESCRIPTIONS
     )
+
+
+def eligible_pitch_condition(columns: set[str]) -> str:
+    conditions = []
+    for column, excluded in (("pitch_type", EXCLUDED_PITCH_TYPES), ("description", PITCHOUT_DESCRIPTIONS)):
+        if column not in columns:
+            continue
+        values = ", ".join(duckdb_string_literal(value) for value in sorted(excluded))
+        # Null types are unknown; a missing description alone does not disqualify a pitch.
+        conditions.append(f"lower(trim(coalesce(CAST({column} AS VARCHAR), ''))) NOT IN ({values})")
+    return " AND ".join(conditions) or "TRUE"
 
 
 def duckdb_string_literal(value: str) -> str:
@@ -95,70 +103,109 @@ def resolve_statcast_parquet(parquet_path: Path | str = DEFAULT_STATCAST_PARQUET
     return resolved_path
 
 
+def _register_views(connection: Any, path: str) -> None:
+    connection.execute(
+        f"CREATE VIEW {RAW_STATCAST_VIEW_NAME} AS "
+        f"SELECT * FROM read_parquet({duckdb_string_literal(path)})"
+    )
+    raw_columns = table_columns(connection, RAW_STATCAST_VIEW_NAME)
+    connection.execute(
+        f"CREATE VIEW {STATCAST_VIEW_NAME} AS "
+        f"SELECT * FROM {RAW_STATCAST_VIEW_NAME} "
+        f"WHERE {eligible_pitch_condition(raw_columns)}"
+    )
+
+
+_catalog_lock = Lock()
+
+
+@lru_cache(maxsize=1)
+def _read_catalog(signature: tuple[str, int, int]) -> Any:
+    # Share only the in-memory catalog, not query results or a request's cursor.
+    connection = import_duckdb().connect(config={"threads": 2, "memory_limit": "160MB"})
+    try:
+        _register_views(connection, signature[0])
+    except Exception:
+        connection.close()
+        raise
+    return connection
+
+
 @contextmanager
 def statcast_connection(
     parquet_path: Path | str = DEFAULT_STATCAST_PARQUET,
+    *,
+    isolated: bool = False,
 ) -> Iterator[Any]:
-    duckdb = import_duckdb()
-    resolved_path = resolve_statcast_parquet(parquet_path)
+    path = resolve_statcast_parquet(parquet_path).resolve()
+    if isolated:
+        # CSV export changes database-wide spill, memory and thread settings.
+        with import_duckdb().connect() as connection:
+            _register_views(connection, str(path))
+            yield connection
+        return
 
-    with duckdb.connect() as connection:
-        connection.execute(
-            f"CREATE TEMP VIEW {RAW_STATCAST_VIEW_NAME} AS "
-            f"SELECT * FROM read_parquet({duckdb_string_literal(str(resolved_path))})"
-        )
-        raw_columns = table_columns(connection, RAW_STATCAST_VIEW_NAME)
-        if "pitch_type" in raw_columns:
-            connection.execute(
-                f"CREATE TEMP VIEW {STATCAST_VIEW_NAME} AS "
-                f"SELECT * FROM {RAW_STATCAST_VIEW_NAME} "
-                f"WHERE {known_pitch_type_condition()}"
-            )
-        else:
-            connection.execute(
-                f"CREATE TEMP VIEW {STATCAST_VIEW_NAME} AS "
-                f"SELECT * FROM {RAW_STATCAST_VIEW_NAME}"
-            )
+    signature = parquet_signature(path)
+    with _catalog_lock:
+        catalog = _read_catalog(signature)
+        cursor = catalog.cursor()
+    with cursor as connection:
         yield connection
 
 
 def table_columns(connection: Any, table_name: str = STATCAST_VIEW_NAME) -> set[str]:
-    return {row[1] for row in connection.execute(f"PRAGMA table_info({table_name})").fetchall()}
+    return set(connection.table(table_name).columns)
+
+
+def _aggregate_statcast(connection: Any, columns: set[str], *, include_metadata: bool) -> dict[str, Any]:
+    # Share one pass over the eligible view, omitting expressions for absent columns.
+    in_play = BALL_IN_PLAY_SQL if "description" in columns else "FALSE"
+    aggregates = {
+        "pitch_count": "count(*)",
+        "balls_in_play": f"count(*) FILTER (WHERE {in_play})",
+    }
+    for metric in DATA_QUALITY_METRICS:
+        if not columns.issuperset(metric["fields"]):
+            continue
+        present = " AND ".join(f"{field} IS NOT NULL" for field in metric["fields"])
+        if metric["denominator"] == "balls_in_play":
+            present = f"{in_play} AND {present}"
+        aggregates[metric["key"]] = f"count(*) FILTER (WHERE {present})"
+
+    if include_metadata:
+        if "pitcher" in columns:
+            aggregates["pitcher_count"] = "count(DISTINCT pitcher)"
+        if "game_date" in columns:
+            aggregates["first_game_date"] = "min(game_date)"
+            aggregates["last_game_date"] = "max(game_date)"
+        if "game_year" in columns:
+            aggregates["seasons"] = (
+                "list(DISTINCT game_year ORDER BY game_year) FILTER (WHERE game_year IS NOT NULL)"
+            )
+        if "pitch_type" in columns:
+            aggregates["pitch_types"] = "list(DISTINCT pitch_type ORDER BY pitch_type)"
+
+    row = connection.execute(
+        f"SELECT {', '.join(aggregates.values())} FROM {STATCAST_VIEW_NAME}"
+    ).fetchone()
+    return dict(zip(aggregates, row, strict=True))
 
 
 def data_quality_report(connection: Any) -> dict[str, Any]:
     columns = table_columns(connection)
-    total_count = int(connection.execute(f"SELECT count(*) FROM {STATCAST_VIEW_NAME}").fetchone()[0])
-    batted_ball_condition = BALL_IN_PLAY_SQL if "description" in columns else "FALSE"
+    counts = _aggregate_statcast(connection, columns, include_metadata=False)
+    return _format_data_quality(columns, counts)
+
+
+def _format_data_quality(columns: set[str], counts: dict[str, Any]) -> dict[str, Any]:
+    total_count = counts["pitch_count"]
 
     metrics: list[dict[str, Any]] = []
     for metric in DATA_QUALITY_METRICS:
         fields = tuple(metric["fields"])
         missing_fields = [field for field in fields if field not in columns]
-        if metric["denominator"] == "balls_in_play":
-            denominator_count = int(
-                connection.execute(
-                    "SELECT count(*) FROM "
-                    f"{STATCAST_VIEW_NAME} WHERE {batted_ball_condition}"
-                ).fetchone()[0]
-            )
-        else:
-            denominator_count = total_count
-
-        if missing_fields:
-            available_count = 0
-        elif denominator_count == 0:
-            available_count = 0
-        else:
-            presence_condition = " AND ".join(f"{field} IS NOT NULL" for field in fields)
-            where_condition = presence_condition
-            if metric["denominator"] == "balls_in_play":
-                where_condition = f"{batted_ball_condition} AND {presence_condition}"
-            available_count = int(
-                connection.execute(
-                    f"SELECT count(*) FROM {STATCAST_VIEW_NAME} WHERE {where_condition}"
-                ).fetchone()[0]
-            )
+        denominator_count = counts["balls_in_play"] if metric["denominator"] == "balls_in_play" else total_count
+        available_count = 0 if missing_fields else counts[metric["key"]]
 
         missing_count = max(denominator_count - available_count, 0)
         metrics.append(
@@ -247,14 +294,9 @@ def _get_statcast_cache_metadata_cached(
 ) -> dict[str, Any]:
     # The parquet and manifest timestamps are part of the cache key so metadata
     # refreshes after ingestion updates either file.
-    manifest_metadata = _metadata_from_manifest(
-        manifest_path=Path(manifest_path),
-        parquet_path=Path(parquet_path),
-        parquet_modified_ns=modified_ns,
-        parquet_file_size_bytes=file_size_bytes,
-        manifest_modified_ns=manifest_modified_ns,
-        manifest_size_bytes=manifest_size_bytes,
-    )
+    manifest = _current_manifest(parquet_path, modified_ns, file_size_bytes, manifest_path,
+                                 manifest_modified_ns, manifest_size_bytes)
+    manifest_metadata = _metadata_from_manifest(manifest, parquet_path, file_size_bytes, manifest_path)
     if manifest_metadata is not None:
         if manifest_metadata.get("seasons") and manifest_metadata.get("data_quality"):
             return manifest_metadata
@@ -271,56 +313,30 @@ def _get_statcast_cache_metadata_cached(
 def _metadata_from_duckdb(parquet_path: str, file_size_bytes: int) -> dict[str, Any]:
     with statcast_connection(parquet_path) as connection:
         columns = table_columns(connection)
-        row = connection.execute(
-            "SELECT count(*) AS pitch_count, "
-            "count(DISTINCT pitcher) AS pitcher_count, "
-            "min(game_date) AS first_game_date, "
-            "max(game_date) AS last_game_date "
-            f"FROM {STATCAST_VIEW_NAME}"
-        ).fetchone()
-        seasons = (
-            [
-                int(season)
-                for (season,) in connection.execute(
-                    f"SELECT DISTINCT game_year FROM {STATCAST_VIEW_NAME} "
-                    "WHERE game_year IS NOT NULL ORDER BY game_year"
-                ).fetchall()
-            ]
-            if "game_year" in columns
-            else []
-        )
-        pitch_types = (
-            [
-                pitch_type
-                for (pitch_type,) in connection.execute(
-                    f"SELECT DISTINCT pitch_type FROM {STATCAST_VIEW_NAME} "
-                    "ORDER BY pitch_type"
-                ).fetchall()
-            ]
-            if "pitch_type" in columns
-            else []
-        )
-        data_quality = data_quality_report(connection)
+        row = _aggregate_statcast(connection, columns, include_metadata=True)
 
+    first_date = row.get("first_game_date")
+    last_date = row.get("last_game_date")
     return {
         "path": parquet_path,
         "file_size_bytes": file_size_bytes,
-        "pitch_count": int(row[0]),
-        "pitcher_count": int(row[1]),
-        "first_game_date": row[2].isoformat() if hasattr(row[2], "isoformat") else row[2],
-        "last_game_date": row[3].isoformat() if hasattr(row[3], "isoformat") else row[3],
-        "seasons": seasons,
-        "pitch_types": pitch_types,
-        "data_quality": data_quality,
+        "pitch_count": row["pitch_count"],
+        "pitcher_count": row.get("pitcher_count", 0),
+        "first_game_date": first_date.isoformat() if hasattr(first_date, "isoformat") else first_date,
+        "last_game_date": last_date.isoformat() if hasattr(last_date, "isoformat") else last_date,
+        "seasons": [int(season) for season in row.get("seasons") or []],
+        "pitch_types": row.get("pitch_types") or [],
+        "data_quality": _format_data_quality(columns, row),
         "source": "duckdb",
     }
 
 
-def _metadata_from_manifest(
-    manifest_path: Path,
-    parquet_path: Path,
+@lru_cache(maxsize=4)
+def _current_manifest(
+    parquet_path: str,
     parquet_modified_ns: int,
     parquet_file_size_bytes: int,
+    manifest_path: str,
     manifest_modified_ns: int,
     manifest_size_bytes: int,
 ) -> dict[str, Any] | None:
@@ -330,13 +346,13 @@ def _metadata_from_manifest(
         return None
 
     try:
-        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        manifest = json.loads(Path(manifest_path).read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
         return None
 
     if not isinstance(manifest, dict):
         return None
-    if not _manifest_output_matches_parquet(manifest, manifest_path, parquet_path):
+    if not _manifest_output_matches_parquet(manifest, Path(manifest_path), Path(parquet_path)):
         return None
 
     cache = manifest.get("cache")
@@ -344,6 +360,42 @@ def _metadata_from_manifest(
         return None
     if cache.get("row_count") is None or cache.get("pitcher_count") is None:
         return None
+    # The pitch type list alone cannot detect a pitchout identified only by description.
+    if cache.get("pitch_eligibility_version") != PITCH_ELIGIBILITY_VERSION:
+        return None
+    if cache.get("file_size_bytes", parquet_file_size_bytes) != parquet_file_size_bytes:
+        return None
+    return manifest
+
+
+def navigation_index(signature: tuple[str, int, int, str, int, int], name: str) -> list[dict[str, Any]] | None:
+    manifest = _current_manifest(*signature)
+    if not manifest:
+        return None
+    index = manifest.get("navigation")
+    if not isinstance(index, dict) or not isinstance(index.get(name), list):
+        return None
+    rows = index[name]
+    required = (
+        {"pitcher", "player_name", "first_game_date", "last_game_date", "seasons"}
+        if name == "pitchers" else {"team", "season", "game_count", "pitcher_count"}
+    )
+    if not rows or not all(
+        isinstance(row, dict) and required.issubset(row) and isinstance(row.get("pitch_count"), int)
+        for row in rows
+    ):
+        return None
+    if sum(row["pitch_count"] for row in rows) != manifest["cache"]["row_count"]:
+        return None
+    return rows
+
+
+def _metadata_from_manifest(
+    manifest: dict[str, Any] | None, parquet_path: str, parquet_file_size_bytes: int, manifest_path: str,
+) -> dict[str, Any] | None:
+    if manifest is None:
+        return None
+    cache = manifest["cache"]
 
     return {
         "path": str(parquet_path),

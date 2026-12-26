@@ -46,7 +46,6 @@
   font-weight: 650;
 }
 
-.team-summary dd span { font-size: 15px; font-weight: 500; color: var(--relay-muted); }
 .team-view .team-section { margin: 22px 0 0; }
 .team-view .team-pitcher-scope { margin: -4px 0 12px; }
 .team-view .team-analysis-grid { gap: 28px; }
@@ -127,8 +126,9 @@
 
 .ledger-track i { display: block; height: 100%; background-color: var(--relay-data); }
 .team-view .team-month-track i { background-color: var(--relay-data); }
-.club-mix th:first-child { width: 33%; }
-.club-mix th:nth-child(2) { width: 27%; }
+.club-mix th:first-child { width: 29%; }
+.club-mix th:nth-child(2) { width: 23%; }
+.club-mix :is(th, td) { padding-inline: 6px; }
 .club-mix .team-pitch-swatch { display: block; }
 .club-mix .ledger-measure { grid-template-columns: minmax(0, 1fr) 6ch; gap: 6px; }
 .club-mix thead th { height: 39px; }
@@ -264,8 +264,8 @@
   .club-compact-detail { display: block; color: var(--relay-muted); font-size: 13px; font-weight: 400; }
   .ledger-measure, .club-mix .ledger-measure { grid-template-columns: 1fr; gap: 5px; }
   .ledger-track { grid-row: 2; height: 6px; }
-  .club-mix th:first-child { width: 39%; }
-  .club-mix th:nth-child(2) { width: 21%; }
+  .club-mix th:first-child { width: 34%; }
+  .club-mix th:nth-child(2) { width: 19%; }
   .club-mix .team-pitch-swatch { padding-inline-start: 5px; }
   .team-view .team-summary dd { font-size: 21px; }
   .team-view .team-controls { gap: 10px; }

@@ -30,7 +30,7 @@ Returns:
 
 Returns cache-level metadata, pitcher list, pitch types, seasons, date ranges, game types, and data-quality reporting.
 
-When `data/statcast_manifest.json` exists, Relay uses it as the primary metadata source and falls back to DuckDB when needed.
+Relay uses a current manifest or falls back to DuckDB. All analysis, including filters, cache totals, and CSV exports, excludes pitchouts and unknown pitch types.
 
 ## Pitchers
 
@@ -61,7 +61,7 @@ Example response shape:
 ### Team coverage
 
 - `GET /teams` lists team-season samples with distinct pitcher and game counts and the count of known pitches. Missing team fields are reported in `missing_fields`.
-- `GET /teams/TOR?season=2025` returns totals by cached pitcher, by pitch type, and by month for the selected club. An uncovered club-season returns 404.
+- `GET /teams/TOR?season=2025` returns totals by cached pitcher, by pitch type, and by month for the selected club. Only the pitch-type rows in `arsenal` include velocity and spin. An uncovered club-season returns 404.
 - Explorer endpoints accept an optional `team` code alongside their usual filters. The fielding club is the home team in the top half and away team in the bottom half. These counts describe only the cached sample, not the team's full season.
 
 ### `GET /pitch-options`
@@ -138,11 +138,15 @@ Response:
 }
 ```
 
+## Pitcher Profile
+
+`GET /pitches/profile/summary` requires a pitcher and season. The season `metrics` are strike events per pitch, whiffs per pitch, and zone rate among located pitches. Release velocity (mph) and spin (rpm) are grouped by pitch type in `arsenal` and the game and month buckets.
+
 ## Pitch Heatmap
 
 ### `GET /pitches/heatmap`
 
-Builds chart-ready location bins for the current pitch filters.
+Builds chart-ready location bins for the current pitch filters. Mixed-pitch bins have a null `average_velocity`. Exit velocity describes contact, not release speed, and uses its own measurement count.
 
 Additional query params:
 

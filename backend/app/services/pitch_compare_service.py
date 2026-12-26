@@ -2,12 +2,13 @@ from __future__ import annotations
 
 from collections import Counter, defaultdict
 from datetime import date
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
 from app.db.statcast import (
-    is_known_pitch_type,
-    resolve_statcast_parquet,
+    is_eligible_pitch,
+    parquet_signature,
     statcast_connection,
     table_columns,
 )
@@ -99,7 +100,7 @@ def _summarize_period(pitches: list[dict[str, Any]]) -> dict[str, Any]:
     arm_angles: list[float] = []
 
     for pitch in pitches:
-        if not is_known_pitch_type(pitch.get("pitch_type")):
+        if not is_eligible_pitch(pitch.get("pitch_type"), pitch.get("description")):
             continue
 
         pitch_type = str(pitch["pitch_type"]).strip()
@@ -316,6 +317,17 @@ def resolve_pitcher_id_from_cache(
     return pitcher_ids[0]
 
 
+@lru_cache(maxsize=128)
+def _period_metrics(
+    signature: tuple[str, int, int], pitcher_id: int, start: date, end: date,
+    pitch_type: str | None, batter_hand: str | None,
+) -> dict[str, Any]:
+    # Cache just the small summary, never the full pitch list or mutable API envelope.
+    return _summarize_period(
+        _fetch_period_pitches(pitcher_id, start, end, Path(signature[0]), pitch_type, batter_hand)
+    )
+
+
 def compare_pitcher_periods(
     pitcher_id: int,
     a_start: date,
@@ -327,28 +339,9 @@ def compare_pitcher_periods(
     batter_hand: str | None = None,
     b_pitcher_id: int | None = None,
 ) -> dict[str, Any]:
-    parquet_path = resolve_statcast_parquet(parquet_path)
-
-    period_a = _summarize_period(
-        _fetch_period_pitches(
-            pitcher_id,
-            a_start,
-            a_end,
-            parquet_path,
-            pitch_type=pitch_type,
-            batter_hand=batter_hand,
-        )
-    )
-    period_b = _summarize_period(
-        _fetch_period_pitches(
-            b_pitcher_id or pitcher_id,
-            b_start,
-            b_end,
-            parquet_path,
-            pitch_type=pitch_type,
-            batter_hand=batter_hand,
-        )
-    )
+    signature = parquet_signature(parquet_path)
+    period_a = _period_metrics(signature, pitcher_id, a_start, a_end, pitch_type, batter_hand)
+    period_b = _period_metrics(signature, b_pitcher_id or pitcher_id, b_start, b_end, pitch_type, batter_hand)
     pitcher_hand = period_a.get("pitcher_hand") or period_b.get("pitcher_hand")
 
     return {

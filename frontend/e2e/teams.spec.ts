@@ -200,6 +200,25 @@ test('club table sorting and monthly rates match the cached sample', async ({ pa
   expect(first).toBeCloseTo(100 * result.months[0].whiff_rate / (upper / 10), 2);
 });
 
+test('pitcher rates and both pitch mix measurements fit from phone to desktop', async ({ page }) => {
+  await page.goto(toronto);
+  const pitchers = page.locator('.team-pitchers');
+  const mix = page.locator('.club-mix');
+  await expect(mix.locator('tbody tr').first()).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+  for (const width of [320, 600, 601, 681, 1081, 1440]) {
+    await page.setViewportSize({ width, height: 800 });
+    await expect(pitchers.getByRole('columnheader', { name: 'Whiffs / pitch' })).toBeVisible();
+    await expect(pitchers.getByRole('columnheader', { name: 'Zone rate' })).toBeVisible({ visible: width > 600 });
+    await expect(mix.getByRole('columnheader', { name: 'Velo (mph)' })).toBeVisible();
+    await expect(mix.getByRole('columnheader', { name: 'Spin (rpm)' })).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+    const overflow = await page.locator('.team-table-wrap').evaluateAll(wraps =>
+      wraps.map(wrap => wrap.scrollWidth - wrap.clientWidth));
+    expect(overflow, `table overflow at ${width}px`).toEqual([0, 0]);
+  }
+});
+
 test('club month chart distinguishes a missing rate from a measured zero', async ({ page }) => {
   await page.route('**/teams/TOR?*', async route => {
     const response = await route.fetch();

@@ -24,6 +24,18 @@ The [demo snapshot](../data/demo/README.md) consists of `data/demo/statcast.parq
 and `data/demo/statcast_manifest.json`. Only `demo` tracks this pair. The app
 uses it automatically unless there is a local `data/statcast.parquet`.
 
+When the snapshot is present, Docker builds its filtered metadata, pitcher
+index and team coverage from the bundled Parquet. No ingestion or network
+access is needed for this step. To refresh just these indexes in a demo
+checkout, run from the repository root:
+
+```powershell
+python backend/scripts/prepare_demo_cache.py --demo-dir data/demo --index-only
+```
+
+This rewrites the demo manifest, not the pitches. A missing or outdated
+index falls back to querying DuckDB.
+
 ### Rebuild the portfolio cohort
 
 From the root of a `demo` checkout with the backend environment activated,
@@ -205,6 +217,6 @@ If name matching is ambiguous, prefer `--pitcher-id`.
 
 Statcast fields are not equally complete. Missingness is expected and should be considered when interpreting charts.
 
-## Unknown Pitch Types
+## Pitch Eligibility
 
-Relay filters out unknown pitch types from user-facing pitch-type lists and comparison summaries where possible. The raw cache may still contain Statcast rows with missing or unknown pitch codes.
+Relay excludes missing and unknown pitch codes and pitchouts before counting pitches, games, usage, or coverage. Pitchouts are identified by code (`PO`) or description (`pitchout`, `swinging_pitchout`, `foul_pitchout`). The raw cache can still contain these rows. A manifest built under earlier eligibility rules is bypassed in favor of the filtered DuckDB view. The index-only command above refreshes the manifest without redownloading pitches.

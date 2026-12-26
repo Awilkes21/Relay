@@ -39,7 +39,18 @@ class NaturalLanguageQueryServiceTests(unittest.TestCase):
         for query in ["Webb", "Ryan Walker and Webb", "Jacob Webb and Logan Webb"]:
             self.assertNotIn("pitcher_name", parser.parse(query).args)
         self.assertEqual(parser.parse("Logan Webb slow curves").args["pitch_type"], "CS")
-        self.assertEqual(parser.parse("Logan Webb pitchouts").args["pitch_type"], "PO")
+
+    def test_pitchout_requests_explain_the_exclusion_instead_of_running_an_unfiltered_search(self):
+        for query in ["Gausman pitchouts", "Skubal PO", "Nola pitch out", "Skenes pitch-out profile"]:
+            with self.subTest(query=query):
+                result = self.parser().parse(query)
+                self.assertEqual(result.args, {})
+                self.assertIn("excludes pitchouts", result.warnings[0])
+
+    def test_pitch_out_of_zone_is_a_location_request(self):
+        result = self.parser().parse("Show every Nola pitch out of the zone")
+        self.assertEqual(result.args["location_filter"], "out_of_zone")
+        self.assertEqual(result.warnings, [])
 
     def test_parses_pitcher_pitch_type_velocity_and_strikes(self):
         result = self.parser().parse("show Skenes fastballs over 99 mph with two strikes")

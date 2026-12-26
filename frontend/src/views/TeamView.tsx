@@ -10,7 +10,7 @@ import { explorerHref, profileHref, type TeamScope } from "../routes";
 import { matchesTeamSearch, teamName } from "../teams";
 import { countLabel } from "../text";
 import { displayPitcherName, matchesPitcherName, normalizePitcherQuery } from "../pitcherNames";
-import { formatCoverageRate, strikeRateDefinition, whiffRateDefinition } from "../statcastLabels";
+import { formatCoverageRate, strikeRateDefinition, whiffRateDefinition, zoneRateDefinition } from "../statcastLabels";
 
 type Props = {
   scope: TeamScope;
@@ -22,14 +22,14 @@ type Props = {
 };
 
 const number = (value: number) => value.toLocaleString("en-US");
-const average = (value: number | null) => value === null ? "-" : value.toFixed(1);
+const average = (value: number | null, digits = 1) => value === null ? "-" : value.toFixed(digits);
 const clubColumns = [
   ["club", "Team"], ["pitch_count", "Pitches"], ["pitcher_count", "Pitchers"],
   ["game_count", "Games"], ["perGame", "Pitches / game"],
 ] as const;
 const pitcherColumns = [
   ["player_name", "Pitcher"], ["pitch_count", "Pitches"], ["game_count", "Games"],
-  ["velocity", "Velo (mph)"], ["whiff_rate", "Whiffs / pitch"],
+  ["whiff_rate", "Whiffs / pitch"], ["zone_rate", "Zone rate"],
 ] as const;
 type Sort<Key extends string> = { key: Key; descending: boolean };
 type ClubSort = Sort<typeof clubColumns[number][0]>;
@@ -236,7 +236,7 @@ export default function TeamView({ scope, onScopeChange, shareHref, onOpenPitche
         <>
           <dl className="team-summary">
             <div><dt>Cached pitches</dt><dd>{number(summary.pitch_count)}</dd></div>
-            <div><dt>Avg. velocity</dt><dd>{average(summary.velocity)}{summary.velocity !== null && <span> mph</span>}</dd></div>
+            <div><dt title={zoneRateDefinition}>Zone rate</dt><dd>{formatCoverageRate(summary.zone_rate)}</dd></div>
             <div><dt>Strike events / pitch</dt><dd>{formatCoverageRate(summary.strike_rate)}</dd></div>
             <div><dt>Whiffs / pitch</dt><dd>{formatCoverageRate(summary.whiff_rate)}</dd></div>
           </dl>
@@ -263,7 +263,8 @@ export default function TeamView({ scope, onScopeChange, shareHref, onOpenPitche
                 return <tr key={row.pitcher}>
                   <th scope="row"><ResearchLink className="player-link" href={profileHref({ pitcherId, pitcherName, season, pitchType: "" })}
                     onOpen={pitchersReady ? () => onOpenPitcher(row.pitcher, scope.team, season, "profile") : undefined}>{pitcherName}</ResearchLink></th>
-                  <td>{number(row.pitch_count)}</td><td>{number(row.game_count)}</td><td>{average(row.velocity)}</td><td>{formatCoverageRate(row.whiff_rate)}</td>
+                  <td>{number(row.pitch_count)}</td><td>{number(row.game_count)}</td>
+                  <td>{formatCoverageRate(row.whiff_rate)}</td><td>{formatCoverageRate(row.zone_rate)}</td>
                   <td><ResearchLink className="player-link" href={explorerHref({ pitcher_id: pitcherId, pitcher_name: pitcherName, team: scope.team, season })}
                     aria-label={`Explore ${pitcherName} for ${scope.team}`}
                     onOpen={pitchersReady ? () => onOpenPitcher(row.pitcher, scope.team, season, "explorer") : undefined}>Explore</ResearchLink></td>
@@ -277,7 +278,7 @@ export default function TeamView({ scope, onScopeChange, shareHref, onOpenPitche
               <div className="table-wrap team-table-wrap"><table className="team-table club-mix">
                 <thead><tr>
                   <th scope="col">Pitch</th><th scope="col">Usage</th><th scope="col">Pitches</th>
-                  <th scope="col">Velo (mph)</th><th scope="col">Whiffs / pitch</th>
+                  <th scope="col">Velo (mph)</th><th scope="col">Spin (rpm)</th><th scope="col">Whiffs / pitch</th>
                 </tr></thead>
                 <tbody>{currentProfile.arsenal.map(row => {
                   const usage = row.pitch_count / summary.pitch_count;
@@ -294,7 +295,8 @@ export default function TeamView({ scope, onScopeChange, shareHref, onOpenPitche
                       {formatCoverageRate(usage)}
                     </span></td>
                     <td>{number(row.pitch_count)}</td>
-                    <td>{average(row.velocity)}</td><td>{formatCoverageRate(row.whiff_rate)}</td>
+                    <td>{average(row.velocity)}</td><td>{average(row.spin, 0)}</td>
+                    <td>{formatCoverageRate(row.whiff_rate)}</td>
                   </tr>;
                 })}</tbody>
               </table></div>

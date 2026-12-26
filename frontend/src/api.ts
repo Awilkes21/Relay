@@ -92,7 +92,6 @@ export type TeamCoverage = {
 export type TeamMetrics = {
   pitch_count: number;
   game_count: number;
-  velocity: number | null;
   zone_rate: number | null;
   strike_rate: number | null;
   whiff_rate: number | null;
@@ -103,7 +102,7 @@ export type TeamProfile = {
   season: number;
   summary: TeamMetrics & { pitcher_count: number; first_game_date: string; last_game_date: string };
   pitchers: (TeamMetrics & { pitcher: number; player_name: string })[];
-  arsenal: (TeamMetrics & { pitch_type: string; spin: number | null })[];
+  arsenal: (TeamMetrics & { pitch_type: string; velocity: number | null; spin: number | null })[];
   months: (TeamMetrics & { month: string })[];
 };
 
@@ -198,8 +197,6 @@ export type PitchSummaryResponse = {
 };
 
 export type ProfileSummaryMetrics = {
-  average_velocity: number | null;
-  average_spin: number | null;
   strike_rate: number | null;
   whiff_rate: number | null;
   zone_rate: number | null;
