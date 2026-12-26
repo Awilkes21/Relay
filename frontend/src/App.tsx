@@ -1,8 +1,9 @@
-import { useComparisonOptions } from "./useComparisonOptions";
+import { createComparisonOptionsLoader, useComparisonOptions } from "./useComparisonOptions";
 import { useExplorerPanels } from "./useExplorerPanels";
 import { samePitchFilters, singlePitchSeason, skillArgsToCompareFilters, skillArgsToPitchFilters } from "./queryFilters";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import ResearchLoadBoundary from "./components/ResearchLoadBoundary";
+import { loadView } from "./components/loadView";
 import type { CoverageReturn } from "./components/CoverageMatrix";
 import {
   API_URL,
@@ -31,11 +32,11 @@ import {
   searchPitches,
   type ProfileSummaryResponse,
 } from "./api";
-const PitchExplorerView = lazy(() => import("./views/PitchExplorerView"));
-const CompareView = lazy(() => import("./views/CompareView"));
-const PitcherProfileView = lazy(() => import("./views/PitcherProfileView"));
-const DataView = lazy(() => import("./views/DataView"));
-const TeamView = lazy(() => import("./views/TeamView"));
+const PitchExplorerView = loadView(() => import("./views/PitchExplorerView"));
+const CompareView = loadView(() => import("./views/CompareView"));
+const PitcherProfileView = loadView(() => import("./views/PitcherProfileView"));
+const DataView = loadView(() => import("./views/DataView"));
+const TeamView = loadView(() => import("./views/TeamView"));
 const MovementChart = lazy(() => import("./components/MovementChart"));
 const PitchHeatmap = lazy(() => import("./components/PitchHeatmap"));
 const PairedPitchHeatmaps = lazy(() => import("./components/PairedPitchHeatmaps"));
@@ -305,26 +306,22 @@ function formatValue(value: string | number | null | undefined) {
   return value ?? "";
 }
 
+const longDate = new Intl.DateTimeFormat("en-US", { month: "long", day: "numeric", year: "numeric" });
+const shortDate = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric" });
+const monthDay = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" });
+
 function formatDate(value: string | null | undefined) {
   if (!value) return "";
   const date = dateFromIso(value);
   if (Number.isNaN(date.getTime())) return value;
-  return new Intl.DateTimeFormat("en-US", {
-    month: "long",
-    day: "numeric",
-    year: "numeric",
-  }).format(date);
+  return longDate.format(date);
 }
 
 function formatShortDate(value: string | null | undefined) {
   if (!value) return "";
   const date = dateFromIso(value);
   if (Number.isNaN(date.getTime())) return value;
-  return new Intl.DateTimeFormat("en-US", {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-  }).format(date);
+  return shortDate.format(date);
 }
 
 function formatDateRange(start: string | null | undefined, end: string | null | undefined) {
@@ -341,10 +338,6 @@ function formatShortDateRange(start: string | null | undefined, end: string | nu
     !Number.isNaN(endDate.getTime()) &&
     startDate.getFullYear() === endDate.getFullYear()
   ) {
-    const monthDay = new Intl.DateTimeFormat("en-US", {
-      month: "short",
-      day: "numeric",
-    });
     return `${monthDay.format(startDate)} - ${monthDay.format(endDate)}, ${endDate.getFullYear()}`;
   }
 
@@ -1064,8 +1057,13 @@ function App() {
   const resultSecondPitcher = pitchers.find(p => String(p.pitcher) === resultCompareFilters.b_pitcher_id);
   const resultFirstPitcher = selectedPitcherForFilters(resultCompareFilters);
   const hasUnappliedComparison = Boolean(appliedCompareFilters && !samePitchFilters(compareFilters, appliedCompareFilters));
-  const compareOptions = useComparisonOptions(activeView === "compare" ? resolvableComparePitcher()?.pitcher : undefined, emptyPitchOptions);
-  const otherOptions = useComparisonOptions(activeView === "compare" ? secondPitcher?.pitcher : undefined, emptyPitchOptions);
+  const loadComparisonOptions = useMemo(createComparisonOptionsLoader, [pitchers, coverageRevision]);
+  const compareOptions = useComparisonOptions(
+    activeView === "compare" ? resolvableComparePitcher()?.pitcher : undefined, emptyPitchOptions, loadComparisonOptions,
+  );
+  const otherOptions = useComparisonOptions(
+    activeView === "compare" ? secondPitcher?.pitcher : undefined, emptyPitchOptions, loadComparisonOptions,
+  );
   const presetYears = useMemo(() => availableSeasons(compareOptions.game_dates)
     .filter(year => !secondPitcher || otherOptions.seasons.map(String).includes(year)),
     [compareOptions, secondPitcher, otherOptions]);
@@ -2205,7 +2203,8 @@ function App() {
         setCompareFilters(scopedFilters);
       }
       const scopeId = compareSearchRequestId.current;
-      const stillCurrent = () => shouldFocusAnswer || scopeId === compareSearchRequestId.current;
+      const datasetSignal = cacheRequest.current?.signal;
+      const stillCurrent = () => !datasetSignal?.aborted && (shouldFocusAnswer || scopeId === compareSearchRequestId.current);
       const finishComparison = async (filters: CompareFilters) => {
         const snapshot = shouldFocusAnswer
           ? await loadHomeCompareAnswer(filters, focus)
@@ -2229,10 +2228,9 @@ function App() {
       const pitcher = selectedPitcherForFilters(scopedFilters);
       if (periodASeason && periodBSeason && pitcher) {
         try {
-          const datesFor = (pitcher_id: string) => getPitchFilterOptions({ pitcher_id, pitcher_name: "" });
-          const first = datesFor(String(pitcher.pitcher));
+          const first = loadComparisonOptions(pitcher.pitcher, datasetSignal);
           const [options, other] = await Promise.all([
-            first, scopedFilters.b_pitcher_id ? datesFor(scopedFilters.b_pitcher_id) : first,
+            first, scopedFilters.b_pitcher_id ? loadComparisonOptions(scopedFilters.b_pitcher_id, datasetSignal) : first,
           ]);
           if (!stillCurrent()) return "not_loaded";
           const seasonFilters = compareFiltersWithSeasonYears(
@@ -2259,10 +2257,7 @@ function App() {
       }
       if (preset && pitcher) {
         try {
-          const options = await getPitchFilterOptions({
-            pitcher_id: String(pitcher.pitcher),
-            pitcher_name: "",
-          });
+          const options = await loadComparisonOptions(pitcher.pitcher, datasetSignal);
           if (!stillCurrent()) return "not_loaded";
           const presetFilters = compareFiltersWithPreset(
             scopedFilters,
@@ -3361,7 +3356,7 @@ function App() {
         compareFilters.b_end,
     );
   const sortedResults = useMemo(
-    () =>
+    () => explorerTab !== "log" ? results :
       [...results].sort((a, b) => {
         const comparison = compareSortValues(
           pitchSortValue(a, pitchSort.key),
@@ -3369,7 +3364,7 @@ function App() {
         );
         return pitchSort.direction === "asc" ? comparison : comparison * -1;
       }),
-    [results, pitchSort],
+    [results, pitchSort, explorerTab],
   );
   const arsenalSummary = arsenalPanel.data?.arsenal ?? [];
   const activePitchFilterList = useMemo(
@@ -4122,7 +4117,6 @@ function App() {
       </datalist>
 
       <ResearchLoadBoundary key={activeView} scope="view">
-      <Suspense fallback={<div className="route-loading" role="status">Opening workspace...</div>}>
       {activeView === "data" ? <DataView
         cacheMetadata={cacheMetadata}
         metadataError={metadataError}
@@ -4401,7 +4395,6 @@ function App() {
           focusedResultTarget: ""
         }}
       /> : null}
-      </Suspense>
       </ResearchLoadBoundary>
       <Methodology />
       </main>
