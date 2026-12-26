@@ -29,19 +29,33 @@ Useful checks:
 
 ```txt
 http://localhost:8000/health
+http://localhost:8000/pitchers
 http://localhost:8000/cache/metadata
 ```
 
 ## Render
 
-This repo includes `render.yaml` for a Docker web service.
+The Render Blueprint (`render.yaml`) targets `demo` and checks `/pitchers`.
+For a web service created manually, set these values in the existing service's
+dashboard. Editing the Blueprint alone does not change a standalone service.
 
 Recommended setup:
 
 1. Make sure the GitHub `demo` branch includes the verified app and snapshot.
-2. Set the portfolio web service to deploy `demo`, using the repository-root Dockerfile.
-3. Confirm `/health` returns `{"status":"ok"}` and `/cache/metadata` reports pitches.
-4. Open a known pitcher profile and run an Ask Relay example. A green health check alone does not verify the cache.
+2. Under Settings, set Branch to `demo`. Leave Root Directory empty so the
+   repository-root Dockerfile can copy `data/demo/`. Save and, if needed, use
+   Manual Deploy > Deploy latest commit.
+3. Confirm `/pitchers` returns a nonempty list, then set Health Check Path to
+   `/pitchers`. This route reads the actual Parquet file and reuses its cached
+   pitcher index on subsequent checks. `/health` only checks the process.
+4. Check `/cache/metadata` against the snapshot counts in
+   [the demo README](../data/demo/README.md). Open a known pitcher profile
+   and run an Ask Relay example.
+
+If `/health` succeeds but `/pitchers` reports a missing `statcast_sample.parquet`,
+that filename is the last fallback. Check the live deploy's commit against
+`demo`, the Docker build context, and any mount hiding `/app/data`. Do not
+rename the snapshot or add a legacy sample file.
 
 The app does not need a separate frontend deployment when using this Docker path.
 

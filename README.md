@@ -74,23 +74,19 @@ The frontend reads `VITE_API_URL`; if unset, it defaults to `http://localhost:80
 
 ### 3. Use Demo Data
 
-The `demo` branch includes a curated snapshot. With no active cache, the app uses
-that snapshot automatically. To install it as the active cache instead:
+The [portfolio snapshot](data/demo/README.md) on `demo` covers 466 pitchers, all
+30 clubs and six regular seasons (2021-2026). The club views report cached
+pitches, not complete league totals. With no active cache, the app uses this
+snapshot automatically. To replace your active cache with it instead:
 
 ```powershell
 cd backend
 python scripts\prepare_demo_cache.py --skip-build --install
 ```
 
-If `data/demo/statcast.parquet` does not exist yet, build it from your local cache and install it:
-
-```powershell
-cd backend
-python scripts\prepare_demo_cache.py --install
-```
-
-The app prefers the active cache at `data/statcast.parquet`. Check out `main` for
-the app without a bundled dataset.
+`main` has no bundled dataset. To recreate the cohort from source or build a
+custom subset of an existing cache, see [data ingestion](docs/data-ingestion.md#portfolio-demo-cache).
+An active `data/statcast.parquet` takes priority over bundled data, even when older.
 
 ### 4. Ingest Sample Data
 
