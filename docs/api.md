@@ -69,7 +69,7 @@ Example response shape:
 Returns filter options for the current pitcher/scope:
 
 - seasons
-- game dates
+- game dates and, when available, `game_pk` for each game (two games can share a date)
 - pitch types
 - batter sides
 - counts
@@ -83,6 +83,7 @@ Common query params:
 pitcher_id
 pitcher_name
 season
+game_pk
 start_date
 end_date
 pitch_type
@@ -105,14 +106,15 @@ Common query params:
 
 - `pitcher_id` or `pitcher_name`
 - `season`
-- `start_date`, `end_date`
+- `start_date`, `end_date`: inclusive calendar dates in `YYYY-MM-DD` format. Invalid or reversed dates return HTTP 422. Bounds need not be game days.
+- `game_pk`: optional Statcast game ID. With only a date, both games of a doubleheader match.
 - `pitch_type`
 - `pitch_type_group`: `fastball`, `breaking`, `offspeed`
 - `balls`, `strikes`
 - `count_group`: `ahead`, `behind`, `even`, `two_strikes`, `full_count`
 - `min_velocity`, `max_velocity`
 - `batter_hand`: `L` or `R`
-- `description`
+- `description`: exact description or `whiffs` for swinging strikes, blocked swinging strikes and missed bunts
 - `events`
 - `base_state`: `runners_on` or `bases_empty`
 - `location_filter`: `zone` or `out_of_zone`
@@ -141,6 +143,8 @@ Response:
 ## Pitcher Profile
 
 `GET /pitches/profile/summary` requires a pitcher and season. The season `metrics` are strike events per pitch, whiffs per pitch, and zone rate among located pitches. Release velocity (mph) and spin (rpm) are grouped by pitch type in `arsenal` and the game and month buckets.
+
+In `bucketed.game`, use both `bucket` (ISO date) and `game_pk` to distinguish games. Older caches without IDs return null and group by date. Month buckets are unchanged.
 
 ## Pitch Heatmap
 
@@ -177,6 +181,7 @@ Required:
 Optional:
 
 - `b_pitcher_id`: second pitcher's MLBAM ID (returned as `period_b.pitcher_id`)
+- `a_game_pk`, `b_game_pk`: restrict either period to a specific game within its dates, including the corresponding heatmap
 - `pitch_type`: one pitch code or comma-separated pitch codes
 - `batter_hand`: `L` or `R`
 - `heatmap_mode`: `all`, `whiffs`, `hard_contact`, `in_zone`

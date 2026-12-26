@@ -16,6 +16,7 @@ from app.services.pitch_query_service import (
     DEFAULT_STATCAST_PARQUET,
     STRIKE_DESCRIPTIONS,
     WHIFF_DESCRIPTIONS,
+    _build_where_clause,
     _rows_to_dicts,
 )
 
@@ -261,32 +262,25 @@ def _fetch_period_pitches(
     parquet_path: Path,
     pitch_type: str | None = None,
     batter_hand: str | None = None,
+    game_pk: int | None = None,
 ) -> list[dict[str, Any]]:
     with statcast_connection(parquet_path) as connection:
         columns = table_columns(connection)
         arm_angle_select = "arm_angle" if "arm_angle" in columns else "NULL AS arm_angle"
-        where_clauses = ["pitcher = ?", "game_date BETWEEN ? AND ?"]
-        params: list[Any] = [pitcher_id, start_date.isoformat(), end_date.isoformat()]
-
-        if pitch_type:
-            pitch_types = [item.strip() for item in pitch_type.split(",") if item.strip()]
-            if len(pitch_types) == 1:
-                where_clauses.append("pitch_type = ?")
-                params.append(pitch_types[0])
-            elif len(pitch_types) > 1:
-                placeholders = ", ".join("?" for _pitch_type in pitch_types)
-                where_clauses.append(f"pitch_type IN ({placeholders})")
-                params.extend(pitch_types)
-        if batter_hand:
-            where_clauses.append("stand = ?")
-            params.append(batter_hand)
+        where_sql, params = _build_where_clause({
+            "pitcher_id": pitcher_id,
+            "start_date": start_date.isoformat(),
+            "end_date": end_date.isoformat(),
+            "pitch_type": pitch_type,
+            "batter_hand": batter_hand,
+            "game_pk": game_pk,
+        }, columns)
 
         cursor = connection.execute(
             "SELECT pitch_type, release_speed, release_spin_rate, pfx_x, pfx_z, "
             "description, plate_x, plate_z, p_throws, "
             f"{arm_angle_select} "
-            "FROM statcast_pitches "
-            f"WHERE {' AND '.join(where_clauses)}",
+            f"FROM statcast_pitches{where_sql}",
             params,
         )
         columns = [description[0] for description in cursor.description]
@@ -297,13 +291,13 @@ def resolve_pitcher_id_from_cache(
     pitcher_name: str,
     parquet_path: Path | str = DEFAULT_STATCAST_PARQUET,
 ) -> int:
+    where, params = _build_where_clause({"pitcher_name": pitcher_name})
     with statcast_connection(parquet_path) as connection:
         cursor = connection.execute(
             "SELECT DISTINCT pitcher, player_name "
-            "FROM statcast_pitches "
-            "WHERE LOWER(player_name) LIKE ? "
+            f"FROM statcast_pitches{where} "
             "ORDER BY player_name",
-            [f"%{pitcher_name.lower()}%"],
+            params,
         )
         matches = cursor.fetchall()
 
@@ -320,11 +314,11 @@ def resolve_pitcher_id_from_cache(
 @lru_cache(maxsize=128)
 def _period_metrics(
     signature: tuple[str, int, int], pitcher_id: int, start: date, end: date,
-    pitch_type: str | None, batter_hand: str | None,
+    pitch_type: str | None, batter_hand: str | None, game_pk: int | None,
 ) -> dict[str, Any]:
     # Cache just the small summary, never the full pitch list or mutable API envelope.
     return _summarize_period(
-        _fetch_period_pitches(pitcher_id, start, end, Path(signature[0]), pitch_type, batter_hand)
+        _fetch_period_pitches(pitcher_id, start, end, Path(signature[0]), pitch_type, batter_hand, game_pk)
     )
 
 
@@ -338,10 +332,12 @@ def compare_pitcher_periods(
     pitch_type: str | None = None,
     batter_hand: str | None = None,
     b_pitcher_id: int | None = None,
+    a_game_pk: int | None = None,
+    b_game_pk: int | None = None,
 ) -> dict[str, Any]:
     signature = parquet_signature(parquet_path)
-    period_a = _period_metrics(signature, pitcher_id, a_start, a_end, pitch_type, batter_hand)
-    period_b = _period_metrics(signature, b_pitcher_id or pitcher_id, b_start, b_end, pitch_type, batter_hand)
+    period_a = _period_metrics(signature, pitcher_id, a_start, a_end, pitch_type, batter_hand, a_game_pk)
+    period_b = _period_metrics(signature, b_pitcher_id or pitcher_id, b_start, b_end, pitch_type, batter_hand, b_game_pk)
     pitcher_hand = period_a.get("pitcher_hand") or period_b.get("pitcher_hand")
 
     return {
@@ -352,12 +348,14 @@ def compare_pitcher_periods(
             "batter_hand": batter_hand,
         },
         "period_a": {
+            **({"game_pk": a_game_pk} if a_game_pk is not None else {}),
             "start": a_start.isoformat(),
             "end": a_end.isoformat(),
             "metrics": period_a,
         },
         "period_b": {
             "pitcher_id": b_pitcher_id or pitcher_id,
+            **({"game_pk": b_game_pk} if b_game_pk is not None else {}),
             "start": b_start.isoformat(),
             "end": b_end.isoformat(),
             "metrics": period_b,

@@ -90,6 +90,39 @@ class HybridParserTests(unittest.TestCase):
                 self.assertEqual(result.args, {})
                 self.assertTrue(result.warnings)
 
+    def test_model_preserves_date_and_whiff_filters_or_clarifies(self):
+        query = "Which Gausman offerings got whiffs in August 2025?"
+        for view in ("pitch_rows", "pitch_mix", "pitch_shape", "location_density"):
+            with self.subTest(view=view):
+                result = self.parse(query, view=view)
+                self.assertEqual(result.parser, "ollama")
+                self.assertEqual(result.args["start_date"], "2025-08-01")
+                self.assertEqual(result.args["end_date"], "2025-08-31")
+                if view == "location_density":
+                    self.assertEqual(result.args["mode"], "whiffs")
+                    self.assertNotIn("description", result.args)
+                else:
+                    self.assertEqual(result.args["description"], "whiffs")
+        for view in ("profile", "compare", "compare_table"):
+            with self.subTest(view=view):
+                result = self.parse(query, view=view)
+                self.assertEqual(result.args, {})
+                self.assertIn("date", result.warnings[0])
+
+    @patch.object(client, "interpret")
+    def test_date_clarifications_and_homepage_rules_do_not_call_model(self, interpret):
+        for query in ["Gausman whiffs in August", "Profile of Gausman on 2025-05-01",
+                      "Compare Gausman and Cease in July 2025"]:
+            with self.subTest(query=query):
+                result = ModelIntentParser().parse(query, CONTEXT)
+                self.assertEqual(result.args, {})
+                self.assertTrue(result.warnings)
+        self.assertEqual(ModelIntentParser().parse("How does Gausman's splitter look?", CONTEXT).skill,
+                         "open_pitcher_profile")
+        self.assertEqual(ModelIntentParser().parse("How did Cease change?", CONTEXT).skill,
+                         "compare_pitcher_periods")
+        interpret.assert_not_called()
+
     @patch.object(client, "interpret")
     def test_default_and_ambiguous_queries_do_not_call_model(self, interpret):
         with patch.dict(os.environ, {"RELAY_NL_PARSER": "rule_based"}):

@@ -16,6 +16,29 @@ from app.main import app
 
 
 class CompareApiTests(unittest.TestCase):
+    def test_comparison_forwards_each_game_to_metrics_and_its_own_heatmap(self):
+        params = {
+            "pitcher_id": 1, "b_pitcher_id": 2, "include_heatmaps": True,
+            "a_start": "2025-06-03", "a_end": "2025-06-03", "a_game_pk": 101,
+            "b_start": "2025-06-03", "b_end": "2025-06-03", "b_game_pk": 102,
+        }
+        payload = {"pitcher_id": 1, "period_a": {}, "period_b": {}, "deltas": {}}
+        client = TestClient(app)
+        with (
+            patch("app.api.compare.compare_pitcher_periods", return_value=payload) as compare,
+            patch("app.api.compare.get_pitch_heatmap", return_value={}) as heatmap,
+        ):
+            for key in ("a_game_pk", "b_game_pk"):
+                self.assertEqual(client.get("/compare/pitcher", params={**params, key: 0}).status_code, 422)
+            response = client.get("/compare/pitcher", params=params)
+
+        self.assertEqual(response.status_code, 200)
+        compare.assert_called_once()
+        self.assertEqual(compare.call_args.kwargs["a_game_pk"], 101)
+        self.assertEqual(compare.call_args.kwargs["b_game_pk"], 102)
+        scopes = [call.args[0] for call in heatmap.call_args_list]
+        self.assertEqual([(scope["pitcher_id"], scope["game_pk"]) for scope in scopes], [(1, 101), (2, 102)])
+
     def test_compare_pitcher_calls_service(self):
         payload = {
             "pitcher_id": 605400,

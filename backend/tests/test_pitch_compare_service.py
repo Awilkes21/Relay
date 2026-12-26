@@ -24,6 +24,35 @@ from app.services.pitch_compare_service import (
 
 
 class PitchCompareServiceTests(unittest.TestCase):
+    def test_same_day_periods_are_cached_by_game_and_date_only_still_combines_them(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "games.parquet"
+            legacy = Path(directory) / "legacy.parquet"
+            with duckdb.connect() as connection:
+                pitches = connection.sql("""
+                    SELECT 1 AS pitcher, DATE '2025-06-03' AS game_date, 'FF' AS pitch_type,
+                           2200 AS release_spin_rate, 0 AS pfx_x, 1 AS pfx_z, 'ball' AS description,
+                           0 AS plate_x, 2 AS plate_z, 'R' AS p_throws, 'L' AS stand, *
+                    FROM (VALUES (101, 97), (102, 95), (102, 93)) t(game_pk, release_speed)
+                """)
+                pitches.write_parquet(str(path))
+                pitches.project("* EXCLUDE (game_pk)").write_parquet(str(legacy))
+
+            day = date(2025, 6, 3)
+            result = compare_pitcher_periods(
+                1, day, day, day, day, path, pitch_type="FF,SL", batter_hand="L", a_game_pk=101, b_game_pk=102,
+            )
+            self.assertEqual(result["period_a"]["game_pk"], 101)
+            self.assertEqual(result["period_b"]["game_pk"], 102)
+            self.assertEqual(result["period_a"]["metrics"]["pitch_count"], 1)
+            self.assertEqual(result["period_b"]["metrics"]["pitch_count"], 2)
+            self.assertEqual(result["deltas"]["average_velocity"]["FF"], -3)
+
+            for cache in (path, legacy):
+                result = compare_pitcher_periods(1, day, day, day, day, cache, b_game_pk=101)
+                self.assertEqual(result["period_a"]["metrics"]["pitch_count"], 3)
+                self.assertEqual(result["period_b"]["metrics"]["pitch_count"], 1 if cache == path else 0)
+
     def test_shared_period_reuses_only_metrics_for_matching_filters_and_file(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "pitches.parquet"
@@ -230,6 +259,10 @@ class PitchCompareServiceTests(unittest.TestCase):
             )
 
             self.assertEqual(resolve_pitcher_id_from_cache("nola", parquet_path), 605400)
+            self.assertEqual(resolve_pitcher_id_from_cache("Aaron Nola", parquet_path), 605400)
+            self.assertEqual(resolve_pitcher_id_from_cache("Nola, Aaron", parquet_path), 605400)
+            with self.assertRaisesRegex(RuntimeError, "no cached pitcher"):
+                resolve_pitcher_id_from_cache("  ", parquet_path)
 
 
 if __name__ == "__main__":

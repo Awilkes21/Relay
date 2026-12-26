@@ -25,6 +25,7 @@ class PitchesApiTests(unittest.TestCase):
     def test_get_pitches_returns_count_and_compact_results(self):
         row = {
             "game_date": "2024-04-01",
+            "game_pk": 712345,
             "player_name": "Example Pitcher",
             "pitcher": 605400,
             "batter": 123456,
@@ -53,6 +54,7 @@ class PitchesApiTests(unittest.TestCase):
                     "pitcher_id": 605400,
                     "pitcher_name": "skubal",
                     "season": 2024,
+                    "game_pk": 712345,
                     "pitch_type": "FF",
                     "balls": 1,
                     "strikes": 2,
@@ -78,6 +80,7 @@ class PitchesApiTests(unittest.TestCase):
                 "results": [
                     {
                         "game_date": "2024-04-01",
+                        "game_pk": 712345,
                         "player_name": "Example Pitcher",
                         "pitcher": 605400,
                         "batter": 123456,
@@ -119,6 +122,7 @@ class PitchesApiTests(unittest.TestCase):
                 "pitcher_id": 605400,
                 "pitcher_name": "skubal",
                 "season": 2024,
+                "game_pk": 712345,
                 "start_date": None,
                 "end_date": None,
                 "pitch_type": "FF",
@@ -138,6 +142,35 @@ class PitchesApiTests(unittest.TestCase):
             },
         )
         self.assertIn("select_fields", search.call_args.kwargs)
+
+    def test_rejects_impossible_dates_and_reversed_ranges_before_querying(self):
+        client = TestClient(app)
+        for params in ({"start_date": "2025-02-29"}, {"end_date": "2025-09-31"},
+                       {"start_date": "2025-09-23", "end_date": "2025-09-22"}):
+            with self.subTest(params=params):
+                self.assertEqual(client.get("/pitches", params=params).status_code, 422)
+
+    def test_game_pk_requires_one_positive_integer(self):
+        client = TestClient(app)
+        for value in ("0", "-1", "1,2"):
+            with self.subTest(value=value):
+                self.assertEqual(client.get("/pitches", params={"game_pk": value}).status_code, 422)
+
+    def test_whiff_export_is_scoped_to_the_selected_game(self):
+        with duckdb.connect() as connection:
+            connection.execute("""
+                CREATE VIEW statcast_pitches AS SELECT DATE '2025-06-03' AS game_date, * FROM (VALUES
+                    (101, 'swinging_strike'), (102, 'swinging_strike_blocked'),
+                    (102, 'missed_bunt'), (102, 'ball')
+                ) t(game_pk, description)
+            """)
+            with patch("app.services.pitch_query_service.statcast_connection", return_value=connection):
+                response = TestClient(app).get("/pitches/export", params={"game_pk": 102, "description": "whiffs"})
+
+        self.assertEqual(response.status_code, 200)
+        rows = list(csv.DictReader(StringIO(response.text)))
+        self.assertCountEqual([(row["game_pk"], row["description"]) for row in rows],
+                              [("102", "swinging_strike_blocked"), ("102", "missed_bunt")])
 
     def test_rejects_invalid_velocity_range(self):
         response = TestClient(app).get(
@@ -272,6 +305,7 @@ class PitchesApiTests(unittest.TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["count"], 1)
+        self.assertIsNone(response.json()["results"][0]["game_pk"])
         search.assert_called_once()
         self.assertEqual(search.call_args.args[0]["limit"], None)
         self.assertEqual(search.call_args.args[0]["result_order"], "oldest")

@@ -1,6 +1,7 @@
 import os
 import re
 import unicodedata
+from calendar import month_name, monthrange
 from datetime import date
 from typing import Any, Literal, Protocol
 
@@ -100,6 +101,51 @@ COMPARE_SKILL = "compare_pitcher_periods"
 ARSENAL_SKILL = "summarize_arsenal"
 MOVEMENT_SKILL = "summarize_movement"
 PROFILE_SKILL = "open_pitcher_profile"
+WITHIN_SEASON_PRESETS = {"season_first_second", "last30_previous30", "month_month", "latest_month_previous_month"}
+WHIFF_QUERY = re.compile(r"\b(?:whiffs?|misses|swings?[ -]and[ -]miss(?:es)?|swinging strikes?|empty swings?)\b")
+WHIFF_RATE_QUERY = re.compile(r"\bwhiffs?(?:[ -](?:rates?|percentage|pct|per pitch)\b|\s*%|\s*/\s*pitch\b)")
+CHANGE_QUESTION = re.compile(r"\bhow (?:did|has) .+? chang(?:e|ed)\b(?! ups?\b)")
+LOOK_QUESTION = re.compile(r"\bhow (?:does|do|did|has|have) .+? look(?:ed)?\b")
+MONTHS = {
+    alias: number
+    for number in range(1, 13)
+    for alias in (month_name[number].lower(), month_name[number][:3].lower())
+}
+MONTHS["sept"] = 9
+RANGE_SEPARATOR = r"(?:to|through|thru|\.\.|[-\u2013\u2014])"
+CALENDAR_DATE = re.compile(
+    r"\b(?P<iso>20\d{2}-\d{2}-\d{2})\b"
+    rf"|\b(?P<month>{'|'.join(MONTHS)})\b\.?"
+    r"(?:\s+(?P<day>\d{1,2})(?:st|nd|rd|th)?\b"
+    rf"(?:\s*(?P<join>{RANGE_SEPARATOR}|and)\s*(?P<last_day>\d{{1,2}})(?:st|nd|rd|th)?\b)?)?"
+    r"(?:,?\s+(?P<year>20\d{2})\b)?"
+)
+UNSUPPORTED_DATE = re.compile(
+    r"\b(?:today|tomorrow|yesterday|tonight|last night|opening day|all[ -]star break|"
+    r"(?:mon|tues|wednes|thurs|fri|satur|sun)days?|"
+    r"(?:last|next|this|past|previous|prior|current|latest|first|second)[ -](?:\w+[ -])?"
+    r"(?:days?|weeks?|weekends?|months|seasons|years|starts?|games?|outings?|appearances?)|"
+    r"(?:before|after|since|until|through|prior to|early|mid|late)[ -](?:the )?20\d{2}|"
+    r"20\d{2}[-/]\d{1,2}|\d{1,2}[-/]\d{1,2}[-/]\d{2,4}|"
+    r"(?:0[1-9]|1[0-2]|[4-9])/\d{1,2}|\d{1,2}/(?:\d{2}|[3-9]))\b"
+)
+SPLIT_SCOPE = re.compile(
+    r"\b(?:(?:first|1st|second|2nd|last|past|prior|previous|this|latest|current)[ -](?:half|month)"
+    r"|(?:last|previous|prior) 30)\b"
+)
+DATE_PREFIX = re.compile(
+    r"\b(?:after|before|since|until|through|prior to|early|mid|late|last|next|this|"
+    r"(?<![-/])\d{1,2}(?:st|nd|rd|th)?(?: of)?)[ -]?$"
+)
+DATE_SUFFIX = re.compile(r"(?:through|thru|until|onwards?|(?:and|or) (?:earlier|later)|[-/]\s*\d)")
+DATE_WARNING = (
+    "Use a month with a year (August 2025), a valid date (2025-08-01), "
+    "or one inclusive date range in order (2025-08-01 to 2025-08-31)."
+)
+DATE_VIEW_WARNING = (
+    "Profiles and comparisons cannot apply custom dates in Ask Relay. "
+    "Choose a whole season for a profile, two seasons for a comparison, or a pitch table for these dates."
+)
 LOCATION_QUESTION = re.compile(
     r"\bwhere (?:do|does|did|is|was|has|have)\b.*\b"
     r"(?:locat(?:e[sd]?|ing)|throw(?:s|ing)?|pitch(?:es|ed|ing)?|put(?:s|ting)?|target(?:s|ed|ing)?)\b"
@@ -137,13 +183,15 @@ COMMON_ARGS = {
     "pitch_type": "Statcast pitch code, such as FF, SL, CU, CH, SI, FC.",
     "pitch_type_group": "Pitch family: fastball, breaking, or offspeed.",
     "season": "Four-digit season.",
+    "start_date": "Inclusive first game date (YYYY-MM-DD).",
+    "end_date": "Inclusive last game date (YYYY-MM-DD).",
     "balls": "Exact ball count, 0-3.",
     "strikes": "Exact strike count, 0-2.",
     "count_group": "Count bucket: ahead, behind, even, two_strikes, full_count.",
     "min_velocity": "Minimum release velocity in mph.",
     "max_velocity": "Maximum release velocity in mph.",
     "batter_hand": "Batter handedness: L or R.",
-    "description": "Statcast pitch result code.",
+    "description": "Statcast pitch result code or whiffs (including blocked swinging strikes and missed bunts).",
     "events": "Statcast plate appearance result code.",
     "base_state": "bases_empty or runners_on.",
     "location_filter": "zone or out_of_zone.",
@@ -232,6 +280,28 @@ def _name_key(value: str) -> str:
     return " ".join(re.findall(r"[^\W_]+", folded))
 
 
+# A standalone surname is shorthand only at a query boundary. An unrecognized
+# neighboring word may be another part of a name ("Nolan Ryan", "Cole Hamels").
+NAME_CONTEXT = set("""
+    show open view load see find search give get me every all list pull up please
+    what where when which who how why is was has have did does do are were will can
+    the a an this current last previous prior latest first second half month year season
+    about on by from for over in during against at to vs versus and between with facing as
+    pitcher player profile profiel overview summary metrics stats data snapshot bio
+    pitch pitches pitched pitching throws throw threw throwing locate locates located put
+    arsenal mix usage repertoire offerings prefer favor lean rely change changed look
+    trends trend game games table rows log heatmap heat map locations location movement
+    shape break velocity velo speed spin ivb horizontal vertical arm angle whiff whiffs
+    strikes strike balls ball walks strikeouts hits called swinging hard contact zone
+    compare comparison difference delta chart lefties righties left right lefty righty lhh rhh
+    zero one two three full count counts ahead behind even runners bases empty loaded
+    above below under inside outside out only batters hitters tell fa
+""".split())
+NAME_CONTEXT.update(word for alias in (*PITCH_TYPE_ALIASES, *PITCH_TYPE_GROUP_ALIASES)
+                    for word in _name_key(alias).split())
+NAME_CONTEXT.update(code.lower() for codes in PITCH_TYPE_ALIASES.values() for code in codes.split(","))
+
+
 def _unique_pitcher_match(query: str, pitchers: list[dict[str, Any]]) -> str | None:
     # Strip possessives before folding punctuation inside names such as O'Brien.
     key = _name_key(re.sub(r"['\u2019]s\b", "", query, flags=re.IGNORECASE))
@@ -240,8 +310,8 @@ def _unique_pitcher_match(query: str, pitchers: list[dict[str, Any]]) -> str | N
 
     words = set(key.split())
     phrase = f" {key} "
-    candidates: list[tuple[int, str]] = []
-    mentioned_surnames: set[str] = set()
+    full_matches: list[str] = []
+    surname_matches: list[tuple[str, str]] = []
     for pitcher in pitchers:
         raw = str(pitcher.get("player_name") or "")
         display = display_player_name(raw)
@@ -249,30 +319,67 @@ def _unique_pitcher_match(query: str, pitchers: list[dict[str, Any]]) -> str | N
         tokens = full.split()
         if not tokens:
             continue
-        surname = tokens[-2] if len(tokens) > 1 and tokens[-1] in {"jr", "sr", "ii", "iii"} else tokens[-1]
-        if surname in words:
-            mentioned_surnames.add(surname)
+        suffix = len(tokens) > 1 and tokens[-1] in {"jr", "sr", "ii", "iii", "iv"}
+        if (f" {full} " in phrase or ("," in raw and f" {_name_key(raw)} " in phrase)
+                or (suffix and f" {' '.join(tokens[:-1])} " in phrase)):
+            full_matches.append(display)
+        # A unique given name or prefix is not evidence for a different surname.
+        surname = tokens[-2] if suffix else tokens[-1]
+        if len(surname) > 2 and surname in words:
+            surname_matches.append((surname, display))
 
-        if f" {full} " in phrase or ("," in raw and f" {_name_key(raw)} " in phrase):
-            candidates.append((4, display))
-        elif any(token in words for token in tokens if len(token) > 2):
-            candidates.append((2, display))
-        elif len(key) > 2 and any(token.startswith(key) for token in tokens):
-            candidates.append((1, display))
-
-    if not candidates:
-        return None
-    top_score = max(score for score, _ in candidates)
-    winners = [name for score, name in candidates if score == top_score]
-    if len(winners) != 1:
-        return None
+    if not full_matches:
+        if len(surname_matches) != 1:
+            return None
+        surname, display = surname_matches[0]
+        before, _, after = phrase.partition(f" {surname} ")
+        neighbors = before.split()[-1:] + after.split()[:1]
+        if any(token.isalpha() and token not in NAME_CONTEXT for token in neighbors):
+            return None
+        return display
     # "Ryan Walker" includes two surnames in a large roster. Reject only
     # additional surnames outside a unique full name, e.g. "Ryan Walker and Skubal".
-    if top_score == 4 and not mentioned_surnames.issubset(_name_key(winners[0]).split()):
+    if len(full_matches) != 1:
         return None
-    if top_score != 4 and len(mentioned_surnames) > 1:
+    winner_words = _name_key(full_matches[0]).split()
+    if any(surname not in winner_words for surname, _ in surname_matches):
         return None
-    return winners[0]
+    return full_matches[0]
+
+
+def _is_pitcher_month(match: re.Match[str], pitchers: list[dict[str, Any]]) -> bool:
+    # A month may also be a surname, as in "Dustin May pitches in May 2025".
+    month = match["month"]
+    if not month:
+        return False
+    before = _name_key(match.string[:match.start()])
+    after = _name_key(match.string[match.end("month"):])
+    for pitcher in pitchers:
+        raw = str(pitcher.get("player_name") or "")
+        if month not in raw.lower():
+            continue
+        given, _, surname = _name_key(display_player_name(raw)).rpartition(" ")
+        if surname == month and (
+            f" {before}".endswith(f" {given}") or f"{after} ".startswith(f"{given} ")
+            or re.match(r"['\u2019]s\b", match.string[match.end("month"):])
+            or (not match["day"] and not match["year"] and before in {"", "show", "show me", "open", "how did"})
+        ):
+            return True
+    return False
+
+
+def _calendar_bound(match: re.Match[str], year: int | None, *, end: bool) -> date:
+    if match["iso"]:
+        return date.fromisoformat(match["iso"])
+    if match["year"]:
+        year = int(match["year"])
+    if not year:
+        raise ValueError("Missing year")
+    month = MONTHS[match["month"]]
+    day = (match["last_day"] if end else None) or match["day"]
+    if not day:
+        day = monthrange(year, month)[1] if end else 1
+    return date(year, month, int(day))
 
 
 class RuleBasedQueryIntentParser:
@@ -308,19 +415,40 @@ class RuleBasedQueryIntentParser:
 
         if re.search(r"\b(?:po|pitch-?outs?|pitch outs?(?! of\b))\b", normalized_query):
             return SkillCall(skill=SEARCH_SKILL, warnings=["Relay excludes pitchouts from pitch analysis."])
+        for term in re.findall(r"\b[a-z]+balls?\b", normalized_query):
+            if term not in PITCH_TYPE_ALIASES and term not in PITCH_TYPE_GROUP_ALIASES and term != "baseball":
+                return SkillCall(skill=SEARCH_SKILL, warnings=[
+                    f"Relay doesn't recognize '{term}' as a pitch type. Try the pitcher's arsenal."
+                ])
+        opponent = re.sub(r"\b(?:vs\.?|versus|against|facing) ", "for ", normalized_query)
+        if not PITCHING_CLUB_SCOPE.search(normalized_query) and PITCHING_CLUB_SCOPE.search(opponent):
+            return SkillCall(skill=SEARCH_SKILL, warnings=[
+                "Ask Relay cannot filter by opposing club. Try a season or date range instead."
+            ])
         if PITCHING_CLUB_SCOPE.search(normalized_query):
             return SkillCall(skill=SEARCH_SKILL, warnings=[
                 "Ask recognized a pitching club in your question, but cannot filter by club yet. "
                 "In Teams, choose the club and season, then click Explore beside the pitcher."
             ])
 
-        skill = self._parse_skill(normalized_query)
         cached_pitchers = context.cached_pitchers if context else self.pitcher_provider()
+        try:
+            normalized_query, dates = self._extract_dates(normalized_query, cached_pitchers)
+        except ValueError:
+            if re.search(r"\b(?:compare|comparison|profile|profiel|overview)\b", normalized_query):
+                return SkillCall(skill=SEARCH_SKILL, warnings=[DATE_VIEW_WARNING])
+            return SkillCall(skill=SEARCH_SKILL, warnings=[DATE_WARNING])
+
+        skill = self._parse_skill(normalized_query)
+        if dates and skill in {PROFILE_SKILL, COMPARE_SKILL}:
+            return SkillCall(skill=SEARCH_SKILL, warnings=[DATE_VIEW_WARNING])
         # Resolve both names independently; never let a model supply a player ID.
         parts = re.split(r"\b(?:vs\.?|versus|and)\s+", normalized_query)
         if len(parts) == 2 and re.search(r"\b(compare|vs|versus)\b", normalized_query):
             first, second = (_unique_pitcher_match(side, cached_pitchers) for side in parts)
             if first and second and first != second:
+                if dates or SPLIT_SCOPE.search(normalized_query):
+                    return SkillCall(skill=SEARCH_SKILL, warnings=[DATE_VIEW_WARNING])
                 years = set(re.findall(r"\b20\d{2}\b", normalized_query))
                 if len(years) != 1:
                     return SkillCall(skill=SEARCH_SKILL, args={}, parser="rule_based",
@@ -338,15 +466,22 @@ class RuleBasedQueryIntentParser:
                     "period_a_season": year, "period_b_season": year, **filters,
                     **({"focus": focus} if focus else {}),
                 }})
+            # Do not fall back to one player when the other name wasn't resolved.
+            if not first or not second:
+                unresolved = parts[1] if first else parts[0]
+                if not self._is_period_or_opponent(normalized_query, unresolved):
+                    return SkillCall(skill=SEARCH_SKILL, warnings=["Include two unique cached pitcher names and one shared season."])
         pitcher_name = _unique_pitcher_match(normalized_query, cached_pitchers)
         if pitcher_name:
             args["pitcher_name"] = pitcher_name
         else:
             warnings.append("No unique cached pitcher name was found.")
 
-        common_filters = self._parse_common_filters(normalized_query)
+        common_filters = {**self._parse_common_filters(normalized_query), **dates}
         args.update(common_filters)
         if skill == SEARCH_SKILL and pitcher_name and self._should_open_profile(normalized_query, common_filters, pitcher_name):
+            if dates:
+                return SkillCall(skill=SEARCH_SKILL, warnings=[DATE_VIEW_WARNING])
             skill = PROFILE_SKILL
         focus = self._parse_focus(normalized_query, skill)
         if focus:
@@ -359,12 +494,14 @@ class RuleBasedQueryIntentParser:
         elif skill == COMPARE_SKILL:
             args.update(self._parse_compare_periods(normalized_query))
             preset = self._parse_compare_preset(normalized_query)
+            if not preset and "season" not in args and CHANGE_QUESTION.search(normalized_query):
+                preset = "previous_current_same_span"
             if preset:
                 args["preset"] = preset
             elif pitcher_name and not ("period_a_season" in args and "period_b_season" in args):
                 return SkillCall(skill=SEARCH_SKILL, args={}, parser="rule_based",
                                  warnings=["Choose two seasons or a within-season split, for example 2025 first half vs second half."])
-            if preset not in {"season_first_second", "last30_previous30", "month_month", "latest_month_previous_month"}:
+            if preset not in WITHIN_SEASON_PRESETS:
                 args.pop("season", None)
 
         if pitcher_name and set(args) - set(SKILL_REGISTRY[skill]["args"]):
@@ -377,9 +514,69 @@ class RuleBasedQueryIntentParser:
             "parser": "rule_based",
         })
 
+    def _is_period_or_opponent(self, query: str, unresolved: str) -> bool:
+        if self._parse_batter_hand(query):
+            return True
+        if self._parse_compare_periods(query):
+            # "Nola 2024 vs 2025" names one pitcher. "Nola 2024 vs Unknown
+            # Player 2025" must not turn into the same single-pitcher comparison.
+            return bool(re.match(r"(?:(?:compare|between|in|the|season|during) )*20\d{2}\b", unresolved))
+        return bool(self._parse_compare_preset(query))
+
+    def _extract_dates(self, query: str, pitchers: list[dict[str, Any]]) -> tuple[str, dict[str, Any]]:
+        # Remove calendar spans before years, counts, velocity and player names
+        # are interpreted. In particular, "August 1-2" is not a pitch count.
+        dates = [m for m in CALENDAR_DATE.finditer(query) if not _is_pitcher_month(m, pitchers)]
+        if not dates:
+            scope = query
+            if SPLIT_SCOPE.search(query):
+                preset = self._parse_compare_preset(query)
+                if preset not in WITHIN_SEASON_PRESETS or len(set(re.findall(r"\b20\d{2}\b", query))) > 1:
+                    raise ValueError("Unsupported split")
+                if preset == "last30_previous30":
+                    scope = re.sub(r"\b(?:last|previous|prior) 30 days?\b", "", query)
+            if UNSUPPORTED_DATE.search(scope):
+                raise ValueError("Unsupported date scope")
+            return query, {}
+
+        first, last = dates[0], dates[-1]
+        before, after = query[:first.start()].rstrip(), query[last.end():].lstrip()
+        between = re.search(r"\bbetween$", before)
+        separator = query[first.end():last.start()].strip()
+        if len(dates) > 2 or (len(dates) == 2 and (first["last_day"] or last["last_day"])):
+            raise ValueError("Expected one continuous date range")
+        connector = separator if len(dates) == 2 else first["join"]
+        if connector and not (re.fullmatch(RANGE_SEPARATOR, connector) or (between and connector == "and")):
+            raise ValueError("Disjoint dates")
+        if not connector and (between or len(dates) == 2):
+            raise ValueError("Incomplete or disjoint range")
+        if DATE_PREFIX.search(before) or DATE_SUFFIX.match(after) or (
+            re.match(r"to\b", after) and not self._parse_batter_hand(after)
+        ):
+            raise ValueError("Unsupported date qualifier")
+
+        remaining = f"{before} {after}".strip()
+        if UNSUPPORTED_DATE.search(remaining) or SPLIT_SCOPE.search(remaining):
+            raise ValueError("Multiple date scopes")
+        season = self._parse_season(remaining)
+        if season and len(set(re.findall(r"\b20\d{2}\b", query))) > 1:
+            raise ValueError("Ambiguous years")
+        year = self._parse_season(query)
+        start = _calendar_bound(first, year, end=False)
+        end = _calendar_bound(last, year, end=True)
+        if start > end or (season and season != start.year):
+            raise ValueError("Invalid date bounds")
+        filters: dict[str, Any] = {"start_date": start.isoformat(), "end_date": end.isoformat()}
+        if start.year == end.year:
+            filters["season"] = start.year
+        return remaining, filters
+
     def _parse_skill(self, query: str) -> str:
-        if re.search(r"\b(compare|comparison)\b", query) or self._parse_compare_preset(query) or len(set(re.findall(r"\b20\d{2}\b", query))) == 2:
+        if (re.search(r"\b(compare|comparison)\b", query) or CHANGE_QUESTION.search(query)
+                or self._parse_compare_preset(query) or len(set(re.findall(r"\b20\d{2}\b", query))) == 2):
             return COMPARE_SKILL
+        if WHIFF_RATE_QUERY.search(query):
+            return ARSENAL_SKILL
         if re.search(r"\b(heatmap|heat map|location map|zone map|cluster\w*|density|hot spots?)\b", query):
             return HEATMAP_SKILL
         if re.search(r"\b(arsenal|pitch mix|usage|pitch usage|repertoire|lean(?:s|ed)? on|rely on|relies on|throw(?:s)? most|go-to pitches|going to most|distribute (?:his )?offerings)\b", query) or re.search(r"\bpitches\b.*\bfavou?r(?:ed|s)?\b", query):
@@ -395,6 +592,8 @@ class RuleBasedQueryIntentParser:
             return True
         if LOCATION_VIEW.search(query) or LOCATION_QUESTION.search(query) or re.search(r"\b(table|rows?|pitch list|list pitches?|search|find)\b", query):
             return False
+        if LOOK_QUESTION.search(query):
+            return True
 
         filter_keys = set(filters) - {"season"}
         if filter_keys:
@@ -404,7 +603,7 @@ class RuleBasedQueryIntentParser:
         remaining = re.sub(filler_pattern, " ", query)
         remaining = re.sub(r"\b20\d{2}\b", " ", remaining)
         remaining = re.sub(r"\s+", " ", remaining).strip()
-        return _name_key(remaining) == _name_key(pitcher_name) or (bool(remaining) and len(remaining.split()) <= 3)
+        return _name_key(display_player_name(remaining)) == _name_key(pitcher_name) or (bool(remaining) and len(remaining.split()) <= 3)
 
     def _parse_focus(self, query: str, skill: str) -> str | None:
         """Parse the preferred UI surface without changing the data query.
@@ -575,8 +774,8 @@ class RuleBasedQueryIntentParser:
         return None
 
     def _parse_result_filters(self, query: str) -> dict[str, str]:
-        if re.search(r"\b(whiffs|whiff|misses|swing and miss|swings and misses|swinging strikes|empty swings?)\b", query):
-            return {"description": "swinging_strike"}
+        if WHIFF_QUERY.search(query) and not WHIFF_RATE_QUERY.search(query):
+            return {"description": "whiffs"}
         if re.search(r"\b(called strikes|called strike|taken strikes|taken strike|takes)\b", query):
             return {"description": "called_strike"}
         if re.search(r"\b(in play|put in play|balls in play|batted balls)\b", query) or (
@@ -607,7 +806,7 @@ class RuleBasedQueryIntentParser:
         return {}
 
     def _parse_heatmap_mode(self, query: str) -> str:
-        if re.search(r"\b(whiffs?|swings? and miss(?:es)?|swinging strikes?|empty swings?)\b", query):
+        if WHIFF_QUERY.search(query):
             return "whiffs"
         if re.search(r"\b(hard contact|hard-hit|hard hit)\b", query):
             return "hard_contact"
@@ -691,6 +890,8 @@ class ModelIntentParser:
             return clarify("Ask about one cached pitcher's profile, pitch mix, movement, locations, rows, or changes between periods.")
         skill, defaults = local_intent.VIEWS[intent["view"]]
         args = {**defaults, **baseline.args}
+        if skill in {PROFILE_SKILL, COMPARE_SKILL} and "start_date" in args:
+            return clarify(DATE_VIEW_WARNING)
         if skill == HEATMAP_SKILL:
             args["mode"] = rules._parse_heatmap_mode(text)
             if args["mode"] == "whiffs":
@@ -699,7 +900,7 @@ class ModelIntentParser:
             years = rules._parse_compare_periods(text)
             preset = rules._parse_compare_preset(text)
             if years or preset:
-                if years or preset not in {"season_first_second", "last30_previous30", "month_month", "latest_month_previous_month"}:
+                if years or preset not in WITHIN_SEASON_PRESETS:
                     args.pop("season", None)
                 args.update(years)
                 if preset:
@@ -722,6 +923,8 @@ def validate_skill_call(raw_call: dict[str, Any]) -> SkillCall:
     dropped_args = sorted(set(call.args) - allowed_args)
     warnings = list(call.warnings)
 
+    if {"start_date", "end_date"}.intersection(dropped_args):
+        return SkillCall(skill=SEARCH_SKILL, warnings=[DATE_VIEW_WARNING], parser=call.parser)
     if dropped_args:
         warnings.append(f"Ignored unsupported args for {call.skill}: {', '.join(dropped_args)}.")
 

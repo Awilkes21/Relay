@@ -45,7 +45,7 @@ Relay supports a `focus` argument that tells the frontend which surface to show:
 
 In the UI this is displayed as `View`, for example `View: Heatmap`.
 
-Focused results stay on the Home page and show only the requested table/chart/summary. The user can then open the full Explorer or Compare workbench with the same filters already applied.
+Focused charts can open on Home, with a link to the full Explorer or Compare workbench. Arsenal and pitch mix requests open Explorer's full matching pitch-type breakdown, not just a count of sampled pitches.
 
 Ask does not filter by pitching club. When it recognizes an explicit club phrase
 such as "for Toronto", it asks you to use Teams instead of silently returning
@@ -95,7 +95,10 @@ One pitcher across periods:
 
 ```txt
 compare Nola curveballs previous season vs current season same span
+How did Tarik Skubal change?
 ```
+
+An unqualified change question compares the latest two available seasons over the same span. Both periods start on their respective first game dates and use the shorter elapsed duration. Pitch and game counts can still differ.
 
 Year comparison:
 
@@ -119,7 +122,7 @@ compare Nola previous season vs current season delta heatmap
 
 ### Pitchers
 
-The parser matches cached pitchers by display name tokens. MLBAM ID remains canonical in data and API calls.
+Use a full name or an unambiguous surname. A first name alone or a partial spelling is not enough. MLBAM ID remains canonical in data and API calls.
 
 If the parser cannot find a unique cached pitcher, it returns a warning.
 
@@ -208,7 +211,7 @@ Supported:
 
 Supported:
 
-- whiffs, swing and miss, swinging strikes
+- whiffs, swing and miss, swinging strikes (including blocked misses and missed bunts). A whiff rate question instead keeps all matching pitches as the denominator.
 - called strikes, taken strikes
 - in play, put in play, batted balls
 - strikeouts
@@ -224,6 +227,10 @@ Supported:
 - `this year`, `current year`
 - `last season`, `previous season`, `prior season`
 - `last year`, `previous year`, `prior year`
+
+### Dates
+
+For pitch searches and heatmaps, use a month and year (`Tarik Skubal sliders in August 2025`), an ISO date, or an inclusive range (`2025-08-01 to 2025-08-31`). Ask requests clarification for invalid dates or custom date ranges on profiles and comparisons. Use Compare's custom dates for exact periods.
 
 ## Warnings
 
