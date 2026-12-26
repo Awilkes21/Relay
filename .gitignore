@@ -219,6 +219,12 @@ __marimo__/
 
 # Personal
 relay_project_design_overview.md
+/ENGINEERING_HANDBOOK.md
+/.local-reports/
+/FRONTEND_*.md
+/docs/frontend-audit.md
+/docs/frontend-progress.md
+/docs/frontend/
 
 # Frontend
 frontend/node_modules/
