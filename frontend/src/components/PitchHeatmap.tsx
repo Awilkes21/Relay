@@ -161,7 +161,7 @@ function horizontalSideLabels(pitcherHand?: string | null) {
     return { left: "Glove Side", right: "Arm Side" };
   }
 
-  return { left: "Glove Side", right: "Arm Side" };
+  return { left: "Left", right: "Right" };
 }
 
 
@@ -291,7 +291,7 @@ function weightedAverage(
       const value = cell[field];
       if (value === null) return current;
       const samples = field === "average_velocity" ? cell.velocity_count : cell.exit_velocity_count;
-      if (samples === undefined) return { ...current, incomplete: true };
+      if (samples == null) return { ...current, incomplete: true };
       return {
         ...current,
         weighted: current.weighted + value * samples,
@@ -302,7 +302,7 @@ function weightedAverage(
   );
   return {
     average: totals.count && !totals.incomplete ? totals.weighted / totals.count : null,
-    count: totals.count,
+    count: totals.incomplete ? null : totals.count,
   };
 }
 
@@ -393,6 +393,8 @@ function PitchHeatmap({
   const field = useMemo(() => preparedField === undefined ? prepareHeatmap(heatmap) : preparedField, [heatmap, preparedField]);
   const cells = heatmap?.cells ?? [];
   const modeLabel = heatmapModeLabel(mode);
+  const mapSummary = useMemo(() => heatmap && onModeChange && heatmap.total_count
+    ? summarizeSelectedArea(heatmap.cells) : null, [heatmap, Boolean(onModeChange)]);
   const sideLabels = horizontalSideLabels(pitcherHand);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const overlayRef = useRef<SVGSVGElement | null>(null);
@@ -592,16 +594,26 @@ function PitchHeatmap({
       </div>
 
       <div className="chart-body" id={`${titleId}-body`} hidden={collapsible && isCollapsed}>
+      <div className="heatmap-controls">
       {onModeChange ? <div className="heatmap-tools">
         <HeatmapModeControls mode={mode} onChange={onModeChange} requestedMode={isLoading ? requestedMode : null} />
         <HeatmapLegend peak={field?.peak ?? 0} />
       </div> : null}
+      {mapSummary && <dl className="map-scope">
+        {mapSummary.topPitchType && <div><dt>Most frequent</dt>
+          <dd>{formatPitchType(mapSummary.topPitchType)} ({formatRate(mapSummary.topPitchShare)})</dd>
+        </div>}
+        <div><dt>Mean velocity</dt><dd>{mapSummary.averageVelocity.average === null ? "-" : `${formatNumber(mapSummary.averageVelocity.average)} mph`}</dd></div>
+        <div><dt>Tracked exit velocity</dt><dd>{mapSummary.averageExitVelocity.count === null
+          ? "-" : countLabel(mapSummary.averageExitVelocity.count, "pitch")}</dd></div>
+      </dl>}
       {onModeChange && isLoading && requestedMode ? <p className="heatmap-request-note" role="status">{heatmapRequestMessage(mode, requestedMode, Boolean(heatmap), true)}</p> : null}
       {error ? <div className="explorer-panel-status heatmap-request-note">
         <p role="status">{requestedMode ? `${heatmapRequestMessage(mode, requestedMode, Boolean(heatmap), false)} ` : ""}{error}</p>
         {onModeChange ? <button className="secondary-button compact-action-button" type="button" onClick={onRetry ?? (() => onModeChange(requestedMode ?? mode))}>Retry pitch heatmap</button> : null}
       </div> : null}
 
+      </div>
       {heatmap && cells.length ? <div className="strike-zone-frame heatmap-frame">
           <div className="heatmap-canvas-wrap">
             <canvas
@@ -727,7 +739,8 @@ function PitchHeatmap({
               <div><dt>Avg velocity</dt><dd>{selectedSummary.averageVelocity.average === null ? "-" : `${formatNumber(selectedSummary.averageVelocity.average)} mph`}</dd></div>
               <div><dt>Avg exit velocity</dt><dd>
                 {selectedSummary.averageExitVelocity.average === null ? "-" : `${formatNumber(selectedSummary.averageExitVelocity.average)} mph`}
-                {selectedSummary.averageExitVelocity.average !== null ? <small>{countLabel(selectedSummary.averageExitVelocity.count, "measurement")}</small> : null}
+                {selectedSummary.averageExitVelocity.average !== null && selectedSummary.averageExitVelocity.count !== null
+                  ? <small>{countLabel(selectedSummary.averageExitVelocity.count, "measurement")}</small> : null}
               </dd></div>
               <div><dt>Max exit velocity</dt><dd>{selectedSummary.maxExitVelocity === null ? "-" : `${formatNumber(selectedSummary.maxExitVelocity)} mph`}</dd></div>
             </dl>

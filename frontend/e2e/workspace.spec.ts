@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
+import type { CachedPitchersResponse } from '../src/api';
 
 const profile = '/?view=profile&pitcher_name=Kevin+Gausman&season=2025&pitch_type=FS';
 const explorer = '/?view=explorer&pitcher_name=Dylan+Cease&season=2025&pitch_type=KC';
@@ -117,8 +118,9 @@ test('narrow Home puts pitcher search and all workspace links in the first viewp
 });
 
 test('demo profile opens directly and preserves splitter through reload', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 850 });
   await page.goto('/');
-  await page.getByText('Example questions', { exact: true }).click();
+  await expect(page.locator('.query-example-disclosure')).toHaveAttribute('open', '');
   await page.getByRole('button', { name: /How does Gausman's splitter look/ }).click();
   await expect(page.locator('.profile-arsenal-row.is-active')).toContainText('Splitter');
   await expect(page).toHaveURL(/pitch_type=FS/);
@@ -327,7 +329,7 @@ test('an ambiguous question stays editable and is not saved as a successful sear
 test('Ask does not present a full season as a requested club stint', async ({ page }) => {
   await page.goto('/');
   const question = 'Show Kevin Gausman pitch movement for Toronto in 2026';
-  const input = page.getByPlaceholder('e.g. Gausman splitters');
+  const input = page.getByRole('textbox', { name: 'What do you want to see?' });
   await input.fill(question);
   await page.getByRole('button', { name: 'Ask Relay', exact: true }).click();
   await expect(page.getByText(/Ask recognized a pitching club.*In Teams, choose the club and season/)).toBeVisible();
@@ -413,9 +415,11 @@ test('profile compares the last two games for the selected season and pitch', as
 test('phone index offers direct actions, optional coverage and single-match Enter', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 800 });
   await page.goto('/');
-  await expect(page.getByRole('group', { name: 'Pitcher index pagination' })).toHaveCount(0);
+  const pager = page.getByRole('group', { name: 'Pitcher index pagination' });
+  await expect(pager).toBeVisible();
   const field = page.getByRole('searchbox', { name: 'Find a pitcher' });
   await field.fill('gausman');
+  await expect(pager).toHaveCount(0);
   const action = page.getByRole('button', { name: 'Compare Kevin Gausman' });
   await expect(action).toBeVisible();
   const bounds = await action.boundingBox();
@@ -426,16 +430,17 @@ test('phone index offers direct actions, optional coverage and single-match Ente
   await expect(page.locator('.profile-hero h3')).toContainText('Kevin Gausman');
 });
 
-test('a larger pitcher index pages the rendered rows without limiting search, sorting, or pins', async ({ page }) => {
+test('a larger pitcher index pages the rendered rows without limiting search, sorting, or pins', async ({ page, request }) => {
   await page.setViewportSize({ width: 360, height: 800 });
-  await page.route('**/pitchers', async route => {
-    const response = await route.fetch();
-    const payload = await response.json();
-    payload.results.push(...Array.from({ length: 1200 }, (_, i) => ({
-      ...payload.results[0], pitcher: 9000000 + i, player_name: `Fixture ${String(i).padStart(4, '0')}, Index`, pitch_count: 0,
-    })));
-    await route.fulfill({ response, json: payload });
-  });
+  const roster: CachedPitchersResponse = await (await request.get('/pitchers')).json();
+  const extras = Array.from({ length: 1200 }, (_, i) => ({
+    ...roster.results[0], pitcher: 9000000 + i, player_name: `Fixture ${String(i).padStart(4, '0')}, Index`, pitch_count: 0,
+  }));
+  const count = roster.count + extras.length;
+  const lastPage = Math.ceil(count / 25) - 1;
+  const lastStart = lastPage * 25;
+  const total = count.toLocaleString('en-US');
+  await page.route('**/pitchers', route => route.fulfill({ json: { count, results: [...roster.results, ...extras] } }));
   await page.goto('/');
   const index = page.getByRole('region', { name: 'Pitcher index' });
   const pager = index.getByRole('group', { name: 'Pitcher index pagination' });
@@ -444,15 +449,15 @@ test('a larger pitcher index pages the rendered rows without limiting search, so
   const next = pager.getByRole('button', { name: 'Next pitcher page' });
   const rows = index.locator('tbody tr');
   await expect(rows).toHaveCount(25);
-  await expect(status).toHaveText('1-25 of 1,212 matching pitchers');
-  await pageSelect.selectOption('47');
+  await expect(status).toHaveText(`1-25 of ${total} matching pitchers`);
+  await pageSelect.selectOption(String(lastPage - 1));
   await next.press('Enter');
   await expect(next).toBeFocused();
   await expect(next).toBeDisabled();
-  await expect(status).toHaveText('1201-1212 of 1,212 matching pitchers');
-  await expect(rows).toHaveCount(12);
+  await expect(status).toHaveText(`${lastStart + 1}-${count} of ${total} matching pitchers`);
+  await expect(rows).toHaveCount(count - lastStart);
   const pin = rows.first().getByRole('checkbox');
-  const pinnedName = await rows.first().locator('th').innerText();
+  const pinnedName = await rows.first().locator('th button').innerText();
   await pin.check();
   await index.getByRole('button', { name: 'Pinned (1)' }).click();
   await expect(pager).toHaveCount(0);
@@ -460,7 +465,7 @@ test('a larger pitcher index pages the rendered rows without limiting search, so
   await expect(rows.first()).toContainText(pinnedName);
   await index.getByRole('button', { name: 'All pitchers' }).click();
   await expect(pageSelect).toHaveValue('0');
-  await pageSelect.selectOption('48');
+  await pageSelect.selectOption(String(lastPage));
   await page.setViewportSize({ width: 768, height: 900 });
   const wrapper = index.locator('.index-table-wrap');
   expect(await wrapper.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
@@ -469,7 +474,7 @@ test('a larger pitcher index pages the rendered rows without limiting search, so
   await pitches.click();
   await expect(pageSelect).toHaveValue('0');
   await expect(rows.first().locator('th')).not.toContainText('Fixture');
-  await pageSelect.selectOption('48');
+  await pageSelect.selectOption(String(lastPage));
   await page.setViewportSize({ width: 360, height: 800 });
   const filter = index.getByRole('searchbox', { name: 'Find a pitcher' });
   await filter.fill('ke gaus');
@@ -547,14 +552,24 @@ test('invalid stored data does not prevent the workspace from loading', async ({
 });
 
 test('pitcher index searches, sorts, pins locally and opens real analyses', async ({ page }) => {
+  const roster = page.waitForResponse(response => new URL(response.url()).pathname === '/pitchers');
   await page.goto('/');
-  await expect(page.locator('.index-table tbody tr')).toHaveCount(12);
+  const { count, results }: CachedPitchersResponse = await (await roster).json();
+  expect(count).toBeGreaterThanOrEqual(400);
+  expect(new Set(results.map(row => row.pitcher)).size).toBe(count);
+  await expect(page.locator('.index-table tbody tr')).toHaveCount(25);
+  await expect(page.getByRole('group', { name: 'Pitcher index pagination' }).getByRole('status'))
+    .toHaveText(`1-25 of ${count.toLocaleString('en-US')} matching pitchers`);
+  const search = page.getByRole('searchbox', { name: 'Find a pitcher', exact: true });
+  await search.fill('Kevin Gausman');
   await page.getByRole('checkbox', { name: 'Pin Kevin Gausman', exact: true }).check();
+  await search.clear();
   await page.getByRole('button', { name: 'Pinned (1)', exact: true }).click();
   await expect(page.locator('.index-table tbody tr')).toHaveCount(1);
   await page.reload();
+  await search.fill('Kevin Gausman');
   await expect(page.getByRole('checkbox', { name: 'Pin Kevin Gausman', exact: true })).toBeChecked();
-  await page.getByRole('searchbox', { name: 'Find a pitcher', exact: true }).fill('cease');
+  await search.fill('cease');
   await expect(page.locator('.index-table tbody tr')).toHaveCount(1);
   await page.getByRole('button', { name: 'Explore Dylan Cease', exact: true }).click();
   await expect(page.locator('.explorer-search-bar')).toContainText('Dylan Cease');
@@ -578,6 +593,7 @@ test('data coverage reports measured samples and shares pitcher pins with Home',
   const completeness = page.getByRole('table', { name: 'Field completeness' });
   await expect(completeness.getByRole('row', { name: /batted.ball/i })).toContainText('balls in play');
   await expect(completeness.getByRole('columnheader', { name: 'Missing' })).toBeVisible();
+  await page.getByRole('region', { name: 'Pitcher index' }).getByRole('searchbox').fill('Kevin Gausman');
   await page.getByRole('checkbox', { name: 'Pin Kevin Gausman', exact: true }).check();
   await page.getByRole('link', { name: 'Home', exact: true }).click();
   await page.getByRole('button', { name: 'Pinned (1)', exact: true }).click();

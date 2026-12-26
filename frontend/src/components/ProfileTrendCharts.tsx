@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type MouseEvent, type PointerEvent } from "react";
+import { createContext, useContext, useEffect, useId, useRef, useState, type MouseEvent, type PointerEvent, type ReactNode } from "react";
 import Icon from "./Icon";
 import { countLabel } from "../text";
 
@@ -23,6 +23,7 @@ export type TimeSeriesPoint = {
 
 export type TimeSeries = {
   key: string;
+  code?: string;
   label: string;
   color: string;
   dash?: string;
@@ -38,10 +39,10 @@ export type TimeSeriesDomain = {
 
 const chartHeight = 220;
 const chartPadding = {
-  top: 22,
-  right: 24,
-  bottom: 34,
-  left: 48,
+  top: 12,
+  right: 12,
+  bottom: 30,
+  left: 46,
 };
 const monthNames = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
@@ -55,18 +56,18 @@ function nearestPlotIndex(event: MouseEvent<SVGSVGElement>, positions: number[])
 
 export const trendMetrics: TrendMetric[] = ["velocity", "spin", "ivb", "hb"];
 
-function usePlotWidth(enabled = true, maxWidth = 720) {
+function usePlotWidth(enabled = true) {
   const ref = useRef<SVGSVGElement | null>(null);
   const [width, setWidth] = useState(720);
   useEffect(() => {
     const element = ref.current;
     if (!enabled || !element) return;
     const observer = new ResizeObserver(([entry]) => {
-      setWidth(Math.max(260, Math.min(maxWidth, entry.contentRect.width)));
+      if (entry.contentRect.width) setWidth(Math.max(250, entry.contentRect.width));
     });
     observer.observe(element);
     return () => observer.disconnect();
-  }, [enabled, maxWidth]);
+  }, [enabled]);
   return { ref, width };
 }
 
@@ -109,10 +110,61 @@ export function formatBucketLabel(bucket: string, mode: TimeBucketMode, formatSh
 }
 
 function metricConfig(metric: TrendMetric) {
-  if (metric === "spin") return { label: "Spin", unit: "rpm", digits: 0, axisUnit: "rpm" };
-  if (metric === "ivb") return { label: "IVB", unit: "in", digits: 1, axisUnit: "in" };
-  if (metric === "hb") return { label: "HB", unit: "in", digits: 1, axisUnit: "in" };
-  return { label: "Velocity", unit: "mph", digits: 1, axisUnit: "mph" };
+  if (metric === "spin") return { label: "Spin", unit: "rpm", digits: 0 };
+  if (metric === "ivb") return { label: "IVB", unit: "in", digits: 1 };
+  if (metric === "hb") return { label: "HB", unit: "in", digits: 1 };
+  return { label: "Velocity", unit: "mph", digits: 1 };
+}
+
+// Round outward to legible grid intervals. The supplied bounds already include
+// padding, and for arm angle are shared across the entire season.
+function plotScale(low: number, high: number, height: number, unit: string) {
+  const roughStep = (high - low) / 4;
+  const power = 10 ** Math.floor(Math.log10(roughStep));
+  const step = ([1, 2, 2.5, 5, 10].find(n => n * power >= roughStep) ?? 10) * power;
+  const first = Math.floor(low / step);
+  const last = Math.ceil(high / step);
+  const y = (value: number) => chartPadding.top + (last - value / step) / (last - first)
+    * (height - chartPadding.top - chartPadding.bottom);
+  const ticks = Array.from({ length: last - first + 1 }, (_, index) => {
+    const value = (first + index) * step;
+    const label = unit === "%" ? `${+(value * 100).toFixed(1)}%` : String(+value.toFixed(2));
+    return { y: y(value), label, zero: value === 0 };
+  });
+  return { ticks, y };
+}
+
+function TrendAxes({ ticks, width, height, dates, positions }: {
+  ticks: ReturnType<typeof plotScale>["ticks"];
+  width: number;
+  height: number;
+  dates: string[];
+  positions: number[];
+}) {
+  const end = positions.length - 1;
+  let lastX = -Infinity;
+  return (
+    <g className="profile-axes" aria-hidden="true">
+      {ticks.map(({ label, y, zero }, index) => (
+        <g key={index}>
+          <line className={zero ? "profile-trend-axis" : "profile-grid-line"} x1={chartPadding.left} x2={width - chartPadding.right} y1={y} y2={y} />
+          <text className={index === 0 || index === ticks.length - 1 ? "profile-trend-label" : "profile-grid-label"}
+            x={chartPadding.left - 8} y={y + 4} textAnchor="end">{label}</text>
+        </g>
+      ))}
+      {positions.map((x, index) => {
+        if (index !== end && index !== 0 && (x - lastX < 68 || positions[end] - x < 84)) return null;
+        lastX = x;
+        const [, month, day] = dates[index].split("-");
+        const label = monthNames[Number(month) - 1];
+        return <g key={dates[index]}>
+          <line className="profile-trend-axis" x1={x} x2={x} y1={height - chartPadding.bottom} y2={height - chartPadding.bottom + 5} />
+          <text className="profile-trend-label profile-trend-label--date" x={x} y={height - 7}
+            textAnchor={index === end && end > 0 ? "end" : "middle"}>{day ? `${label} ${Number(day)}` : label}</text>
+        </g>;
+      })}
+    </g>
+  );
 }
 
 export function TrendChart({
@@ -143,23 +195,19 @@ export function TrendChart({
     .map((datum, index) => ({ ...datum, index, value: datum[metric] }))
     .filter((datum): datum is TrendDatum & { index: number; value: number } => datum.value !== null);
   const values = points.map((point) => point.value);
-  const { ref: plotRef, width: chartWidth } = usePlotWidth(points.length > 0, isLarge ? 960 : 720);
+  const { ref: plotRef, width: chartWidth } = usePlotWidth(points.length > 0);
   const min = Math.min(...values);
   const max = Math.max(...values);
   const paddedMin = values.length ? min - Math.max((max - min) * 0.12, metric === "spin" ? 30 : 0.5) : 0;
   const paddedMax = values.length ? max + Math.max((max - min) * 0.12, metric === "spin" ? 30 : 0.5) : 1;
-  const ySpan = paddedMax - paddedMin || 1;
   const height = isLarge ? (chartWidth < 480 ? 300 : 340) : chartHeight;
   const plotWidth = chartWidth - chartPadding.left - chartPadding.right;
-  const plotHeight = height - chartPadding.top - chartPadding.bottom;
-  const positions = calendarPositions(data.map(datum => datum.date), chartPadding.left, plotWidth);
+  const dates = data.map(datum => datum.date);
+  const positions = calendarPositions(dates, chartPadding.left, plotWidth);
+  const { ticks, y } = plotScale(paddedMin, paddedMax, height, config.unit);
 
   function x(index: number) {
     return positions[index] ?? chartPadding.left;
-  }
-
-  function y(value: number) {
-    return chartPadding.top + ((paddedMax - value) / ySpan) * plotHeight;
   }
 
   let previousHasValue = false;
@@ -180,8 +228,6 @@ export function TrendChart({
     activePointIndex === null ? latest : points[activePointIndex] ?? latest;
   const inspectedPointIndex =
     activePointIndex ?? points.length - 1;
-  const labelX = inspectedPoint ? x(inspectedPoint.index) : chartWidth - chartPadding.right;
-  const inspectedLabelAnchor = labelX < 110 ? "start" : labelX > chartWidth - 110 ? "end" : "middle";
   function inspectNearestPoint(event: MouseEvent<SVGSVGElement>) {
     const nearestIndex = nearestPlotIndex(event, points.map(point => x(point.index)));
     if (nearestIndex === null) return;
@@ -294,8 +340,7 @@ export function TrendChart({
         role="img"
         viewBox={`0 0 ${chartWidth} ${height}`}
       >
-        <line className="profile-trend-axis" x1={chartPadding.left} x2={chartPadding.left} y1={chartPadding.top} y2={height - chartPadding.bottom} />
-        <line className="profile-trend-axis" x1={chartPadding.left} x2={chartWidth - chartPadding.right} y1={height - chartPadding.bottom} y2={height - chartPadding.bottom} />
+        <TrendAxes ticks={ticks} width={chartWidth} height={height} dates={dates} positions={positions} />
         {points.length > 1 ? <path className="profile-trend-line" d={path} style={color ? { stroke: color } : undefined} /> : null}
         {isInspectingPoint && inspectedPoint && inspectedPointIndex >= 0 ? (
           <line
@@ -314,33 +359,49 @@ export function TrendChart({
             key={point.date}
             onBlur={() => setHoveredPointIndex(null)}
             onFocus={() => setHoveredPointIndex(index)}
-            r={isInspectingPoint && index === inspectedPointIndex ? "5" : "4"}
+            r={index === inspectedPointIndex ? 5 : 3}
             tabIndex={-1}
             style={color ? { fill: color } : undefined}
           >
             <title>{formatShortDate(point.date)}: {formatTrendValue(point.value, config.digits, config.unit)}; {countLabel(point.count, "pitch")} total, measured count unavailable.</title>
           </circle>
         ))}
-        {points.length > 0 ? (
-          <>
-            <text className="profile-trend-label" x={chartPadding.left} y={16}>
-              {formatNullableNumber(paddedMax, config.digits)} {config.axisUnit}
-            </text>
-            <text className="profile-trend-label" x={chartPadding.left} y={height - chartPadding.bottom - 8}>
-              {formatNullableNumber(paddedMin, config.digits)} {config.axisUnit}
-            </text>
-            <text
-              className="profile-trend-label profile-trend-label--date"
-              textAnchor={inspectedLabelAnchor}
-              x={labelX}
-              y={height - 7}
-            >
-              {inspectedPoint ? formatShortDate(inspectedPoint.date) : formatShortDate(points.at(-1)!.date)}
-            </text>
-          </>
-        ) : null}
       </svg> : null}
     </section>
+  );
+}
+
+const TimeCursor = createContext<{
+  activeBucketIndex: number | null;
+  selectedBucketIndex: number | null;
+  setHoveredBucketIndex: (index: number | null) => void;
+  setSelectedBucketIndex: (index: number) => void;
+  highlight: string | null;
+  pinnedPitch: string | null;
+  previewPitch: (code: string | null) => void;
+  pinPitch: (code: string | null) => void;
+} | null>(null);
+
+// Sibling plots share one calendar. Hover temporarily previews a different
+// period without replacing the game pinned by touch, click or keyboard.
+export function TimeSeriesGrid({ className, children }: { className: string; children: ReactNode }) {
+  const [hovered, setHovered] = useState<number | null>(null);
+  const [selected, setSelected] = useState<number | null>(null);
+  const [preview, previewPitch] = useState<string | null>(null);
+  const [pinnedPitch, pinPitch] = useState<string | null>(null);
+  return (
+    <TimeCursor.Provider value={{
+      activeBucketIndex: hovered ?? selected,
+      selectedBucketIndex: selected,
+      setHoveredBucketIndex: setHovered,
+      setSelectedBucketIndex: setSelected,
+      highlight: preview ?? pinnedPitch,
+      pinnedPitch,
+      previewPitch,
+      pinPitch,
+    }}>
+      <div className={`profile-time-grid ${className}`}>{children}</div>
+    </TimeCursor.Provider>
   );
 }
 
@@ -367,20 +428,16 @@ export function TimeSeriesChart({
   yDomain?: TimeSeriesDomain;
   onInspectedBucketChange?: (bucket: string) => void;
 }) {
-  const [hoveredBucketIndex, setHoveredBucketIndex] = useState<number | null>(null);
-  const [selectedBucketIndex, setSelectedBucketIndex] = useState<number | null>(null);
+  const {
+    activeBucketIndex, selectedBucketIndex, setHoveredBucketIndex, setSelectedBucketIndex,
+    highlight, pinnedPitch, previewPitch, pinPitch,
+  } = useContext(TimeCursor)!;
   const [keyboardReadout, setKeyboardReadout] = useState("");
   const instructionsId = useId();
-  useEffect(() => {
-    setHoveredBucketIndex(null);
-    setSelectedBucketIndex(null);
-    setKeyboardReadout("");
-  }, [buckets]);
   const measuredPoints = series.flatMap(line => line.points.filter(point => point.value !== null));
   const measuredBuckets = new Set(measuredPoints.map(point => point.bucket));
   const values = measuredPoints.map(point => point.value!);
   const { ref: plotRef, width: chartWidth } = usePlotWidth(values.length > 0);
-  const activeBucketIndex = hoveredBucketIndex ?? selectedBucketIndex;
   const latestBucketIndex = buckets.reduce((latest, bucket, index) => measuredBuckets.has(bucket) ? index : latest, -1);
   const inspectedBucketIndex = activeBucketIndex ?? latestBucketIndex;
   const inspectedBucket = buckets[inspectedBucketIndex] ?? "";
@@ -401,18 +458,13 @@ export function TimeSeriesChart({
         ? Math.min(1, max + 0.05)
         : max + Math.max((max - min) * 0.12, 0.5)
     : 1;
-  const ySpan = paddedMax - paddedMin || 1;
+  const { ticks, y } = plotScale(paddedMin, paddedMax, chartHeight, unit);
   const plotWidth = chartWidth - chartPadding.left - chartPadding.right;
-  const plotHeight = chartHeight - chartPadding.top - chartPadding.bottom;
   const positions = calendarPositions(buckets, chartPadding.left, plotWidth);
   const bucketIndexes = new Map(buckets.map((bucket, index) => [bucket, index]));
 
   function x(index: number) {
     return positions[index] ?? chartPadding.left;
-  }
-
-  function y(value: number) {
-    return chartPadding.top + ((paddedMax - value) / ySpan) * plotHeight;
   }
 
   function inspectNearestBucket(event: MouseEvent<SVGSVGElement>) {
@@ -423,7 +475,7 @@ export function TimeSeriesChart({
   }
 
   function pointForBucket(line: TimeSeries, bucket: string) {
-    return line.points.find((point) => point.bucket === bucket);
+    return line.points[bucketIndexes.get(bucket) ?? -1];
   }
 
   function selectBucket(index: number) {
@@ -469,23 +521,39 @@ export function TimeSeriesChart({
           <h3>{title}</h3>
           <p>{subtitle}</p>
         </div>
-        {values.length ? <div className="profile-time-inspector">
-          <span>{formatBucketLabel(inspectedBucket, bucketMode, formatShortDate)}</span>
-          <div>
-            {series.map((line) => {
-              const point = pointForBucket(line, inspectedBucket);
-              return (
-                <em key={line.key} title={`${line.methodology ?? "Average of available measurements; pitch count may include missing measurements."} Sample: ${countLabel(point?.count ?? 0, line.sampleLabel ?? "pitch")}.`}>
-                  <svg className="profile-time-key" viewBox="0 0 24 8" aria-hidden="true" focusable="false">
-                    <line x1="0" y1="4" x2="24" y2="4" stroke={line.color} strokeWidth="2" strokeDasharray={line.dash} />
-                  </svg>
-                  {line.label}: {formatTrendValue(point?.value ?? null, digits, unit)}
-                </em>
-              );
-            })}
-          </div>
-        </div> : null}
+        {values.length ? <time dateTime={inspectedBucket}>{formatBucketLabel(inspectedBucket, bucketMode, formatShortDate)}</time> : null}
       </div>
+      {values.length ? <div className="profile-time-inspector" role="group" aria-label={`${title} values`}>
+        {series.map((line) => {
+          const point = pointForBucket(line, inspectedBucket);
+          const sample = countLabel(point?.count ?? 0, line.sampleLabel ?? "pitch");
+          const description = `${line.label}. ${line.methodology ?? "Average of available measurements; pitch count may include missing measurements."} Sample: ${sample}.`;
+          const readout = (
+            <>
+              <svg className="profile-time-key" viewBox="0 0 24 8" aria-hidden="true" focusable="false">
+                <line x1="0" y1="4" x2="24" y2="4" stroke={line.color} strokeWidth="2" strokeDasharray={line.dash} />
+              </svg>
+              <span>{line.code ?? line.label}:</span>{" "}
+              <strong>{formatTrendValue(point?.value ?? null, digits, unit)}</strong>
+            </>
+          );
+          if (!line.code || series.length === 1) return <em key={line.key} title={description}>{readout}</em>;
+          return (
+            <button key={line.key} type="button" title={`Highlight ${description}`}
+              aria-pressed={pinnedPitch === line.key}
+              onPointerEnter={event => { if (event.pointerType === "mouse") previewPitch(line.key); }}
+              onPointerLeave={() => previewPitch(null)}
+              onClick={() => {
+                previewPitch(null);
+                pinPitch(pinnedPitch === line.key ? null : line.key);
+              }}
+            >
+              {readout}
+              <span className="sr-only"> Highlight {line.label} in both charts</span>
+            </button>
+          );
+        })}
+      </div> : null}
       <span className="sr-only" id={instructionsId}>{inspectionInstructions}</span>
       <span className="sr-only" role="status" aria-live="polite" aria-atomic="true">{keyboardReadout}</span>
       {values.length === 0 ? <p className="inline-note">No {title.toLowerCase()} observations for this selection.</p> : null}
@@ -514,8 +582,7 @@ export function TimeSeriesChart({
         role="img"
         viewBox={`0 0 ${chartWidth} ${chartHeight}`}
       >
-        <line className="profile-trend-axis" x1={chartPadding.left} x2={chartPadding.left} y1={chartPadding.top} y2={chartHeight - chartPadding.bottom} />
-        <line className="profile-trend-axis" x1={chartPadding.left} x2={chartWidth - chartPadding.right} y1={chartHeight - chartPadding.bottom} y2={chartHeight - chartPadding.bottom} />
+        <TrendAxes ticks={ticks} width={chartWidth} height={chartHeight} dates={buckets} positions={positions} />
         {activeBucketIndex !== null ? (
           <line
             className="profile-trend-guide"
@@ -526,7 +593,7 @@ export function TimeSeriesChart({
           />
         ) : null}
         {series.map((line) => (
-          <g key={line.key}>
+          <g key={line.key} className="profile-series" data-highlight={highlight ? highlight === line.key : undefined}>
             <path className="profile-time-series-line" d={linePath(line)} style={{ stroke: line.color }} strokeDasharray={line.dash} />
             {line.points.map(point => {
               const index = bucketIndexes.get(point.bucket);
@@ -536,7 +603,7 @@ export function TimeSeriesChart({
                   cx={x(index)}
                   cy={y(point.value)}
                   key={point.bucket}
-                  r={index === activeBucketIndex ? "4.8" : "3.5"}
+                  r={index === inspectedBucketIndex ? 5 : 2.8}
                   style={{ fill: line.color }}
                 >
                   <title>{line.label}, {formatBucketLabel(point.bucket, bucketMode, formatShortDate)}: {formatTrendValue(point.value, digits, unit)}; {countLabel(point.count, line.sampleLabel ?? "pitch")}.</title>
@@ -545,19 +612,6 @@ export function TimeSeriesChart({
             })}
           </g>
         ))}
-        {values.length > 0 ? (
-          <>
-            <text className="profile-trend-label" x={chartPadding.left} y={16}>
-              {formatTrendValue(paddedMax, digits, unit)}
-            </text>
-            <text className="profile-trend-label" textAnchor="end" x={chartPadding.left - 5} y={chartHeight - chartPadding.bottom}>
-              {formatTrendValue(paddedMin, digits, unit)}
-            </text>
-            <text className="profile-trend-label profile-trend-label--date" textAnchor="end" x={chartWidth - chartPadding.right} y={chartHeight - 7}>
-              {formatBucketLabel(inspectedBucket, bucketMode, formatShortDate)}
-            </text>
-          </>
-        ) : null}
       </svg> : null}
     </section>
   );

@@ -64,6 +64,7 @@ test('clearing an Explorer link cancels the queued search while the pitcher inde
   } finally { release(); }
   await expect(page).not.toHaveURL(/pitcher_id=/);
   await page.getByRole('link', { name: 'Home', exact: true }).click();
+  await page.getByRole('searchbox', { name: 'Find a pitcher' }).fill('Kevin Gausman');
   await expect(page.getByRole('button', { name: 'Explore Kevin Gausman' })).toBeVisible();
   await page.goBack();
   await expect(page.getByText('Choose a pitcher to begin exploring cached Statcast pitches.')).toBeVisible();
@@ -176,6 +177,7 @@ test('the demo distinguishes a dropped connection from an empty dataset', async 
   await page.unroute('**/pitchers');
   await page.unroute('**/cache/metadata');
   await status.getByRole('button', { name: 'Retry pitcher index' }).click();
+  await page.getByRole('searchbox', { name: 'Find a pitcher' }).fill('Kevin Gausman');
   await expect(page.getByRole('button', { name: 'Explore Kevin Gausman' })).toBeVisible();
   await expect(status).toHaveCount(0);
 });
@@ -196,6 +198,7 @@ test('a linked profile recovers when the pitcher index becomes available', async
 test('a failed coverage refresh keeps the last successful pitcher rows and facts', async ({ page }) => {
   await page.goto('/?view=data');
   const coverage = page.getByRole('region', { name: 'Coverage by season' });
+  await coverage.getByRole('searchbox').fill('Kevin Gausman');
   const g = coverage.getByRole('link', { name: 'Open Kevin Gausman, 2025', exact: true });
   await expect(g).toBeVisible();
   await expect(page.getByRole('button', { name: 'Refresh coverage' })).toBeEnabled();

@@ -1,0 +1,519 @@
+/* Season identity and the controls that scope it. */
+.pitcher-profile-page {
+  --profile-data: var(--relay-info);
+  font-variant-numeric: tabular-nums;
+}
+.pitcher-profile-page :is(.profile-hero h3, .profile-jump-target h3, .profile-arsenal-detail h4) {
+  font-family: var(--font-display, inherit);
+  font-weight: 650;
+  letter-spacing: 0;
+}
+.pitcher-profile-page .profile-filter-panel {
+  grid-template-columns: minmax(210px, 390px) auto 1fr;
+  gap: 12px;
+  align-items: center;
+  margin: 0;
+  padding: 0 0 14px;
+  border-bottom: 1px solid var(--relay-border);
+}
+.profile-filter-panel .profile-pitcher-field {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+}
+.profile-filter-panel .form-actions { margin: 0; gap: 8px; }
+.profile-filter-panel :is(input, .secondary-button) { min-height: 38px; border-radius: 4px; }
+.profile-filter-panel .profile-section-index {
+  justify-self: end;
+  gap: 0 18px;
+  margin: 0;
+  border: 0;
+}
+.profile-section-index a { font-weight: 550; }
+.pitcher-profile-page .profile-hero {
+  margin: 0;
+  padding: 18px 0 14px;
+  border: 0;
+  gap: 12px;
+}
+.pitcher-profile-page .profile-hero h3 { font-size: 30px; }
+.profile-hero h3 span { font: inherit; color: var(--profile-data); white-space: nowrap; }
+.profile-hero .profile-season-context { gap: 4px 12px; }
+.profile-hero .profile-season-context :is(p, li, span) {
+  font-size: 14px;
+  font-weight: 450;
+  text-transform: none;
+}
+.profile-hero .profile-season-context > span { border-left: 1px solid var(--relay-border); padding-left: 12px; }
+.profile-hero .profile-hero-side { min-width: 0; }
+.profile-hero .profile-season-switcher > span { font-size: 13px; }
+.profile-hero .profile-season-switcher > div { gap: 4px; }
+.profile-hero .profile-season-button {
+  min-height: 34px;
+  border-radius: 4px;
+  padding-inline: 11px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 550;
+}
+.pitcher-profile-page .profile-season-button.is-active,
+.pitcher-profile-page .profile-time-toggle[role="group"] .is-active {
+  background: var(--relay-text);
+  color: var(--relay-bg);
+  border-color: var(--relay-text);
+}
+.profile-hero .profile-season-button.is-active:hover:not(:disabled) { color: var(--relay-bg); }
+
+.profile-season-line {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(345px, 1fr);
+  align-items: center;
+  border-block: 1px solid var(--relay-border);
+  padding-block: 12px;
+}
+.pitcher-profile-page .profile-metric-grid {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  border: 0;
+  margin: 0;
+}
+.pitcher-profile-page .profile-metric-grid .metric-card {
+  gap: 5px;
+  min-height: 0;
+  padding: 0 14px;
+  border-right: 1px solid var(--relay-border-soft);
+}
+.pitcher-profile-page .profile-metric-grid .metric-card:first-child { padding-left: 0; }
+.pitcher-profile-page .profile-metric-grid .metric-card span { font-size: 13px; font-weight: 500; }
+.pitcher-profile-page .profile-metric-grid .metric-card strong { font-size: 24px; font-weight: 620; line-height: 1.15; }
+.profile-metric-grid strong small, .profile-reference dd small {
+  color: var(--relay-muted);
+  font-size: 13px;
+  font-weight: 500;
+}
+.profile-season-mix { display: grid; gap: 9px; padding-left: 20px; }
+.profile-mix-strip { display: flex; height: 14px; }
+.profile-mix-strip i + i { box-shadow: inset 1px 0 var(--relay-bg); }
+.profile-mix-key { display: flex; gap: 4px 10px; flex-wrap: wrap; justify-content: space-between; }
+.profile-mix-key span, .profile-reference dt {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 13px;
+  color: var(--relay-muted);
+  font-weight: 500;
+}
+.profile-mix-key strong { color: var(--relay-text); font-weight: 600; }
+.profile-mix-key i, .profile-arsenal-pick i, .profile-trend-button i {
+  width: 9px;
+  height: 9px;
+  border-radius: 1px;
+  flex: none;
+}
+
+/* Keep share and percentile scales fixed as the sort order changes. */
+.pitcher-profile-page .profile-arsenal { border: 0; padding: 18px 0 0; margin: 0; }
+.profile-arsenal > .chart-heading { display: flex; flex-direction: row; align-items: baseline; justify-content: start; margin-bottom: 10px; }
+.profile-arsenal > .chart-heading h3, .pitcher-profile-page :is(.profile-time-heading, .profile-trends-heading) h3 {
+  font-size: 21px;
+}
+.profile-arsenal > .chart-heading > span { font-size: 14px; }
+.profile-selected-jump { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; font-size: 13px; }
+.profile-arsenal .ui-icon { width: 14px; height: 14px; flex: none; }
+.profile-arsenal .table-wrap { border-block: 1px solid var(--relay-border); }
+.profile-arsenal-table .profile-short-label { display: none; }
+.profile-arsenal-table .table-sort-button {
+  min-height: 26px;
+  max-width: 100%;
+  gap: 2px;
+  text-align: inherit;
+  position: relative;
+  padding: 0;
+}
+.profile-arsenal-table .table-sort-button .ui-icon { position: absolute; right: 100%; }
+.profile-arsenal-table th:first-child .ui-icon { right: auto; left: 100%; }
+.profile-arsenal-table [aria-sort="ascending"] .ui-icon { transform: rotate(180deg); }
+.profile-arsenal-table .table-sort-button > span { margin: 0; }
+.profile-arsenal .profile-arsenal-table :is(th,td) {
+  vertical-align: middle;
+  padding: 4px 12px;
+  font: inherit;
+  font-size: 14px;
+  white-space: normal;
+  font-variant-numeric: tabular-nums;
+}
+.profile-arsenal .profile-arsenal-table th { font-size: 13px; font-weight: 550; }
+.profile-arsenal .profile-arsenal-table :is(th,td):last-child { padding-right: 18px; }
+.profile-arsenal-table :is(th,td):is(:nth-child(3),:nth-child(10)) { width: 17%; }
+.profile-arsenal-table .profile-arsenal-pick {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 2px 0;
+  min-height: 34px;
+  border: 0;
+  font-weight: 550;
+  white-space: normal;
+}
+.profile-arsenal-pick i { width: 11px; height: 11px; }
+.profile-arsenal-pick[aria-pressed="true"] { font-weight: 700; }
+.profile-arsenal-table .profile-arsenal-pick:focus-visible,
+.profile-arsenal-table .table-sort-button:focus-visible { outline-offset: 1px; }
+.profile-usage, .profile-arsenal .velocity-rank:has(strong) {
+  display: grid;
+  align-items: center;
+  justify-content: end;
+  grid-template-columns: minmax(0, 1fr) 6ch;
+  gap: 8px;
+  font-weight: 600;
+}
+.profile-usage > span { display: block; background: var(--relay-border-soft); height: 7px; }
+.profile-usage i { display: block; height: 100%; }
+.profile-arsenal .velocity-rank:has(strong) {
+  grid-template-columns: minmax(0, 1fr) 3ch 7ch;
+  gap: 5px;
+}
+.profile-arsenal .velocity-rank small { font-family: inherit; font-size: 13px; font-weight: 450; white-space: nowrap; }
+.profile-rank-scale {
+  position: relative;
+  margin-inline: 5px;
+  height: 3px;
+  background: var(--relay-border);
+}
+.profile-rank-scale::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: -4px;
+  height: 11px;
+  border-left: 1px solid var(--relay-faint);
+}
+.profile-rank-scale i {
+  position: absolute;
+  top: 50%;
+  transform: translate(-50%,-50%);
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--profile-data);
+}
+
+/* The selected pitch, against pitcher averages for that season. */
+.profile-reference {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) minmax(280px, 1fr);
+  align-items: center;
+  gap: 16px 32px;
+  padding-block: 12px;
+}
+.profile-reference :is(dl, dd, figure), .profile-no-reference { margin: 0; }
+.profile-reference dl { display: grid; grid-template-columns: 1.5fr repeat(3, 1fr); gap: 12px; }
+.profile-reference dt { line-height: 1.3; }
+.profile-reference dt i { flex: none; width: 4px; height: 14px; }
+.profile-reference .profile-median-key { border-left: 2px dashed var(--relay-text); }
+.profile-reference dd { font-size: 18px; margin-top: 4px; font-weight: 600; }
+.profile-reference dl > div:last-child dd { color: var(--profile-data); }
+.profile-reference figcaption, .profile-histogram-axis {
+  display: flex;
+  justify-content: space-between;
+  font-size: 13px;
+  line-height: 1.2;
+  color: var(--relay-muted);
+}
+.profile-reference figcaption { font-weight: 600; }
+.profile-reference figcaption span { font-weight: 450; }
+.profile-histogram {
+  display: flex;
+  position: relative;
+  height: 42px;
+  gap: 1px;
+  margin: 7px 0 3px;
+  border-bottom: 1px solid var(--relay-border);
+}
+.profile-histogram > span { display: flex; align-items: end; flex: 1; }
+.profile-histogram > span i { width: 100%; background: color-mix(in srgb, var(--profile-data) 55%, var(--relay-bg)); }
+.profile-histogram > span:hover i { background: var(--profile-data); }
+.profile-histogram > i { position: absolute; inset-block: -3px 0; pointer-events: none; }
+.profile-median-line { border-left: 2px dashed var(--relay-text); background: var(--relay-bg); }
+.profile-speed-line { border-left: 3px solid; transform: translateX(-1px); box-shadow: 0 0 0 1px var(--relay-bg); }
+.profile-speed-line::before {
+  content: "";
+  position: absolute;
+  top: -2px;
+  left: -6px;
+  width: 9px;
+  height: 9px;
+  background: currentColor;
+  border-radius: 50%;
+}
+.profile-no-reference { padding: 14px 0; font-size: 14px; color: var(--relay-muted); }
+.profile-no-reference strong { color: var(--relay-text); margin-right: 8px; }
+.pitcher-profile-page .profile-methodology { padding-top: 6px; font-size: 13px; }
+.pitcher-profile-page .profile-methodology summary { padding: 4px 0; }
+
+/* Trend controls and fixed-size inspection readouts. */
+.pitcher-profile-page :is(.profile-time-section, .profile-trends-section) {
+  gap: 10px;
+  margin: 20px 0 0;
+  border-top: 1px solid var(--relay-border);
+  padding-top: 16px;
+}
+.pitcher-profile-page .profile-time-heading { display: flex; align-items: center; }
+.pitcher-profile-page .profile-trend-sample { margin: 0; color: var(--relay-muted); font-size: 14px; }
+.pitcher-profile-page .profile-time-heading + .profile-trend-sample { margin-top: -6px; }
+.pitcher-profile-page .profile-time-toggle[role="group"] { padding: 2px; border-radius: 4px; }
+.pitcher-profile-page .profile-time-toggle[role="group"] button {
+  border-radius: 3px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.pitcher-profile-page .profile-time-toggle[role="group"] button:not(.is-active):hover { background: var(--relay-hover); }
+.pitcher-profile-page .profile-trends-heading { align-items: center; gap: 12px; margin: 0; }
+.pitcher-profile-page .profile-trends-heading > div:first-child { flex-shrink: 0; }
+.pitcher-profile-page .profile-trends-heading p { font-size: 15px; color: var(--relay-text); }
+.profile-trend-controls .profile-trend-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  border-radius: 4px;
+  font-size: 14px;
+  font-weight: 500;
+}
+.pitcher-profile-page .profile-trend-controls .profile-trend-button.is-active {
+  color: var(--relay-primary);
+  background: var(--relay-selected);
+  border-color: currentColor;
+}
+.profile-analysis-toolbar .profile-analysis-tabs button { padding: 10px 14px; font-size: 14px; font-weight: 600; }
+.pitcher-profile-page .profile-time-selected-block { border: 0; margin: 0; padding: 0; gap: 12px; }
+.pitcher-profile-page :is(.profile-trend-grid, .profile-time-grid) {
+  gap: 16px 32px;
+  min-width: 0;
+  grid-template-columns: repeat(2,minmax(0,1fr));
+}
+.pitcher-profile-page :is(.profile-time-chart, .profile-trend-panel, .profile-outcome-context) {
+  min-width: 0;
+  align-content: start;
+  padding: 12px 0 0;
+  margin: 0;
+  gap: 10px;
+  border: 0;
+  background: transparent;
+}
+.pitcher-profile-page :is(.profile-time-grid, .profile-trend-grid) .chart-heading {
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: baseline;
+  margin-bottom: 0;
+}
+.pitcher-profile-page .profile-trend-grid .chart-heading {
+  align-items: center;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+}
+.pitcher-profile-page :is(.profile-time-grid, .profile-trend-grid) .chart-heading h3 { font-size: 17px; }
+.pitcher-profile-page :is(.profile-time-grid, .profile-trend-grid) .chart-heading p { font-size: 13px; margin: 3px 0 0; }
+.profile-time-chart-heading time { color: var(--profile-data); font-weight: 600; font-size: 14px; min-width: 94px; text-align: end; }
+.profile-time-chart .profile-time-inspector {
+  display: flex;
+  flex-wrap: wrap;
+  min-width: 0;
+  justify-content: start;
+  gap: 6px 18px;
+}
+.profile-time-chart .profile-time-inspector :is(em,button) {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--relay-muted);
+  font-size: 14px;
+  font-weight: 450;
+  font-variant-numeric: tabular-nums;
+}
+.profile-time-inspector strong { display: inline-block; min-width: 6ch; font-weight: 620; color: var(--relay-text); }
+.profile-time-grid--arsenal .profile-time-inspector {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  justify-items: start;
+  gap: 3px 10px;
+}
+.profile-time-inspector button {
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  padding: 4px;
+  min-height: 30px;
+  text-align: left;
+}
+.profile-time-inspector button:hover { background: var(--relay-hover); }
+.profile-time-inspector button[aria-pressed="true"] { background: var(--relay-selected); box-shadow: inset 0 -2px var(--relay-primary); }
+.profile-series[data-highlight="false"] { opacity: .23; }
+.profile-series[data-highlight="true"] .profile-time-series-line { stroke-width: 3; }
+.profile-time-chart .profile-time-key { width: 20px; flex-basis: 20px; }
+.profile-trend-panel .profile-trend-stat { padding: 0; background: transparent; border: 0; min-width: 104px; }
+.profile-trend-panel .profile-trend-stat strong { font-size: 18px; }
+.profile-trend-panel .profile-trend-stat :is(span,em) { font-size: 13px; text-transform: none; }
+.profile-trend-panel .profile-trend-expand-button { border-radius: 4px; }
+.profile-outcome-context .profile-outcome-context-grid > div { min-height: 0; padding-block: 12px; gap: 4px; }
+.profile-outcome-context-grid > div :is(span,em) { font-size: 13px; font-weight: 450; text-transform: none; }
+.profile-outcome-context-grid > div strong { font-weight: 600; }
+.pitcher-profile-page :is(.profile-time-series-chart, .profile-trend-chart) {
+  display: block;
+  min-height: 0;
+  height: 220px;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+}
+.pitcher-profile-page .profile-trend-panel--large .profile-trend-chart { height: 340px; }
+.profile-axes text { fill: var(--relay-muted); font-size: 12px; font-weight: 500; }
+.profile-axes line { stroke-width: 1; }
+.profile-grid-line { stroke: var(--relay-border-soft); }
+.pitcher-profile-page :is(.profile-time-series-line, .profile-trend-line) { stroke-width: 2; }
+.pitcher-profile-page .profile-trend-guide { stroke: var(--relay-text); stroke-width: 1; stroke-dasharray: 3 3; }
+.pitcher-profile-page .profile-trend-point { stroke: var(--relay-bg); stroke-width: 1; transition: none; }
+.pitcher-profile-page .profile-trend-point.is-active { stroke: var(--relay-text); stroke-width: 1.5; }
+
+@media (max-width: 1200px) {
+  .profile-arsenal-table .profile-full-label { display: none; }
+  .profile-arsenal-table .profile-short-label { display: inline; }
+  .profile-arsenal .profile-arsenal-table :is(th,td) { padding-inline: 8px; }
+  .profile-arsenal-table :is(th,td):nth-child(3) { width: 15%; }
+  .profile-arsenal-table :is(th,td):nth-child(10) { width: 20%; }
+}
+@media (max-width: 1100px) {
+  .pitcher-profile-page .profile-filter-panel { grid-template-columns: minmax(0, 1fr) auto; gap: 6px 12px; padding-bottom: 6px; }
+  .profile-filter-panel .profile-section-index { grid-column: 1 / -1; justify-self: start; }
+  .pitcher-profile-page .profile-hero { padding-block: 14px; }
+  .pitcher-profile-page .profile-hero h3 { font-size: 26px; }
+  .profile-hero .profile-season-button { padding-inline: 8px; }
+  .profile-season-line { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+  .pitcher-profile-page .profile-metric-grid .metric-card { padding-inline: 10px; }
+  .pitcher-profile-page .profile-metric-grid .metric-card:last-child { border: 0; }
+  .profile-season-mix { padding: 0; grid-template-columns: minmax(0, 1fr) auto; gap: 16px; align-items: center; }
+  .profile-mix-strip { height: 11px; min-width: 120px; }
+  .profile-mix-key { justify-content: start; }
+  .profile-reference { gap: 20px; }
+  .pitcher-profile-page :is(.profile-trend-grid, .profile-time-grid) { column-gap: 20px; }
+  .profile-time-grid--arsenal .profile-time-inspector { grid-template-columns: repeat(auto-fit, minmax(132px, 1fr)); }
+  .pitcher-profile-page #profile-analysis-outcomes .profile-time-grid { grid-template-columns: minmax(0, 1fr); gap: 0; }
+}
+@media (max-width: 940px) {
+  .profile-arsenal .profile-arsenal-table :is(th,td) { padding-inline: 5px; font-size: 13px; }
+  .profile-arsenal .profile-arsenal-table th { font-size: 12px; }
+  .profile-arsenal-table .profile-arsenal-pick { gap: 6px; }
+  .profile-arsenal-table .table-sort-button .ui-icon { width: 10px; }
+  .profile-arsenal-table :is(th,td):nth-child(10) { width: 21%; }
+  .profile-arsenal .velocity-rank:has(strong) { gap: 3px; }
+  .profile-arsenal .velocity-rank small { font-size: 12px; }
+  .profile-reference { grid-template-columns: 1.3fr 1fr; }
+  .profile-reference dl { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .profile-reference dd { font-size: 16px; margin-top: 2px; }
+  .pitcher-profile-page .profile-time-grid--selected { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 800px) {
+  .profile-hero .profile-season-button { padding-inline: 6px; }
+  .profile-hero .profile-season-switcher { gap: 6px; }
+  .pitcher-profile-page .profile-metric-grid .metric-card strong { font-size: 21px; }
+  .pitcher-profile-page :is(.profile-trend-grid, .profile-time-grid) { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 720px) {
+  .pitcher-profile-page .profile-filter-panel { grid-template-columns: minmax(0, 1fr); gap: 7px; padding-bottom: 4px; }
+  .profile-filter-panel .form-actions { flex-wrap: nowrap; }
+  .profile-filter-panel .form-actions .secondary-button { font-size: 13px; padding: 5px; }
+  .profile-filter-panel .profile-section-index { justify-self: stretch; justify-content: space-between; gap: 4px; }
+  .pitcher-profile-page .profile-hero { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .pitcher-profile-page .profile-hero h3 { font-size: 23px; }
+  .profile-hero .profile-season-context { gap: 4px 8px; }
+  .profile-hero .profile-season-context > span { padding-left: 8px; }
+  .profile-hero .profile-season-context :is(p,li,span) { font-size: 13px; }
+  .profile-hero .profile-season-switcher { display: flex; flex-direction: row; justify-content: start; }
+  .profile-hero .profile-season-switcher > div { justify-content: start; }
+  .profile-hero .profile-season-button { min-height: 36px; }
+  .profile-season-mix { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+  .profile-mix-key { justify-content: space-between; }
+  .profile-arsenal > .chart-heading { margin-bottom: 8px; gap: 10px; }
+  .pitcher-profile-page .profile-arsenal { padding-top: 12px; }
+  .profile-arsenal .profile-arsenal-table { table-layout: fixed; }
+  .profile-arsenal-table :is(th, td):not(:nth-child(1), :nth-child(3), :nth-child(4)) { display: none; }
+  .profile-arsenal-table :is(th,td):first-child { width: 46%; }
+  .profile-arsenal-table :is(th,td):nth-child(3) { width: 35%; }
+  .profile-arsenal .profile-arsenal-table :is(th,td) { font-size: 14px; padding: 4px 7px; }
+  .profile-arsenal .profile-arsenal-table th { font-size: 13px; }
+  .profile-arsenal .profile-arsenal-table :is(th,td):nth-child(4) { padding-right: 14px; }
+  .profile-arsenal-table .profile-arsenal-pick { width: 100%; min-height: 36px; overflow-wrap: anywhere; }
+  .profile-arsenal .profile-selected-jump { display: none; }
+  .profile-arsenal .profile-arsenal-detail { display: block; padding-top: 12px; border-bottom: 1px solid var(--relay-border); }
+  .profile-arsenal-detail .profile-arsenal-detail-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .profile-arsenal-detail .profile-arsenal-detail-heading h4 { font-size: 16px; margin: 0; }
+  .profile-arsenal-detail .comparison-profile-link { min-height: 32px; white-space: nowrap; }
+  .profile-arsenal .profile-arsenal-detail dl { display: grid; grid-template-columns: repeat(3,minmax(0, 1fr)); gap: 12px 6px; margin: 8px 0; }
+  .profile-arsenal .profile-arsenal-detail dt { font-size: 13px; color: var(--relay-muted); }
+  .profile-arsenal .profile-arsenal-detail dd { font-size: 16px; margin: 2px 0 0; font-weight: 600; }
+  .profile-reference { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+  .pitcher-profile-page .profile-time-heading h3, .pitcher-profile-page .profile-trends-heading h3 { font-size: 19px; }
+  .pitcher-profile-page .profile-trend-sample { font-size: 13px; }
+  .profile-trend-controls { gap: 6px; }
+  .profile-trend-controls .profile-trend-button { font-size: 13px; min-height: 36px; padding: 5px 8px; }
+  .profile-analysis-toolbar .profile-analysis-tabs button { padding-inline: 10px; }
+  .pitcher-profile-page .profile-analysis-toolbar { row-gap: 8px; }
+  .profile-time-chart .profile-time-inspector { gap: 5px 8px; }
+  .profile-time-grid--arsenal .profile-time-inspector :is(em,button) { font-size: 13px; }
+  .profile-time-chart .profile-time-key { width: 16px; flex-basis: 16px; }
+}
+@media (max-width: 600px) {
+  .pitcher-profile-page .profile-season-switcher > span {
+    position: absolute;
+    clip-path: inset(50%);
+    overflow: hidden;
+    width: 1px;
+    height: 1px;
+  }
+  .pitcher-profile-page .profile-season-switcher > div { width: 100%; gap: 4px; }
+  .pitcher-profile-page .profile-season-button { flex: 1; padding-inline: 4px; }
+  .pitcher-profile-page .profile-season-line { gap: 10px; padding-block: 10px; }
+  .pitcher-profile-page .profile-metric-grid { grid-template-columns: repeat(6,minmax(0, 1fr)); gap: 10px 0; }
+  .pitcher-profile-page .profile-metric-grid .metric-card { grid-column: span 2; padding-inline: 8px 0; gap: 3px; }
+  .pitcher-profile-page .profile-metric-grid .metric-card:nth-child(-n+2) { grid-column: span 3; }
+  .pitcher-profile-page .profile-metric-grid .metric-card:nth-child(2) { border: 0; }
+  .pitcher-profile-page .profile-metric-grid .metric-card:nth-child(3) { padding-left: 0; }
+  .pitcher-profile-page .profile-metric-grid .metric-card strong { font-size: 19px; }
+  .pitcher-profile-page .profile-metric-grid .metric-card span { font-size: 12px; }
+  .profile-mix-key { gap: 4px; }
+  .profile-mix-key span { font-size: 12px; gap: 3px; }
+  .profile-mix-key i { width: 7px; height: 7px; }
+  .pitcher-profile-page .profile-trend-panel--large .profile-trend-chart { height: 300px; }
+  .pitcher-profile-page .profile-trend-grid .chart-heading p { min-height: 2.8em; }
+  .profile-analysis-toolbar .profile-analysis-tabs { flex: 1 1 auto; justify-content: space-between; }
+  .profile-analysis-toolbar .profile-time-toggle[role="group"] { margin: 0 0 6px auto; }
+}
+@media (max-width: 380px) {
+  .profile-filter-panel .form-actions .secondary-button { font-size: 12px; padding-inline: 4px; }
+  .profile-arsenal .profile-arsenal-table :is(th,td) { padding-inline: 4px; font-size: 13px; }
+  .profile-usage { gap: 4px; }
+  .profile-reference dt { font-size: 12px; }
+  .profile-hero .profile-season-context { column-gap: 6px; }
+  .profile-mix-key { display: grid; grid-template-columns: repeat(4, auto); }
+}
+@media (forced-colors: active) {
+  .pitcher-profile-page :is([aria-pressed="true"], [aria-selected="true"]) { outline: 2px solid Highlight; outline-offset: -3px; }
+  .pitcher-profile-page :is(button, a, svg):focus-visible { outline: 2px solid CanvasText; outline-offset: 1px; }
+  .profile-mix-strip i, .profile-usage i, .profile-histogram > span i, .profile-rank-scale i {
+    forced-color-adjust: none;
+    background: CanvasText !important;
+    box-shadow: none;
+  }
+  .profile-mix-strip i:nth-child(even), .profile-rank-scale i { background: Highlight !important; }
+  .profile-mix-strip i + i { border-left: 1px solid Canvas; }
+  .profile-speed-line { forced-color-adjust: none; color: Highlight !important; box-shadow: 0 0 0 1px Canvas; }
+  .profile-median-line { forced-color-adjust: none; border-color: CanvasText; background: Canvas; }
+  .profile-rank-scale, .profile-usage > span { outline: 1px solid GrayText; }
+  .profile-axes text { fill: CanvasText; }
+  .profile-axes line { stroke: GrayText; }
+  .pitcher-profile-page :is(.profile-time-series-line, .profile-trend-line, .profile-time-key line) { stroke: CanvasText !important; }
+  .pitcher-profile-page .profile-trend-point { fill: CanvasText !important; stroke: Canvas; }
+  .pitcher-profile-page .profile-trend-guide, .pitcher-profile-page .profile-trend-point.is-active { stroke: Highlight; }
+  .profile-time-grid--arsenal :is(.profile-series:nth-last-child(3n+2) path, button:nth-last-child(3n+2) line) { stroke-dasharray: 7 4; }
+  .profile-time-grid--arsenal :is(.profile-series:nth-last-child(3n+3) path, button:nth-last-child(3n+3) line) { stroke-dasharray: 2 4; }
+}

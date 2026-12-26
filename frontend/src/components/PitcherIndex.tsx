@@ -3,6 +3,8 @@ import type { CachedPitcher } from "../api";
 import { displayPitcherName, matchingPitchers } from "../pitcherNames";
 import { countLabel } from "../text";
 import Icon from "./Icon";
+import ResearchLink from "./ResearchLink";
+import { Search, Star } from "lucide-react";
 
 type SortKey = "name" | "pitch_count" | "first_game_date" | "last_game_date";
 type Props = {
@@ -12,6 +14,7 @@ type Props = {
   pins: number[];
   onTogglePin: (id: number) => void;
   onOpen: (pitcher: CachedPitcher, view: "profile" | "explorer" | "compare") => void;
+  seasonAction?: (pitcher: CachedPitcher, season: string) => { href: string; onOpen: () => void };
 };
 const pinKey = "relay.pinnedPitchers";
 const PAGE_SIZE = 25;
@@ -33,7 +36,7 @@ export function usePitcherPins() {
   return { pins, togglePin };
 }
 
-export default function PitcherIndex({ pitchers, loading, unavailable, pins, onTogglePin, onOpen }: Props) {
+export default function PitcherIndex({ pitchers, loading, unavailable, pins, onTogglePin, onOpen, seasonAction }: Props) {
   const headingId = useId();
   const [query, setQuery] = useState("");
   const [onlyPinned, setOnlyPinned] = useState(false);
@@ -41,7 +44,18 @@ export default function PitcherIndex({ pitchers, loading, unavailable, pins, onT
   const [page, setPage] = useState(0);
   const [sort, setSort] = useState<{ key: SortKey; direction: 1 | -1 }>({ key: "name", direction: 1 });
   const pinIds = useMemo(() => new Set(pins), [pins]);
-  const totalPitchCount = useMemo(() => pitchers.reduce((total, pitcher) => total + pitcher.pitch_count, 0), [pitchers]);
+  // Both scales belong to the dataset, never the current page or search.
+  const { totalPitchCount, maxCount, years } = useMemo(() => {
+    const seasons = new Set<number>();
+    let totalPitchCount = 0;
+    let maxCount = 0;
+    for (const { pitch_count, seasons: available } of pitchers) {
+      totalPitchCount += pitch_count;
+      maxCount = Math.max(maxCount, pitch_count);
+      available?.forEach(year => seasons.add(year));
+    }
+    return { totalPitchCount, maxCount, years: [...seasons].sort((a, b) => a - b).slice(-6) };
+  }, [pitchers]);
   const pinnedCount = useMemo(() => pitchers.filter(pitcher => pinIds.has(pitcher.pitcher)).length, [pitchers, pinIds]);
   const rows = useMemo(() => matchingPitchers(pitchers, query).filter(pitcher => !onlyPinned || pinIds.has(pitcher.pitcher)).sort((a, b) => {
     if (sort.key === "pitch_count") return (a.pitch_count - b.pitch_count) * sort.direction;
@@ -79,7 +93,7 @@ export default function PitcherIndex({ pitchers, loading, unavailable, pins, onT
     <div className="research-section-heading">
       <div><h3 id={headingId}>Pitcher index</h3><span>{countLabel(pitchers.length, "pitcher")} / {countLabel(totalPitchCount, "pitch")} in dataset</span></div>
       <div className="index-controls">
-        <label className="index-search"><span className="sr-only">Find a pitcher</span><input type="search" placeholder="Find a pitcher" value={query} onChange={(event) => {
+        <label className="index-search"><Search aria-hidden="true" size={16} /><span className="sr-only">Find a pitcher</span><input type="search" placeholder="Find a pitcher" value={query} onChange={(event) => {
           setQuery(event.target.value);
           setPage(0);
         }} onKeyDown={(event) => {
@@ -106,12 +120,41 @@ export default function PitcherIndex({ pitchers, loading, unavailable, pins, onT
     </div> : null}
     <div className="table-wrap index-table-wrap">
       <table className={showCoverage ? "research-table index-table" : "research-table index-table index-table--compact"}>
-        <caption className="sr-only">Cached pitcher coverage. Pitch counts represent available data, not performance rankings.</caption>
-        <thead><tr><th className="pin-column"><span className="sr-only">Pinned</span></th>{heading("name", "Pitcher")}{heading("pitch_count", "Pitches")}{heading("first_game_date", "First game")}{heading("last_game_date", "Latest game")}<th className="index-actions-heading">Research</th></tr></thead>
+        <caption className="sr-only">Cached pitcher coverage. Pitch counts represent available data, not performance rankings. Bars are relative to the largest sample, {maxCount.toLocaleString()} pitches.</caption>
+        <thead><tr>
+          <th className="pin-column"><span className="sr-only">Pinned</span></th>
+          {heading("name", "Pitcher")}{heading("pitch_count", "Pitches")}
+          {seasonAction && years.length > 0 && <th className="index-seasons">Recent seasons</th>}
+          {heading("first_game_date", "First game")}{heading("last_game_date", "Latest game")}
+          <th className="index-actions-heading">Research</th>
+        </tr></thead>
         <tbody>{visibleRows.map((pitcher) => <tr key={pitcher.pitcher}>
-          <td className="pin-column"><input aria-label={`Pin ${displayName(pitcher.player_name)}`} type="checkbox" checked={pinIds.has(pitcher.pitcher)} onChange={() => onTogglePin(pitcher.pitcher)} /></td>
-          <th scope="row"><button className="player-link" title={`MLBAM ${pitcher.pitcher}`} onClick={() => onOpen(pitcher, "profile")} type="button">{displayName(pitcher.player_name)}</button></th>
-          <td className="numeric">{pitcher.pitch_count.toLocaleString()}</td><td className="numeric">{pitcher.first_game_date}</td><td className="numeric">{pitcher.last_game_date}</td>
+          <td className="pin-column">
+            <label className="index-pin" title={`${pinIds.has(pitcher.pitcher) ? "Unpin" : "Pin"} ${displayName(pitcher.player_name)}`}>
+              <input aria-label={`Pin ${displayName(pitcher.player_name)}`} type="checkbox" checked={pinIds.has(pitcher.pitcher)} onChange={() => onTogglePin(pitcher.pitcher)} />
+              <Star size={16} aria-hidden="true" />
+            </label>
+          </td>
+          <th scope="row">
+            <button className="player-link" title={`MLBAM ${pitcher.pitcher}`} onClick={() => onOpen(pitcher, "profile")} type="button">{displayName(pitcher.player_name)}</button>
+            {" "}<small className="index-phone-count">{countLabel(pitcher.pitch_count, "pitch")}</small>
+          </th>
+          <td className="numeric">
+            <div className="index-volume">
+              <span aria-hidden="true" title={`Largest sample: ${countLabel(maxCount, "pitch")}`}>
+                <i style={{ width: `${maxCount ? pitcher.pitch_count / maxCount * 100 : 0}%` }} />
+              </span>
+              {pitcher.pitch_count.toLocaleString()}
+            </div>
+          </td>
+          {seasonAction && years.length > 0 && <td className="index-seasons">
+            <div>{pitcher.seasons ? years.map(year => pitcher.seasons?.includes(year)
+              ? <ResearchLink key={year} {...seasonAction(pitcher, String(year))}
+                  aria-label={`${displayName(pitcher.player_name)}, ${year} profile`} title={`${displayName(pitcher.player_name)}, ${year}`}>{String(year).slice(-2)}</ResearchLink>
+              : <span key={year} title={`No data for ${year}`}>-</span>
+            ) : "Unknown"}</div>
+          </td>}
+          <td className="numeric">{pitcher.first_game_date}</td><td className="numeric">{pitcher.last_game_date}</td>
           <td className="index-row-actions"><button aria-label={`Explore ${displayName(pitcher.player_name)}`} onClick={() => onOpen(pitcher, "explorer")} type="button">Explore</button><button aria-label={`Compare ${displayName(pitcher.player_name)}`} onClick={() => onOpen(pitcher, "compare")} type="button">Compare</button></td>
         </tr>)}</tbody>
       </table>

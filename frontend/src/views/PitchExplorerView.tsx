@@ -10,12 +10,13 @@ import ResearchActions from "../components/ResearchActions";
 import type { BookmarkAction } from "../components/BookmarkButton";
 import ResearchTable from "../components/ResearchTable";
 import ResearchLink from "../components/ResearchLink";
-import type { PitchFilters, PitchResult } from "../api";
-import { formatPitchType, formatPitchTypeWithCode } from "../pitchTypes";
+import StartingPitchers from "../components/StartingPitchers";
+import type { CachedPitcher, DataQualityMetric, PitchArsenalSummary, PitchFilters, PitchResult } from "../api";
+import { formatPitchType, formatPitchTypeWithCode, pitchColor } from "../pitchTypes";
 import { countLabel, pitchSampleLabel } from "../text";
 import type { ExplorerLocationPanel, ExplorerTab, TeamScope } from "../routes";
 import { teamName } from "../teams";
-import { formatCoverageRate } from "../statcastLabels";
+import { armAngleQualityMessage, battedBallQualityMessage, formatCoverageRate } from "../statcastLabels";
 import { singlePitchSeason } from "../queryFilters";
 
 const tabs = [
@@ -28,8 +29,11 @@ const tabs = [
 type PitchExplorerViewContext = Record<string, any> & {
   activePitchFilterList: any[];
   appliedPitchRestrictions: Array<{ name: string; label: string; value: string }>;
-  arsenalSummary: any[];
-  dataQualityMetrics: any[];
+  arsenalSummary: PitchArsenalSummary[];
+  pitchers: CachedPitcher[];
+  pins: number[];
+  openLatest: (pitcher: CachedPitcher) => void;
+  dataQualityMetrics: DataQualityMetric[];
   dataQualityPitchCount: number;
   noResultsDiagnostics: Array<{
     label: string;
@@ -227,23 +231,6 @@ function PitchExplorerView({ hidden, context }: PitchExplorerViewProps) {
     );
   }
 
-  function qualityMetric(key: string) {
-    return dataQualityMetrics.find((metric) => metric.key === key);
-  }
-
-  function movementQualityNote() {
-    const armAngle = qualityMetric("arm_angle");
-    if (!armAngle || armAngle.denominator_count === 0 || armAngle.missing_count === 0) return null;
-    if ((armAngle.available_rate ?? 1) >= 0.95 && armAngle.missing_count < 10) return null;
-
-    return (
-      <div className="contextual-quality-note">
-        Arm angle is available for {armAngle.available_count} of {countLabel(armAngle.denominator_count, "matching pitch")};
-        arm-slot references may be incomplete.
-      </div>
-    );
-  }
-
   function usesContactContext() {
     return (
       heatmapMode === "hard_contact" ||
@@ -253,27 +240,8 @@ function PitchExplorerView({ hidden, context }: PitchExplorerViewProps) {
     );
   }
 
-  function battedBallQualityNote() {
-    if (!usesContactContext()) return null;
-
-    const battedBall = qualityMetric("batted_ball");
-    if (!battedBall) return null;
-    if (battedBall.denominator_count === 0) {
-      return (
-        <div className="contextual-quality-note">
-          No balls in play matched these filters, so batted-ball metrics are unavailable.
-        </div>
-      );
-    }
-    if ((battedBall.available_rate ?? 1) >= 0.9 && battedBall.denominator_count >= 20) return null;
-
-    return (
-      <div className="contextual-quality-note">
-        Batted-ball metrics are based on {battedBall.available_count} of{" "}
-        {countLabel(battedBall.denominator_count, "ball in play", "balls in play")} for these filters.
-      </div>
-    );
-  }
+  const contactNote = usesContactContext() && battedBallQualityMessage(dataQualityMetrics);
+  const armNote = armAngleQualityMessage(dataQualityMetrics);
 
   function batterSideLabel(value: string) {
     if (value === "L") return "vs LHH";
@@ -317,25 +285,23 @@ function PitchExplorerView({ hidden, context }: PitchExplorerViewProps) {
       formatPersonName(resultFilters.pitcher_name) ||
       "Selected pitcher";
 
-    return [
-      pitcher,
-      timeScopeLabel(),
-      pitchScopeLabel(),
-      batterSideLabel(resultFilters.batter_hand ?? ""),
-      countLabel(totalResultCount, "pitch"),
-    ].join(" | ");
+    return <>
+      <b>{pitcher} | {timeScopeLabel()}</b>
+      <span>{pitchScopeLabel()} &middot; {batterSideLabel(resultFilters.batter_hand ?? "")}</span>
+      <span>{countLabel(totalResultCount, "pitch")}</span>
+    </>;
   }
 
+  const choosingPitcher = !appliedFilters && !selectedExplorerPitcher() && !resolvableExplorerPitcher();
   return (
       <section
-        className="page-section"
+        className="page-section explorer-view"
         aria-labelledby="pitch-explorer-title"
         hidden={hidden}
       >
         <div className="section-heading section-heading--share">
           <h2 id="pitch-explorer-title">Pitch Explorer</h2>
           <ResearchActions href={shareHref} bookmark={bookmark} />
-          <p>Statcast pitch locations, movement, and outcomes.</p>
         </div>
 
         {lastAppliedQuery ? (
@@ -348,7 +314,7 @@ function PitchExplorerView({ hidden, context }: PitchExplorerViewProps) {
         {hasSearchResults ? (
           <div className="collapsed-search-bar explorer-search-bar">
             <div>
-              <span>Applied Search</span>
+              <span className="sr-only">Applied Search</span>
               <strong>{resultFilters.team ? <>
                 {resultSeason ? <TeamLink className="scope-team-link" scope={{ team: resultFilters.team, season: resultSeason }}
                   onOpen={context.openTeamSeason}>{resultFilters.season ? resultTeamName : `${resultTeamName} (${resultSeason} season)`}</TeamLink> : resultTeamName}{" | "}
@@ -396,15 +362,15 @@ function PitchExplorerView({ hidden, context }: PitchExplorerViewProps) {
               {formatDate(selectedExplorerPitcher()?.last_game_date)}
             </div>
           ) : null}
-          <section className="filter-group">
-            <h3>Pitcher & Season</h3>
+          <section className="filter-group explorer-identity">
+            <h3 className="sr-only">Pitcher & Season</h3>
             <div className="filter-grid explorer-pitcher-grid">
               {renderPitchFilterField(pitchField("pitcher_name"))}
               {renderPitchFilterField(pitchField("season"))}
             </div>
           </section>
 
-          <section className="filter-group">
+          <section className="filter-group explorer-window" hidden={choosingPitcher}>
             <h3>Time Window</h3>
             <div className="filter-grid explorer-time-grid">
               {renderPitchFilterField(pitchField("single_game"))}
@@ -413,7 +379,7 @@ function PitchExplorerView({ hidden, context }: PitchExplorerViewProps) {
             </div>
           </section>
 
-          <section className="filter-group">
+          <section className="filter-group explorer-filters" hidden={choosingPitcher}>
             <h3>Pitch Filters</h3>
             <div className="filter-grid explorer-pitch-grid">
               {[
@@ -459,7 +425,7 @@ function PitchExplorerView({ hidden, context }: PitchExplorerViewProps) {
               ))}
             </div>
           ) : null}
-          <div className="form-actions">
+          <div className="form-actions" hidden={choosingPitcher && !context.filters.pitcher_name && !activePitchFilterList.length}>
             <button
               className="search-button"
               disabled={isSearching || !resolvableExplorerPitcher()}
@@ -536,6 +502,7 @@ function PitchExplorerView({ hidden, context }: PitchExplorerViewProps) {
                 <span>{countLabel(arsenalStatus.data.pitch_count, "matching pitch")}</span>
                 <button
                   aria-label={collapsedSections.arsenal ? "Expand arsenal summary" : "Collapse arsenal summary"}
+                  aria-expanded={!collapsedSections.arsenal}
                   className="disclosure-button"
                   onClick={() => toggleSection("arsenal")}
                   title={collapsedSections.arsenal ? "Expand" : "Collapse"}
@@ -546,9 +513,9 @@ function PitchExplorerView({ hidden, context }: PitchExplorerViewProps) {
               </div>
             </div>
             <div className="table-wrap compact-table-wrap" role="region" aria-label="Arsenal summary metrics" tabIndex={0} hidden={collapsedSections.arsenal}>
-              <table className="mini-table">
+              <table className="mini-table" role="table">
                 <thead>
-                  <tr>
+                  <tr role="row">
                     <th>Pitch</th>
                     <th title="Number of matching pitches of this type.">Count</th>
                     <th title="Pitches of this type divided by all matching pitches, independent of the display limit.">Usage</th>
@@ -556,18 +523,27 @@ function PitchExplorerView({ hidden, context }: PitchExplorerViewProps) {
                     <th title="Average release spin rate in revolutions per minute among pitches with spin data.">Spin (rpm)</th>
                     <th title="Average induced vertical break relative to a gravity-only trajectory, in inches.">IVB (in)</th>
                     <th title="Average horizontal break in inches, pitcher-view: HB = -12 x Statcast pfx_x.">HB (in)</th>
+                    <th title="Whiffs divided by pitches of this type, not swings.">Whiffs / pitch</th>
+                    <th title="Zone pitches divided by located pitches of this type.">Zone rate</th>
                   </tr>
                 </thead>
                 <tbody>
                   {arsenalSummary.map((pitch) => (
-                    <tr key={pitch.pitch_type}>
-                      <td>{formatPitchType(pitch.pitch_type)}</td>
-                      <td>{pitch.count}</td>
-                      <td>{formatRate(pitch.count / arsenalStatus.data.pitch_count)}</td>
-                      <td>{formatNumber(pitch.velocity)}</td>
-                      <td>{formatNumber(pitch.spin, 0)}</td>
-                      <td>{formatNumber(pitch.ivb)}</td>
-                      <td>{formatNumber(pitch.hb)}</td>
+                    <tr role="row" key={pitch.pitch_type}>
+                      <th scope="row"><span className="explorer-pitch" style={{ borderColor: pitchColor(pitch.pitch_type) }}>{formatPitchType(pitch.pitch_type)}</span></th>
+                      <td><span className="arsenal-label" aria-hidden="true">Count</span>{pitch.count.toLocaleString()}</td>
+                      <td><span className="arsenal-label" aria-hidden="true">Usage</span>
+                        <div className="explorer-share">
+                        <span aria-hidden="true"><i style={{ background: pitchColor(pitch.pitch_type), width: `${pitch.count / arsenalStatus.data.pitch_count * 100}%` }} /></span>
+                        {formatRate(pitch.count / arsenalStatus.data.pitch_count)}
+                        </div>
+                      </td>
+                      <td><span className="arsenal-label" aria-hidden="true">Velo (mph)</span>{formatNumber(pitch.velocity)}</td>
+                      <td><span className="arsenal-label" aria-hidden="true">Spin (rpm)</span>{formatNumber(pitch.spin, 0)}</td>
+                      <td><span className="arsenal-label" aria-hidden="true">IVB (in)</span>{formatNumber(pitch.ivb)}</td>
+                      <td><span className="arsenal-label" aria-hidden="true">HB (in)</span>{formatNumber(pitch.hb)}</td>
+                      <td><span className="arsenal-label" aria-hidden="true">Whiff/pitch</span>{formatRate(pitch.count ? pitch.whiffs / pitch.count : null)}</td>
+                      <td><span className="arsenal-label" aria-hidden="true">Zone rate</span>{formatRate(pitch.located_count ? pitch.zone_count / pitch.located_count : null)}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -591,9 +567,9 @@ function PitchExplorerView({ hidden, context }: PitchExplorerViewProps) {
                 </p>
               </div>
               <div className="section-actions">
-                <span>All matching pitches</span>
                 <button
                   aria-label={collapsedSections.dataQuality ? "Expand data quality" : "Collapse data quality"}
+                  aria-expanded={!collapsedSections.dataQuality}
                   className="disclosure-button"
                   onClick={() => toggleSection("dataQuality")}
                   title={collapsedSections.dataQuality ? "Expand" : "Collapse"}
@@ -635,7 +611,7 @@ function PitchExplorerView({ hidden, context }: PitchExplorerViewProps) {
                   : countLabel(resultCount, "pitch")}
               </strong>
             </div>
-            {battedBallQualityNote()}
+            {contactNote && <div className="contextual-quality-note">{contactNote}</div>}
           </div>
         ) : null}
 
@@ -659,13 +635,10 @@ function PitchExplorerView({ hidden, context }: PitchExplorerViewProps) {
         ) : null}
         </section>
         {!waitingForLinkedPitcher && !appliedFilters && !isSearching && !searchError ? (
-            <div className="empty-state">
-              <p>
-                {selectedExplorerPitcher()
-                    ? "Run a search to see cached Statcast pitches."
-                    : "Choose a pitcher to begin exploring cached Statcast pitches."}
-              </p>
-            </div>
+          choosingPitcher ? <>
+            <p className="inline-note">Choose a pitcher to begin exploring cached Statcast pitches.</p>
+            {!context.filters.pitcher_name && <StartingPitchers pitchers={context.pitchers} pins={context.pins} onPick={context.openLatest} />}
+          </> : null
         ) : null}
         <section className="explorer-tabpanel explorer-locations" id="explorer-panel-locations" role="tabpanel"
           aria-labelledby="explorer-tab-locations" hidden={!hasSearchResults || explorerTab !== "locations"} tabIndex={0}>
@@ -679,7 +652,7 @@ function PitchExplorerView({ hidden, context }: PitchExplorerViewProps) {
           ))}
         </nav>
         <div className="focus-scroll-target" id="relay-pitch-heatmap" tabIndex={-1} role="group" aria-label="Pitch heatmap panel">
-          {heatmapMode === "hard_contact" ? battedBallQualityNote() : null}
+          {heatmapMode === "hard_contact" && contactNote && <div className="contextual-quality-note">{contactNote}</div>}
           <PitchHeatmap
             heatmap={heatmap}
             mode={heatmapMode}
@@ -706,7 +679,7 @@ function PitchExplorerView({ hidden, context }: PitchExplorerViewProps) {
           aria-labelledby="explorer-tab-movement" hidden={!hasSearchResults || explorerTab !== "movement"} tabIndex={0}>
         {hasSearchResults && explorerTab === "movement" ? (
         <div className="focus-scroll-target" id="relay-movement">
-          {movementQualityNote()}
+          {armNote && <div className="contextual-quality-note">{armNote}</div>}
           <MovementChart pitches={results} sampleLabel={sampleLabel} />
         </div>
         ) : null}

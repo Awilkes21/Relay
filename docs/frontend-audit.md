@@ -62,7 +62,7 @@ Reviewed all seven states side by side before this checkpoint and recaptured the
 
 | View | Outcome and next worthwhile check |
 | --- | --- |
-| Home | Pagination limits the index to 25 rendered rows without narrowing the search or sort. The 1,212-row browser fixture dropped from 4,848 row controls to 100; the real 12-pitcher demo has no pager. |
+| Home | Pagination limits the index to 25 rendered rows without narrowing the search or sort. The 1,212-row browser fixture dropped from 4,848 row controls to 100. The expanded 466-pitcher demo uses 19 pages in Home and Data Coverage; team coverage shows all 30 clubs. |
 | Pitcher Profile | Rate explanations use the same definitions as Compare and Teams. Next compare first-season and partial-season readiness against the normal loaded case. |
 | Explorer | Completeness uses the same one-decimal precision and near-zero thresholds as Data Coverage. Next check elapsed time and user feedback across a deliberately slow edit-and-apply workflow. |
 | Compare | Sample and rate notes now explain each denominator without relying on hover. Next compare the empty, loading and loaded comparison setup at phone width. |
@@ -125,5 +125,10 @@ npm.cmd run test:visual
 $env:PALETTE_OUTPUT = 'test-results/palette-audit'
 node scripts/compare-palettes.mjs
 ```
+
+Open `test-results/palette-audit/index.html` to compare the current palette
+with the color studies in `scripts/palettes.css`. Each pair uses the same
+data and viewport. The overrides run only in the capture browser; they do
+not change the palette in the compiled application.
 
 To rerun native 200% zoom, use `node scripts/audit-browser-zoom.mjs` for Chrome. For Firefox, set `$env:ZOOM_BROWSER='firefox'` and use the same script with a Node version that includes `node:sqlite` and Playwright's Firefox installed (`npx.cmd playwright install firefox`). Firefox uses a newly created test profile under the ignored output directory, leaving the normal browser profile untouched. On this Windows machine the content process needed to run outside the command sandbox.
