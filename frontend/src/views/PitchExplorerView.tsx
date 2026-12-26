@@ -263,11 +263,10 @@ function PitchExplorerView({ hidden, context }: PitchExplorerViewProps) {
   }
 
   function timeScopeLabel() {
-    const { single_game, season, start_date, end_date } = resultFilters;
-    if (single_game) return formatDate(single_game);
+    const { season, start_date, end_date, game_pk } = resultFilters;
     let dates = "";
     if (start_date && end_date) {
-      dates = start_date === end_date ? formatDate(start_date) : `${formatDate(start_date)} - ${formatDate(end_date)}`;
+      dates = start_date === end_date ? formatDate(start_date) + (game_pk ? ` #${game_pk}` : "") : `${formatDate(start_date)} - ${formatDate(end_date)}`;
     } else if (start_date) {
       dates = `Since ${formatDate(start_date)}`;
     } else if (end_date) {

@@ -12,6 +12,7 @@ test('club search retains the season denominator and sorts per game with unavail
   await search.fill('Toronto');
   await expect(page.getByText('530 cached pitches')).toBeVisible();
   const table = page.getByRole('table', { name: 'Pitching coverage by club in 2025' });
+  await expect(table).toHaveAccessibleDescription('Selected pitchers only, not full rosters or team totals.');
   await expect(table.locator('tbody tr')).toHaveCount(1);
   expect(await table.locator('.ledger-track i').evaluate(bar => bar.style.width)).toBe('25%');
   await search.clear();
@@ -44,6 +45,7 @@ test('club and pitcher rows show rates and only pitch types show velocity and sp
   } }));
   await page.goto('/?view=teams&team=TOR&season=2025');
   const summary = page.locator('.team-summary');
+  await expect(summary).toHaveAccessibleDescription('Selected pitchers only, not full rosters or team totals.');
   await expect(summary.locator('div').filter({ hasText: 'Zone rate' }).locator('dd')).toHaveText('42.5%');
   await expect(summary).not.toContainText(/velocity|mph|rpm/i);
   const pitchers = page.locator('.team-pitchers');

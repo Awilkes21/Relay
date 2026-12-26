@@ -54,6 +54,10 @@ export function heatmapModeLabel(mode: HeatmapMode) {
   return heatmapModes.find(item => item.value === mode)?.label ?? "All Pitches";
 }
 
+function mapBounds({ domain }: PitchHeatmapResponse) {
+  return `Map bounds: ${-domain.x_max} to ${-domain.x_min} ft across, ${domain.z_min} to ${domain.z_max} ft high.`;
+}
+
 const width = 560;
 const height = 460;
 const padding = 46;
@@ -132,7 +136,7 @@ export function HeatmapLegend({ peak, paired = false }: { peak: number; paired?:
   if (!peak) return null;
   return <div className="heatmap-legend paired-heatmap-legend" role="group"
     aria-label={paired ? "Shared color scale for both periods" : "Heatmap color scale"}
-    title="The color at each point is weighted by nearby pitches as a share of all located pitches in the map.">
+    title="Color shows the smoothed share of pitches within each map's bounds.">
     <span>Smoothed share</span><span>0%</span><span className="heatmap-gradient" aria-hidden="true" />
     <span>{(peak * 100).toFixed(1)}%</span>
   </div>;
@@ -561,22 +565,24 @@ function PitchHeatmap({
   }
 
   return (
-    <section className="chart-panel" aria-labelledby={titleId} onKeyDown={event => {
+    <section className="chart-panel" aria-labelledby={titleId} aria-describedby={`${titleId}-count`} onKeyDown={event => {
       if (event.key !== "Escape" || event.defaultPrevented || (!selectionCircle && !brushInteraction)) return;
       event.preventDefault();
       setSelectionCircle(null);
       cancelSelection();
       overlayRef.current?.focus({ preventScroll: true });
     }}>
-      <div className="chart-heading collapsible-heading">
+      <div className="chart-heading collapsible-heading location-chart-heading">
         <div>
           <h3 id={titleId}>{title}</h3>
           {subtitle ? <p>{subtitle}</p> : null}
         </div>
         <div className="section-actions">
-          <span>
-            {heatmap ? `${countLabel(heatmap.total_count, "located pitch")}${onModeChange ? ` | ${modeLabel.toLowerCase()}` : ""}` :
-              isLoading ? "Loading..." : error ? "Unavailable" : "Not loaded"}
+          <span id={`${titleId}-count`}>
+            {heatmap ? <>
+              <strong>In bounds:</strong> {countLabel(heatmap.total_count, "located pitch")}
+              {onModeChange && mode !== "all" ? ` | ${modeLabel.toLowerCase()}` : null}
+            </> : isLoading ? "Loading..." : error ? "Unavailable" : "Not loaded"}
           </span>
           {collapsible ? (
             <button
@@ -608,6 +614,7 @@ function PitchHeatmap({
         <div><dt>Tracked exit velocity</dt><dd>{mapSummary.averageExitVelocity.count === null
           ? "-" : countLabel(mapSummary.averageExitVelocity.count, "pitch")}</dd></div>
       </dl>}
+      {onModeChange && heatmap && <p className="heatmap-bounds">{mapBounds(heatmap)}</p>}
       {onModeChange && isLoading && requestedMode ? <p className="heatmap-request-note" role="status">{heatmapRequestMessage(mode, requestedMode, Boolean(heatmap), true)}</p> : null}
       {error ? <div className="explorer-panel-status heatmap-request-note">
         <p role="status">{requestedMode ? `${heatmapRequestMessage(mode, requestedMode, Boolean(heatmap), false)} ` : ""}{error}</p>
@@ -703,24 +710,24 @@ function PitchHeatmap({
                 width={scaleX(zoneRight, heatmap) - scaleX(zoneLeft, heatmap)}
                 height={scaleZ(zoneBottom, heatmap) - scaleZ(zoneTop, heatmap)}
               />
-              <text className="plot-label heatmap-side-label" x={padding} y={height - 14}>
+              <text className="plot-label heatmap-side-label" x={padding} y={height - padding / 2}>
                 {sideLabels.left}
               </text>
               <text
                 className="plot-label heatmap-side-label heatmap-side-label--right"
                 x={width - padding}
-                y={height - 14}
+                y={height - padding / 2}
               >
                 {sideLabels.right}
               </text>
             </svg>
           </div>
-      </div> : heatmap ? <p className="chart-empty" role="status">No located pitches for this heatmap.</p> :
+      </div> : heatmap ? <p className="empty-state" role="status">No located pitches for this heatmap.</p> :
         isLoading ? <div className="heatmap-placeholder" aria-hidden="true" /> : null}
 
       <span className="sr-only" id={`${titleId}-brush-instructions`}>Enter starts a region selection. Arrow keys move it. Plus and minus resize it. Escape clears it.</span>
       <span className="sr-only" role="status" aria-atomic="true">{selectionCircle ?
-        `${countLabel(selectedSummary.pitchCount, "pitch")} in the selected region, ${formatRate(selectedSummary.share)} of the map.` : ""}</span>
+        `${countLabel(selectedSummary.pitchCount, "pitch")} in the selected region, ${formatRate(selectedSummary.share)} of pitches within map bounds.` : ""}</span>
       {selectionCircle ? (
         <section className="heatmap-selection-panel" aria-label="Selected heatmap area">
           <header>
@@ -735,7 +742,7 @@ function PitchHeatmap({
           </header>
           {hasSelectedPitches ? (
             <dl>
-              <div><dt>Share of map</dt><dd>{formatRate(selectedSummary.share)}</dd></div>
+              <div><dt>Share of mapped pitches</dt><dd>{formatRate(selectedSummary.share)}</dd></div>
               <div><dt>Top pitch</dt><dd>{selectedSummary.topPitchType ? `${formatPitchType(selectedSummary.topPitchType)} (${formatRate(selectedSummary.topPitchShare)})` : "-"}</dd></div>
               {selectedSummary.averageVelocity !== null && <div><dt>Avg velocity</dt><dd>{formatNumber(selectedSummary.averageVelocity)} mph</dd></div>}
               <div><dt>Avg exit velocity</dt><dd>

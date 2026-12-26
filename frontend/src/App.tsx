@@ -1,6 +1,6 @@
 import { createComparisonOptionsLoader, useComparisonOptions } from "./useComparisonOptions";
 import { useExplorerPanels } from "./useExplorerPanels";
-import { samePitchFilters, singlePitchSeason, skillArgsToCompareFilters, skillArgsToPitchFilters } from "./queryFilters";
+import { countValue, gameOptions, gameValue, samePitchFilters, singlePitchSeason, skillArgsToCompareFilters, skillArgsToPitchFilters } from "./queryFilters";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import ResearchLoadBoundary from "./components/ResearchLoadBoundary";
 import { loadView } from "./components/loadView";
@@ -47,7 +47,7 @@ import Icon from "./components/Icon";
 import PitcherCombobox from "./components/PitcherCombobox";
 import PitcherIndex, { usePitcherPins } from "./components/PitcherIndex";
 import ResearchLink from "./components/ResearchLink";
-import { ArrowRight, Search } from "lucide-react";
+import { ArrowRight, MessageSquareText } from "lucide-react";
 import Methodology from "./components/Methodology";
 import NoResultsSuggestions, { type NoResultsSuggestion } from "./components/NoResultsSuggestions";
 import { formatPitchType, formatPitchTypeWithCode } from "./pitchTypes";
@@ -121,6 +121,7 @@ type HomeHeatmapRequest = {
   error?: string;
 };
 type StoredQuery = {
+  version?: number;
   id: string;
   query: string;
   skill: RelaySkillCall["skill"];
@@ -133,7 +134,6 @@ type StoredQuery = {
   outcome?: QueryOutcome;
 };
 type DemoQuery = {
-  label: string;
   query: string;
   detail: string;
 };
@@ -635,9 +635,10 @@ function App() {
   const [statusText, setStatusText] = useState("Checking backend...");
   const [connectionAttempt, setConnectionAttempt] = useState(0);
   const [activeView, setActiveView] = useState<ActiveView>(initialRoute.activeView);
-  const [theme, setTheme] = useState<ThemeMode>(() =>
-    window.localStorage.getItem("relay.theme") === "dark" ? "dark" : "light",
-  );
+  const [theme, setTheme] = useState<ThemeMode>(() => {
+    try { return window.localStorage.getItem("relay.theme") === "dark" ? "dark" : "light"; }
+    catch { return "light"; }
+  });
   const [filters, setFilters] = useState<PitchFilters>(initialRoute.pitchFilters);
   const [explorerTab, setExplorerTab] = useState<ExplorerTab>(initialRoute.explorerTab);
   const [explorerLocationPanel, setExplorerLocationPanel] = useState(initialRoute.explorerLocationPanel);
@@ -724,7 +725,7 @@ function App() {
   const [isParsingQuery, setIsParsingQuery] = useState(false);
   const [askError, setAskError] = useState<string | null>(null);
   const [askNotice, setAskNotice] = useState<string | null>(null);
-  const [lastAppliedQuery, setLastAppliedQuery] = useState("");
+  const [appliedQuestion, setAppliedQuestion] = useState<{ view: "explorer" | "compare"; query: string } | null>(null);
   const [explorerFocus, setExplorerFocus] = useState<QueryFocusTarget | null>(null);
   const [compareFocus, setCompareFocus] = useState<QueryFocusTarget | null>(null);
   const [homeAnswers, setHomeAnswers] = useState<HomeAnswer[]>([]);
@@ -827,7 +828,7 @@ function App() {
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
-    window.localStorage.setItem("relay.theme", theme);
+    try { window.localStorage.setItem("relay.theme", theme); } catch { /* Session-only theme. */ }
 
     const timeoutId = window.setTimeout(() => {
       window.dispatchEvent(new CustomEvent("relay-theme-change"));
@@ -932,7 +933,7 @@ function App() {
   useEffect(() => {
     if (!pendingRoute || !pitcherIndexReady) return;
     setPendingRoute(null);
-    setLastAppliedQuery("");
+    setAppliedQuestion(null);
     setExplorerFocus(null);
     setCompareFocus(null);
     loadLinkedResearch(pendingRoute);
@@ -945,7 +946,7 @@ function App() {
         pitcher_id: route.profilePitcherId,
         pitcher_name: route.profilePitcherName,
       }));
-      if (match) void loadPitcherProfileForPitcher(match, route.profileSeason);
+      if (match) void loadPitcherProfileForPitcher(match, route.profileSeason, route.profilePitchType);
       else setProfileError(missingPitcher);
     } else if (route.activeView === "explorer" && route.hasPitchFilters) {
       const scope = completePitcherName(route.pitchFilters);
@@ -1012,9 +1013,12 @@ function App() {
         pitcher_id: String(explorerOptionPitcherId),
         season: filters.season,
         team: filters.team,
+        game_pk: filters.game_pk,
         start_date: filters.start_date,
         end_date: filters.end_date,
         pitch_type: filters.pitch_type,
+        pitch_type_group: filters.pitch_type_group,
+        count_group: filters.count_group,
         balls: filters.balls,
         strikes: filters.strikes,
         batter_hand: filters.batter_hand,
@@ -1040,9 +1044,12 @@ function App() {
     explorerOptionPitcherId,
     filters.season,
     filters.team,
+    filters.game_pk,
     filters.start_date,
     filters.end_date,
     filters.pitch_type,
+    filters.pitch_type_group,
+    filters.count_group,
     filters.balls,
     filters.strikes,
     filters.batter_hand,
@@ -1125,7 +1132,7 @@ function App() {
   }
 
   function resolvableProfilePitcher() {
-    return selectedProfilePitcher() ?? bestPitcherNameMatch(profilePitcherName);
+    return selectedProfilePitcher() ?? (!profilePitcherId ? bestPitcherNameMatch(profilePitcherName) : null);
   }
 
   function profileSeasonOptions(pitcher = resolvableProfilePitcher()) {
@@ -1278,6 +1285,7 @@ function App() {
           ...baseFilters,
           season,
           single_game: "",
+          game_pk: "",
           start_date: "",
           end_date: "",
         },
@@ -1307,7 +1315,7 @@ function App() {
       });
     }
 
-    if (searchFilters.single_game || searchFilters.start_date || searchFilters.end_date) {
+    if (searchFilters.game_pk || searchFilters.single_game || searchFilters.start_date || searchFilters.end_date) {
       addSuggestion(
         "clear-date",
         "Broaden the dates",
@@ -1316,6 +1324,7 @@ function App() {
         {
           ...baseFilters,
           single_game: "",
+          game_pk: "",
           start_date: "",
           end_date: "",
         },
@@ -1537,6 +1546,8 @@ function App() {
       pitch_type: "Pitch Type",
       pitch_type_group: "Pitch Family",
       season: "Season",
+      start_date: "From",
+      end_date: "To",
       balls: "Balls",
       strikes: "Strikes",
       min_velocity: "Min Velo",
@@ -1609,10 +1620,10 @@ function App() {
     return stringValue;
   }
 
-  async function handleAskRelay(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const query = askQuery.trim();
+  async function askRelay(text: string) {
+    const query = text.trim();
     if (!query || isParsingQuery) return;
+    setAskQuery(query);
     setShowExamples(false);
     const navigationAtSubmit = navigationVersion.current;
     const focusOrigin = document.activeElement;
@@ -1656,6 +1667,7 @@ function App() {
           : "explorer";
     return {
       id: crypto.randomUUID(),
+      version: 2,
       query,
       skill: call.skill,
       args: call.args,
@@ -1715,7 +1727,7 @@ function App() {
   function removeSavedQuery(queryId: string) {
     setSavedQueries((current) => {
       const next = current.filter((query) => query.id !== queryId);
-      window.localStorage.setItem(SAVED_QUERIES_STORAGE_KEY, JSON.stringify(next));
+      try { window.localStorage.setItem(SAVED_QUERIES_STORAGE_KEY, JSON.stringify(next)); } catch { /* Session only. */ }
       return next;
     });
   }
@@ -1732,7 +1744,8 @@ function App() {
 
     setIsParsingQuery(true);
     try {
-      const nextSkillCall = query.args ? {
+      // Older saved parses may have dropped a date or resolved the wrong pitcher.
+      const nextSkillCall = query.version === 2 && query.args ? {
         skill: query.skill,
         args: query.args,
         warnings: query.warnings ?? [],
@@ -1977,7 +1990,11 @@ function App() {
     }
 
     const preserveResult = !newScope && hasCompletedPitchSearch && appliedPitchFilters !== null;
-    if (!preserveResult) resetExplorerResults();
+    if (!preserveResult) {
+      resetExplorerResults();
+      setAppliedPitchFilters(completedFilters);
+      setHeatmapMode(mode);
+    }
     pitchSearchRequest.current?.abort();
     const controller = new AbortController();
     pitchSearchRequest.current = controller;
@@ -2033,7 +2050,7 @@ function App() {
   }
 
   function applyNoResultsSuggestion(suggestion: NoResultsSuggestion) {
-    setLastAppliedQuery("");
+    setAppliedQuestion(null);
     void runPitchSearch(suggestion.filters, heatmapMode);
   }
 
@@ -2173,7 +2190,6 @@ function App() {
         pitcherName: typeof call.args.pitcher_name === "string" ? call.args.pitcher_name : "",
         season: call.args.season ? String(call.args.season) : "",
         pitchType: call.args.pitch_type ? String(call.args.pitch_type) : "",
-        appliedQuery: queryText,
       });
 
       if (opened) {
@@ -2197,7 +2213,7 @@ function App() {
         ...skillArgsToCompareFilters(call.args),
       });
       if (!shouldFocusAnswer) {
-        setLastAppliedQuery(queryText);
+        setAppliedQuestion({ view: "compare", query: queryText });
         invalidateComparison();
         setAppliedCompareFilters(null);
         setCompareFilters(scopedFilters);
@@ -2206,6 +2222,7 @@ function App() {
       const datasetSignal = cacheRequest.current?.signal;
       const stillCurrent = () => !datasetSignal?.aborted && (shouldFocusAnswer || scopeId === compareSearchRequestId.current);
       const finishComparison = async (filters: CompareFilters) => {
+        if (!shouldFocusAnswer) setAppliedCompareFilters(filters);
         const snapshot = shouldFocusAnswer
           ? await loadHomeCompareAnswer(filters, focus)
           : await runCompareSearch(filters, "all", { ...defaultComparePresentation, section: target });
@@ -2295,7 +2312,8 @@ function App() {
     }
 
     const explorerTarget = focus || (call.skill === "get_pitch_heatmap" ? "heatmap" : "");
-    const shouldFocusAnswer = Boolean(explorerTarget) && !options.openFullPage;
+    // The arsenal lives in Explorer and is computed over all matches, not the pitch sample.
+    const shouldFocusAnswer = Boolean(explorerTarget) && explorerTarget !== "arsenal" && !options.openFullPage;
     const nextHeatmapMode = call.args.mode &&
       ["all", "whiffs", "hard_contact", "in_zone"].includes(String(call.args.mode))
         ? (String(call.args.mode) as HeatmapMode)
@@ -2317,10 +2335,12 @@ function App() {
     }
 
     navigateToView("explorer");
+    setAppliedQuestion(null);
+    setExplorerLocationPanel(explorerLocationPanelForTarget(explorerTarget));
     setExplorerTab(explorerTabForTarget(explorerTarget));
-    const total = await runPitchSearch(nextFilters, nextHeatmapMode);
+    const total = await runPitchSearch(nextFilters, nextHeatmapMode, { newScope: true });
     if (total === null) return "not_loaded";
-    setLastAppliedQuery(queryText);
+    setAppliedQuestion({ view: "explorer", query: queryText });
     triggerExplorerFocus(explorerTarget);
     if (total === 0) return "no_matches";
   }
@@ -2341,66 +2361,36 @@ function App() {
   }
 
   function updateFilter(name: keyof PitchFilters, value: string) {
-    const [balls, strikes] = value.split("-");
+    if (name === "pitcher_name") {
+      changeExplorerPitcher(value);
+      return;
+    }
+    const [date, gameId = ""] = value.split("#");
+    const [balls, strikes] = value.includes("-") ? value.split("-") : ["", ""];
     setFilters((currentFilters) => ({
       ...currentFilters,
       [name]: value,
-      ...(name === "pitcher_name"
-        ? {
-            pitcher_id: "",
-            season: "",
-            single_game: "",
-            start_date: "",
-            end_date: "",
-            pitch_type: "",
-            pitch_type_group: "",
-            count: "",
-            balls: "",
-            strikes: "",
-            min_velocity: "",
-            max_velocity: "",
-            batter_hand: "",
-            description: "",
-            events: "",
-            base_state: "",
-            count_group: "",
-            location_filter: "",
-          }
-        : {}),
-      ...(name === "single_game" ? { start_date: value, end_date: value } : {}),
-      ...(name === "start_date" || name === "end_date" ? { single_game: "" } : {}),
+      ...(name === "single_game" ? { single_game: date, game_pk: gameId, start_date: date, end_date: date } : {}),
+      ...(name === "start_date" || name === "end_date" ? { single_game: "", game_pk: "" } : {}),
+      ...(name === "season" && value ? { single_game: "", game_pk: "", start_date: "", end_date: "" } : {}),
+      ...(name === "pitch_type" ? { pitch_type_group: "" } : {}),
       ...(name === "count"
         ? {
-            balls: value ? balls : "",
-            strikes: value ? strikes : "",
-            count_group: "",
+            count: balls && strikes ? value : "",
+            balls, strikes,
+            count_group: value.includes("-") ? "" : value,
           }
         : {}),
     }));
   }
 
-  function selectExplorerPitcher(pitcher: CachedPitcher) {
-    setFilters((currentFilters) => ({
-      ...currentFilters,
-      pitcher_id: String(pitcher.pitcher),
-      pitcher_name: formatPersonName(pitcher.player_name),
-      season: "",
-      single_game: "",
-      start_date: "",
-      end_date: "",
-      pitch_type: "",
-      pitch_type_group: "",
-      count: "",
-      balls: "",
-      strikes: "",
-      min_velocity: "",
-      max_velocity: "",
-      batter_hand: "",
-      description: "",
-      events: "",
-      base_state: "",
-      count_group: "",
-      location_filter: "",
+  function changeExplorerPitcher(name: string, id = "") {
+    setFilters(({ result_order, limit }) => ({
+      ...initialFilters,
+      result_order,
+      limit,
+      pitcher_name: name,
+      pitcher_id: id,
     }));
   }
 
@@ -2426,11 +2416,12 @@ function App() {
 
   function updateCompareFilter(name: keyof CompareFilters, value: string) {
     setCompareError(null);
+    const [date, gameId = ""] = value.split("#");
     if (name === "pitcher_name" || name === "b_pitcher_id") setPresetSeason("");
     setCompareFilters((currentFilters) => ({
       ...currentFilters,
       [name]: value,
-      ...(name === "b_pitcher_id" ? { b_game: "", b_start: "", b_end: "" } : {}),
+      ...(name === "b_pitcher_id" ? { b_game: "", b_game_pk: "", b_start: "", b_end: "" } : {}),
       ...(name === "pitcher_name"
         ? {
             pitcher_id: "",
@@ -2438,17 +2429,19 @@ function App() {
             pitch_type: "",
             batter_hand: "",
             a_game: "",
+            a_game_pk: "",
             a_start: "",
             a_end: "",
             b_game: "",
+            b_game_pk: "",
             b_start: "",
             b_end: "",
           }
         : {}),
-      ...(name === "a_game" ? { a_start: value, a_end: value } : {}),
-      ...(name === "b_game" ? { b_start: value, b_end: value } : {}),
-      ...(name === "a_start" || name === "a_end" ? { a_game: "" } : {}),
-      ...(name === "b_start" || name === "b_end" ? { b_game: "" } : {}),
+      ...(name === "a_game" ? { a_game: date, a_game_pk: gameId, a_start: date, a_end: date } : {}),
+      ...(name === "b_game" ? { b_game: date, b_game_pk: gameId, b_start: date, b_end: date } : {}),
+      ...(name === "a_start" || name === "a_end" ? { a_game: "", a_game_pk: "" } : {}),
+      ...(name === "b_start" || name === "b_end" ? { b_game: "", b_game_pk: "" } : {}),
     }));
   }
 
@@ -2463,15 +2456,17 @@ function App() {
       pitch_type: "",
       batter_hand: "",
       a_game: "",
+      a_game_pk: "",
       a_start: "",
       a_end: "",
       b_game: "",
+      b_game_pk: "",
       b_start: "",
       b_end: "",
     }));
   }
 
-  function filterSelectOptions(name: keyof PitchFilters) {
+  function filterSelectOptions(name: keyof PitchFilters): {value: string; label: string}[] {
     if (name === "season") {
       return pitchOptions.seasons.map((season) => ({
         value: String(season),
@@ -2479,20 +2474,7 @@ function App() {
       }));
     }
     if (name === "single_game") {
-      return pitchOptions.game_dates.map((game) => ({
-        value: game.game_date,
-        label: [
-          formatShortDate(game.game_date),
-          game.opponent_team
-            ? `vs ${game.opponent_team}`
-            : game.away_team && game.home_team
-              ? `${game.away_team} at ${game.home_team}`
-              : null,
-          countLabel(game.pitch_count, "pitch"),
-        ]
-          .filter(Boolean)
-          .join(" - "),
-      }));
+      return gameOptions(pitchOptions.game_dates, formatShortDate);
     }
     if (name === "pitch_type") {
       return pitchOptions.pitch_types.map((pitchType) => ({
@@ -2501,9 +2483,15 @@ function App() {
       }));
     }
     if (name === "count") {
-      return ["0-0", "0-1", "0-2", "1-0", "1-1", "1-2", "2-0", "2-1", "2-2", "3-0", "3-1", "3-2"].map(
-        (count) => ({ value: count, label: count }),
-      );
+      return [
+        ...["ahead", "even", "behind", "two_strikes", "full_count"].map(value => ({
+          value, label: filterDisplayValue("count_group", value, filters),
+        })),
+        ...[0, 1, 2, 3].map(n => ({ value: `${n}-`, label: countLabel(n, "ball") })),
+        ...[0, 1, 2].map(n => ({ value: `-${n}`, label: countLabel(n, "strike") })),
+        ...["0-0", "0-1", "0-2", "1-0", "1-1", "1-2", "2-0", "2-1", "2-2", "3-0", "3-1", "3-2"].map(
+          count => ({ value: count, label: count })),
+      ];
     }
     if (name === "batter_hand") {
       const batterHands = pitchOptions.batter_hands.length
@@ -2578,7 +2566,7 @@ function App() {
     }
     if (name === "description") return formatDescription(value);
     if (name === "events") return formatEvent(value);
-    if (name === "single_game") return formatDate(value);
+    if (name === "single_game") return formatDate(value) + (scope.game_pk ? ` #${scope.game_pk}` : "");
     if (name === "pitcher_name") return formatPersonName(value);
     if (name === "pitch_type") return formatPitchTypeWithCode(value);
     if (name === "pitch_type_group") {
@@ -2597,6 +2585,9 @@ function App() {
   }
 
   function filterLabel(name: keyof PitchFilters) {
+    if (name === "game_pk") return "Game ID";
+    if (name === "balls") return "Balls";
+    if (name === "strikes") return "Strikes";
     if (name === "team") return "Pitching team";
     if (name === "pitch_type_group") return "Pitch Family";
     if (name === "count_group") return "Count Group";
@@ -2612,8 +2603,8 @@ function App() {
           return Boolean(value.trim()) &&
           value !== initialFilters[entry[0] as keyof PitchFilters] &&
           entry[0] !== "pitcher_id" &&
-          entry[0] !== "balls" &&
-          entry[0] !== "strikes";
+          !(entry[0] === "game_pk" && scope.single_game) &&
+          !(scope.count && (entry[0] === "balls" || entry[0] === "strikes"));
         },
       )
       .map(([name, value]) => ({
@@ -2624,12 +2615,7 @@ function App() {
   }
 
   function removePitchFilter(name: keyof PitchFilters) {
-    setFilters((currentFilters) => ({
-      ...currentFilters,
-      [name]: "",
-      ...(name === "single_game" ? { start_date: "", end_date: "" } : {}),
-      ...(name === "count" ? { balls: "", strikes: "" } : {}),
-    }));
+    updateFilter(name, String(initialFilters[name] ?? ""));
   }
 
   function clearPitchFilters() {
@@ -2641,7 +2627,7 @@ function App() {
     setExplorerLocationPanel(null);
     setExplorerFocus(null);
     setHeatmapMode("all");
-    setLastAppliedQuery("");
+    setAppliedQuestion(null);
   }
 
   function compareFieldLabel(name: keyof CompareFilters) {
@@ -2652,6 +2638,8 @@ function App() {
     if (name === "batter_hand") return "Batter Side";
     if (name === "a_game") return "Period 1 Game";
     if (name === "b_game") return "Period 2 Game";
+    if (name === "a_game_pk") return "Period 1 Game ID";
+    if (name === "b_game_pk") return "Period 2 Game ID";
     return compareFields.find((field) => field.name === name)?.label ?? name;
   }
 
@@ -2659,7 +2647,9 @@ function App() {
     return Object.entries(compareFilters)
       .filter(
         (entry): entry is [keyof CompareFilters, string] =>
-          Boolean(entry[1]?.trim()) && entry[0] !== "pitcher_id",
+          Boolean(entry[1]?.trim()) && entry[0] !== "pitcher_id" &&
+          !(entry[0] === "a_game_pk" && compareFilters.a_game) &&
+          !(entry[0] === "b_game_pk" && compareFilters.b_game),
       )
       .map(([name, value]) => ({
         name,
@@ -2678,7 +2668,7 @@ function App() {
                   .map((pitchType) => formatPitchTypeWithCode(pitchType.trim()))
                   .join(", ")
             : name === "a_game" || name === "b_game"
-              ? formatDate(value)
+              ? [formatDate(value), compareFilters[`${name}_pk`]].filter(Boolean).join(" #")
               : name === "a_start" || name === "a_end" || name === "b_start" || name === "b_end"
                 ? formatDate(value)
               : value,
@@ -2764,7 +2754,7 @@ function App() {
     }
   }
 
-  async function updateProfileSeason(season: string) {
+  async function updateProfileSeason(season: string, retry = false) {
     const nextSummary = profileSeasonSummaries[season] ?? null;
     const shouldKeepPitchType =
       Boolean(profilePitchType) &&
@@ -2790,10 +2780,10 @@ function App() {
       return;
     }
 
-    await fetchProfileSeason(pitcher, season);
+    await fetchProfileSeason(pitcher, season, profilePitchType, !retry);
   }
 
-  async function fetchProfileSeason(pitcher: CachedPitcher, season: string): Promise<QueryOutcome | undefined> {
+  async function fetchProfileSeason(pitcher: CachedPitcher, season: string, requestedPitch: string, switchingSeason = false): Promise<QueryOutcome | undefined> {
     profileSummaryRequest.current?.abort();
     const controller = new AbortController();
     profileSummaryRequest.current = controller;
@@ -2812,11 +2802,14 @@ function App() {
       }, controller.signal);
       if (profileLoadRequestId.current !== requestId) return "not_loaded";
 
+      // A season switch may fall back to the new arsenal. A direct request must never change pitch silently.
+      const match = splitPitchTypes(requestedPitch).find(code => response.arsenal.some(p => p.pitch_type === code));
+      setProfilePitchType(match ?? (switchingSeason ? "" : requestedPitch));
       setProfileSeasonSummaries((current) => ({ ...current, [season]: response }));
       setProfileSummary(response);
       setProfileTotalPitchCount(response.pitch_count);
       setProfileLoadedSeasonCount(1);
-      return response.pitch_count === 0 ? "no_matches" : undefined;
+      return response.pitch_count === 0 || (requestedPitch && !match) ? "no_matches" : undefined;
     } catch (error) {
       if (profileLoadRequestId.current !== requestId) return "not_loaded";
       setProfileError(error instanceof Error ? error.message : "Profile season failed to load");
@@ -2833,6 +2826,7 @@ function App() {
   async function loadPitcherProfileForPitcher(
     pitcher: CachedPitcher,
     preferredSeason = profileSeason,
+    requestedPitch = "",
   ): Promise<QueryOutcome | undefined> {
     const seasonOptions = profileSeasonOptions(pitcher);
     const activeSeason = preferredSeason || seasonOptions[0] || "";
@@ -2855,7 +2849,7 @@ function App() {
       return activeSeason ? "no_matches" : "needs_input";
     }
 
-    return fetchProfileSeason(pitcher, activeSeason);
+    return fetchProfileSeason(pitcher, activeSeason, requestedPitch);
   }
 
   function openProfileInExplorer() {
@@ -2878,8 +2872,6 @@ function App() {
       team,
     };
     clearPitchFilters();
-    // A navigation target belongs in history even if its first request fails.
-    setAppliedPitchFilters(scope);
     navigateToView("explorer");
     void runPitchSearch(scope, "all", { newScope: true });
   }
@@ -2889,7 +2881,7 @@ function App() {
     navigateToView("teams");
   }
 
-  function openProfileInCompare() {
+  function openProfileInCompare(pitchType: string, games: { date: string; gamePk: number | null }[]) {
     const pitcher = completeProfilePitcher();
     if (!pitcher) {
       setProfileError("Choose a cached pitcher before opening Compare.");
@@ -2897,28 +2889,24 @@ function App() {
     }
 
     clearCompareFilters();
-    setLastAppliedQuery("");
-    setCompareFocus(null);
-    const dates = [...new Set((profileSummary?.bucketed.game ?? [])
-      .filter((row) => !profilePitchType || row.pitch_type === profilePitchType)
-      .map((row) => row.bucket))].sort();
-    const latest = dates.at(-1) ?? "";
-    const previous = dates.at(-2) ?? "";
+    invalidateComparison();
+    setAppliedQuestion(null);
+    const latest = games.at(-1);
+    const previous = games.at(-2);
     const scope = {
       ...initialCompareFilters,
       pitcher_id: String(pitcher.pitcher),
       pitcher_name: formatPersonName(pitcher.player_name),
-      pitch_type: profilePitchType,
-      a_start: previous, a_end: previous,
-      b_start: latest, b_end: latest,
+      pitch_type: pitchType,
+      a_game: previous?.date ?? "", a_game_pk: String(previous?.gamePk ?? ""),
+      a_start: previous?.date ?? "", a_end: previous?.date ?? "",
+      b_game: latest?.date ?? "", b_game_pk: String(latest?.gamePk ?? ""),
+      b_start: latest?.date ?? "", b_end: latest?.date ?? "",
     };
+    setAppliedCompareFilters(previous && latest ? scope : null);
+    setCompareFilters(scope);
     navigateToView("compare");
     if (previous && latest) void runCompareSearch(scope);
-    else {
-      invalidateComparison();
-      setAppliedCompareFilters(null);
-      setCompareFilters(scope);
-    }
   }
 
   function openExplorerPitcherProfile() {
@@ -2976,14 +2964,12 @@ function App() {
     pitcherName,
     season = "",
     pitchType = "",
-    appliedQuery = "",
     resetPresentation = false,
   }: {
     pitcher?: CachedPitcher | null;
     pitcherName?: string;
     season?: string;
     pitchType?: string;
-    appliedQuery?: string;
     resetPresentation?: boolean;
   }) {
     const match = pitcher ?? (pitcherName ? bestPitcherNameMatch(pitcherName) : null);
@@ -3008,7 +2994,6 @@ function App() {
     setProfileLoadedSeasonCount(0);
     setProfileLoadingSeasonCount(0);
     setProfileError(null);
-    setLastAppliedQuery(appliedQuery);
     navigateToView("profile");
     return {
       profile: {
@@ -3017,7 +3002,7 @@ function App() {
         season: activeSeason,
         pitchType,
       },
-      loaded: loadPitcherProfileForPitcher(match, activeSeason),
+      loaded: loadPitcherProfileForPitcher(match, activeSeason, pitchType),
     };
   }
 
@@ -3034,7 +3019,7 @@ function App() {
               setFilters((currentFilters) => completePitcherName(currentFilters));
             }}
             onChange={(value) => updateFilter("pitcher_name", value)}
-            onSelect={selectExplorerPitcher}
+            onSelect={pitcher => changeExplorerPitcher(formatPersonName(pitcher.player_name), String(pitcher.pitcher))}
             pitchers={pitchers}
             value={filters.pitcher_name ?? ""}
           />
@@ -3042,6 +3027,15 @@ function App() {
       );
     }
 
+    const selected = field.name === "single_game" ? gameValue(filters.single_game, filters.game_pk)
+      : field.name === "count" ? countValue(filters)
+      : field.name === "pitch_type" && filters.pitch_type_group ? filters.pitch_type_group
+      : String(filters[field.name] ?? "");
+    const options = field.type === "select" ? filterSelectOptions(field.name) : [];
+    if (field.type === "select" && selected && !options.some(option => option.value === selected)) {
+      const name = field.name === "pitch_type" && filters.pitch_type_group ? "pitch_type_group" : field.name;
+      options.unshift({ value: selected, label: filterDisplayValue(name, name === "single_game" ? filters.single_game! : selected, filters) });
+    }
     return (
       <label className="filter-field" key={field.name}>
         <span>{field.label}</span>
@@ -3049,7 +3043,7 @@ function App() {
           <select
             disabled={isFilterDisabled(field.name)}
             name={field.name}
-            value={filters[field.name]}
+            value={selected}
             onChange={(event) => updateFilter(field.name, event.target.value)}
           >
             <option value="">
@@ -3057,7 +3051,7 @@ function App() {
                 ? "Select a pitcher first"
                 : "Any"}
             </option>
-            {filterSelectOptions(field.name).map((option) => (
+            {options.map((option) => (
               <option key={option.value} value={option.value}>
                 {option.label}
               </option>
@@ -3071,20 +3065,13 @@ function App() {
             name={field.name}
             type={field.type}
             min={
-              field.name === "start_date" || field.name === "end_date"
-                ? selectedExplorerPitcher()?.first_game_date
-                : (field.name === "min_velocity" || field.name === "max_velocity") &&
-                    pitchOptions.velocity.min !== null
-                ? pitchOptions.velocity.min
-                : undefined
+              field.name === "end_date" ? filters.start_date || undefined
+                : field.name === "max_velocity" ? filters.min_velocity || 0
+                : field.name === "min_velocity" ? 0 : undefined
             }
             max={
-              field.name === "start_date" || field.name === "end_date"
-                ? selectedExplorerPitcher()?.last_game_date
-                : (field.name === "min_velocity" || field.name === "max_velocity") &&
-                    pitchOptions.velocity.max !== null
-                ? pitchOptions.velocity.max
-                : undefined
+              field.name === "start_date" ? filters.end_date || undefined
+                : field.name === "min_velocity" ? filters.max_velocity || undefined : undefined
             }
             placeholder={
               field.name === "min_velocity" && pitchOptions.velocity.min !== null
@@ -3142,7 +3129,7 @@ function App() {
 
   async function handleSearch(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setLastAppliedQuery("");
+    setAppliedQuestion(null);
     await runPitchSearch(filters, heatmapMode);
   }
 
@@ -3177,6 +3164,7 @@ function App() {
       pitcher_name: "",
       start_date: period === "a" ? filters.a_start : filters.b_start,
       end_date: period === "a" ? filters.a_end : filters.b_end,
+      game_pk: period === "a" ? filters.a_game_pk : filters.b_game_pk,
       pitch_type: pitchTypeOverride ?? filters.pitch_type,
       batter_hand: filters.batter_hand,
       result_order: "latest",
@@ -3264,13 +3252,13 @@ function App() {
 
   async function handleCompare(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setLastAppliedQuery("");
+    setAppliedQuestion(null);
     setCompareFocus(null);
     await runCompareSearch(compareFilters);
   }
 
   function runComparisonFromControls(scope: CompareFilters, mode = compareHeatmapMode, presentation = defaultComparePresentation) {
-    setLastAppliedQuery("");
+    setAppliedQuestion(null);
     setCompareFocus(null);
     void runCompareSearch(scope, mode, presentation);
   }
@@ -3389,18 +3377,15 @@ function App() {
 
     const examples = [
       {
-        label: gausman ? "How does Gausman's splitter look?" : `${featuredName}'s arsenal`,
-        query: `show ${featuredName} ${latestProfileSeason(featured)} ${gausman ? "splitter " : ""}profile`,
+        query: gausman ? "How does Gausman's splitter look?" : `Show ${featuredName}'s profile`,
         detail: "Pitcher Profile",
       },
       {
-        label: gausman ? "Where does Gausman locate his splitter?" : `Where does ${featuredName} pitch?`,
-        query: `${featuredName} ${latestProfileSeason(featured)} ${gausman ? "splitter " : ""}heatmap`,
+        query: `Show ${featuredName}'s ${latestProfileSeason(featured)} ${gausman ? "splitter " : ""}heatmap`,
         detail: "Locations",
       },
       {
-        label: `What does ${webbName} throw most?`,
-        query: `${webbName} pitch mix ${latestProfileSeason(webb)}`,
+        query: `What does ${webbName} throw most in ${latestProfileSeason(webb)}?`,
         detail: "Pitch Mix",
       },
     ];
@@ -3408,8 +3393,7 @@ function App() {
       const [latest, previous] = profileSeasonOptions(multiSeasonPitcher);
       const name = formatPersonName(multiSeasonPitcher.player_name);
       examples.push({
-        label: `How did ${name.split(" ").at(-1)} change?`,
-        query: `compare ${name} ${previous} vs ${latest} same span`,
+        query: `How did ${name} change?`,
         detail: `${previous} vs ${latest}`,
       });
     }
@@ -3424,7 +3408,6 @@ function App() {
         pitcherName: answer.profile.pitcherName,
         season: answer.profile.season,
         pitchType: answer.profile.pitchType,
-        appliedQuery: answer.query,
       });
       return;
     }
@@ -3438,7 +3421,6 @@ function App() {
       setResultCount(snapshot.resultCount);
       setTotalResultCount(snapshot.totalResultCount);
       setHasCompletedPitchSearch(true);
-      setHasCompletedPitchSearch(true);
       setHeatmapMode(snapshot.heatmapMode);
       if (snapshot.totalResultCount > 0) {
         const queryFilters = pitcherIdQueryFilters(snapshot.filters);
@@ -3450,7 +3432,7 @@ function App() {
       }
       setNoResultsDiagnostics(snapshot.noResultsDiagnostics);
       setNoResultsSuggestions(snapshot.noResultsSuggestions);
-      setLastAppliedQuery(answer.query);
+      setAppliedQuestion({ view: "explorer", query: answer.query });
       triggerExplorerFocus(answer.target);
       navigateToView("explorer");
       return;
@@ -3470,7 +3452,7 @@ function App() {
       const hasBothSamples = Boolean(answer.compare.comparison?.period_a.metrics.pitch_count && answer.compare.comparison?.period_b.metrics.pitch_count);
       const target = hasBothSamples ? compareSectionForTarget(answer.target) : "summary";
       setComparePresentation({ section: target, pitchTypes: allVisible ? null : [...answer.compare.visiblePitchTypes].sort() });
-      setLastAppliedQuery(answer.query);
+      setAppliedQuestion({ view: "compare", query: answer.query });
       triggerCompareFocus(target);
       navigateToView("compare");
       if (hasBothSamples && (!answer.compare.heatmapA || !answer.compare.heatmapB)) {
@@ -3490,10 +3472,10 @@ function App() {
         <>
           <p className="focused-empty-notice" role="status">No pitches matched this question.</p>
           <NoResultsSuggestions suggestions={snapshot.noResultsSuggestions} onApply={(suggestion) => {
-            setLastAppliedQuery("");
+            setAppliedQuestion(null);
             triggerExplorerFocus(answer.target);
             navigateToView("explorer");
-            void runPitchSearch(suggestion.filters, snapshot.heatmapMode);
+            void runPitchSearch(suggestion.filters, snapshot.heatmapMode, { newScope: true });
           }} />
           <NoResultsDiagnostics diagnostics={snapshot.noResultsDiagnostics} />
         </>
@@ -3851,13 +3833,13 @@ function App() {
         <div className="query-examples" role="group" aria-label="Example questions">
           {sampleQueries.map((example) => (
             <button
-              key={example.label}
+              key={example.query}
               disabled={isParsingQuery || pitchers.length === 0}
               type="button"
-              onClick={() => void openStoredQuery({ id: example.label, query: example.query, skill: "search_pitches", target: "", view: "explorer", created_at: "" })}
+              onClick={() => void askRelay(example.query)}
             >
               <small>{example.detail}</small>
-              <strong>{example.label}</strong>
+              <strong>{example.query}</strong>
               <ArrowRight aria-hidden="true" size={16} className="demo-link-arrow" />
             </button>
           ))}
@@ -3943,9 +3925,9 @@ function App() {
           <span>Statcast pitcher analytics</span>
         </div>
         <section className="ask-relay-panel" aria-label="Ask Relay">
-          <form className="ask-relay-form" onSubmit={handleAskRelay}>
+          <form className="ask-relay-form" onSubmit={event => { event.preventDefault(); void askRelay(askQuery); }}>
             <label className="ask-relay-label" htmlFor="ask-relay-question">
-              <Search aria-hidden="true" size={20} />
+              <MessageSquareText aria-hidden="true" size={20} />
               <span className="sr-only">What do you want to see?</span>
             </label>
             <input className="ask-relay-input" id="ask-relay-question"
@@ -3958,7 +3940,7 @@ function App() {
                 setAskError(null);
                 setAskNotice(null);
               }}
-              placeholder="Ask about a pitch"
+              placeholder="Ask a question"
               type="text"
             />
             <button className="search-button" disabled={!askQuery.trim()} aria-disabled={isParsingQuery || undefined} type="submit">
@@ -4106,6 +4088,7 @@ function App() {
         </div>
       </section>
       <datalist id="pitch-descriptions">
+        <option value="whiffs" label="All whiffs" />
         {pitchOptions.descriptions.map((description) => (
           <option key={description} value={description} label={formatDescription(description)} />
         ))}
@@ -4184,7 +4167,7 @@ function App() {
           profileLoadingSeasonCount,
           profileError,
           waitingForLinkedPitcher,
-          retryProfileSeason: failedProfileSeason ? () => void updateProfileSeason(failedProfileSeason) : undefined,
+          retryProfileSeason: failedProfileSeason ? () => void updateProfileSeason(failedProfileSeason, true) : undefined,
           profileSummary,
           profileTotalPitchCount,
           formatDate,
@@ -4214,7 +4197,7 @@ function App() {
           appliedFilters: appliedPitchFilters,
           appliedPitchRestrictions: appliedPitchFilters
             ? activePitchFilters(appliedPitchFilters).filter(({ name }) =>
-                ["count", "count_group", "min_velocity", "max_velocity", "description", "events", "base_state", "location_filter"].includes(name))
+                ["game_pk", "count", "count_group", "balls", "strikes", "min_velocity", "max_velocity", "description", "events", "base_state", "location_filter"].includes(name))
             : [],
           explorerTab,
           bookmark: appliedPitchFilters && totalResultCount > 0 ? researchBookmarkAction(
@@ -4293,7 +4276,7 @@ function App() {
           applyNoResultsSuggestion,
           shareHref: researchUrl("explorer").split("#")[0],
           explorerFocus,
-          lastAppliedQuery: activeView === "explorer" ? lastAppliedQuery : "",
+          lastAppliedQuery: appliedQuestion?.view === "explorer" ? appliedQuestion.query : "",
         }}
       /> : null}
 
@@ -4391,7 +4374,7 @@ function App() {
               formatShortDateRange(appliedCompareFilters.b_start, appliedCompareFilters.b_end), focusLabel(comparePresentation.section)].join(" / "),
           ) : undefined,
           compareFocus,
-          lastAppliedQuery: activeView === "compare" ? lastAppliedQuery : "",
+          lastAppliedQuery: appliedQuestion?.view === "compare" ? appliedQuestion.query : "",
           focusedResultTarget: ""
         }}
       /> : null}

@@ -1,5 +1,32 @@
 import { test, expect } from '@playwright/test';
 
+test('phone navigation keeps five full tap targets and a single active underline', async ({ page }) => {
+  await page.goto('/?view=teams&season=2025');
+  const nav = page.getByRole('navigation', { name: 'Relay views' });
+  const active = nav.locator('[aria-current="page"]');
+  await expect(active).toHaveAccessibleName('Teams');
+  await page.evaluate(() => document.fonts.ready);
+  for (const width of [405, 360, 320]) {
+    await page.setViewportSize({ width, height: 800 });
+    const layout = await nav.evaluate(el => {
+      const links = [...el.querySelectorAll('a')];
+      const boxes = links.map(link => link.getBoundingClientRect());
+      return {
+        overflow: el.scrollWidth - el.clientWidth,
+        fits: boxes.every((box, i) => box.width >= 44 && box.height >= 44 && box.top === boxes[0].top &&
+          box.left >= (boxes[i - 1]?.right ?? 0) && box.right <= innerWidth && links[i].scrollWidth <= links[i].clientWidth),
+        marked: links.filter(link => getComputedStyle(link).borderBottomColor !== 'rgba(0, 0, 0, 0)').map(link => link.textContent),
+      };
+    });
+    expect(layout, `${width}px`).toEqual({ overflow: 0, fits: true, marked: ['Teams'] });
+    await expect(nav.getByRole('link')).toHaveCount(5);
+    await expect(active).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  }
+  await nav.getByRole('link', { name: 'Pitch Explorer' }).click();
+  await expect(active).toHaveAccessibleName('Pitch Explorer');
+  await expect(active).not.toHaveCSS('border-bottom-color', 'rgba(0, 0, 0, 0)');
+});
+
 test('forced colors distinguish selected navigation, modes, tabs, and keyboard focus', async ({ page }) => {
   await page.emulateMedia({ forcedColors: 'active' });
   await page.setViewportSize({ width: 768, height: 900 });
@@ -170,6 +197,44 @@ test('the phone location lens keeps active selections visible and reset restores
   await expect(count).toHaveValue('all');
 });
 
+test('strike zone separates missing locations, chart filters and zoom from map bounds', async ({ page }) => {
+  await page.route('**/pitches?*', async route => {
+    const response = await route.fetch();
+    const body = await response.json();
+    const pitch = body.results[0];
+    body.results = [0, 2, 3, null].map((plate_x, index) => ({
+      ...pitch, plate_x, plate_z: 2.5, pitch_type: index === 1 ? 'SL' : 'FF',
+    }));
+    body.count = body.results.length;
+    await route.fulfill({ response, json: body });
+  });
+  await page.setViewportSize({ width: 320, height: 800 });
+  await page.goto('/?view=explorer&pitcher_id=592332&season=2025&tab=locations');
+  const zone = page.getByRole('region', { name: 'Strike Zone', exact: true });
+  await expect(zone).toHaveAccessibleDescription('In view: 2 of 3 located pitches');
+  await zone.getByLabel('Zoom').selectOption('2');
+  await expect(zone).toHaveAccessibleDescription('In view: 1 of 3 located pitches');
+  await zone.getByLabel('Pitch type').selectOption('FF');
+  await expect(zone).toHaveAccessibleDescription('In view: 1 of 2 located pitches after filters');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+});
+
+test('paired heatmaps and the delta use in-bounds counts for each period', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 800 });
+  const response = page.waitForResponse(r => new URL(r.url()).pathname === '/compare/pitcher');
+  await page.goto('/?view=compare&pitcher_name=Tarik+Skubal&a_start=2024-04-01&a_end=2024-06-01&b_start=2025-04-01&b_end=2025-06-01&section=period_heatmaps');
+  const { period_a, period_b } = (await (await response).json()).chart_data.heatmaps;
+  const delta = page.locator('.delta-heatmap-panel');
+  await delta.getByRole('img').focus();
+  for (const [index, map] of [period_a, period_b].entries()) {
+    const total = map.cells.reduce((sum: number, cell: { count: number }) => sum + cell.count, 0).toLocaleString('en-US');
+    const period = `Period ${index + 1}`;
+    await expect(page.getByRole('region', { name: `${period} Heatmap` })).toHaveAccessibleDescription(`In bounds: ${total} located pitches`);
+    await expect(delta.locator('.delta-samples dd').nth(index)).toContainText(`${total} pitches in bounds`);
+    await expect(delta.locator('.scatter-keyboard-readout')).toContainText(`out of ${total} located pitches in bounds`);
+  }
+});
+
 test('heatmap regional measurements use every pitch type and only measured exit velocities', async ({ page }) => {
   await page.route('**/pitches/heatmap?*', async route => {
     const cell = { z_bin: 12, z_start: 2.4, z_end: 2.6, density: 1, average_velocity: 90, top_pitch_count: 8, top_pitch_share: .8 };
@@ -185,10 +250,14 @@ test('heatmap regional measurements use every pitch type and only measured exit 
   });
   await page.goto('/?view=explorer&pitcher_name=Kevin+Gausman&season=2025&tab=locations');
   const heatmap = page.getByRole('img', { name: 'Pitch location heatmap' });
+  const map = page.getByRole('region', { name: 'Pitch Heatmap', exact: true });
+  await expect(map).toHaveAccessibleDescription('In bounds: 15 located pitches');
+  await expect(map.getByText('Map bounds: -2.5 to 2.5 ft across, 0 to 5 ft high.')).toBeVisible();
   await heatmap.focus();
   await heatmap.press('Enter');
   const region = page.locator('.heatmap-selection-panel');
   await expect(region).toContainText('15 pitches');
+  await expect(region).toContainText('Share of mapped pitches');
   await expect(region).toContainText('Slider (66.7%)');
   await expect(region).not.toContainText('Avg velocity');
   await expect(region).toContainText('97.0 mph');
@@ -216,11 +285,13 @@ test('Explorer tabs use the applied search and support keyboard navigation and r
   await expect(page.getByRole('table', { name: 'Pitch results' })).toHaveCount(0);
 });
 
-test('a Home example opens the relevant Explorer tab', async ({ page }) => {
+test('a Home heatmap example opens the corresponding chart and full Explorer tab', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 850 });
   await page.goto('/');
   await page.getByText('Example questions', { exact: true }).click();
-  await page.getByRole('button', { name: /Where does Gausman locate his splitter/ }).click();
+  await page.getByRole('button', { name: /Show Kevin Gausman's 2026 splitter heatmap/ }).click();
+  await expect(page.locator('.home-answer-card canvas')).toBeVisible();
+  await page.getByRole('button', { name: 'Open Full Explorer' }).click();
   await expect(page.getByRole('tab', { name: 'Locations' })).toHaveAttribute('aria-selected', 'true');
   await expect(page).toHaveURL(/pitch_type=FS.*tab=locations/);
   await expect(page.locator('#relay-pitch-heatmap canvas')).toBeVisible();

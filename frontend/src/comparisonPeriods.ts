@@ -16,9 +16,11 @@ export function swapComparePeriods(filters: CompareFilters): CompareFilters {
   return {
     ...filters,
     a_game: filters.b_game,
+    a_game_pk: filters.b_game_pk,
     a_start: filters.b_start,
     a_end: filters.b_end,
     b_game: filters.a_game,
+    b_game_pk: filters.a_game_pk,
     b_start: filters.a_start,
     b_end: filters.a_end,
   };
@@ -38,7 +40,8 @@ export function availableSeasons(games: Games) {
 
 function range(base: CompareFilters, a: string[], b: string[]): CompareFilters | null {
   if (!a.length || !b.length) return null;
-  return { ...base, a_game: "", b_game: "", a_start: a[0], a_end: a.at(-1)!, b_start: b[0], b_end: b.at(-1)! };
+  return { ...base, a_game: "", b_game: "", a_game_pk: "", b_game_pk: "",
+    a_start: a[0], a_end: a.at(-1)!, b_start: b[0], b_end: b.at(-1)! };
 }
 
 export function compareFiltersWithSeasonYears(base: CompareFilters, first: number,
@@ -47,9 +50,10 @@ export function compareFiltersWithSeasonYears(base: CompareFilters, first: numbe
   const b = datesOf(other).filter(d => d.startsWith(second + "-"));
   const result = range(base, a, b);
   if (result && sameSpan) {
-    const days = (Date.parse(result.b_end) - Date.parse(result.b_start)) / DAY;
-    const cutoff = shift(result.a_start, days);
-    if (cutoff < result.a_end) result.a_end = cutoff;
+    const days = Math.min(Date.parse(result.a_end) - Date.parse(result.a_start),
+      Date.parse(result.b_end) - Date.parse(result.b_start)) / DAY;
+    result.a_end = shift(result.a_start, days);
+    result.b_end = shift(result.b_start, days);
   }
   return result;
 }

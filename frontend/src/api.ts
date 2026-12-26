@@ -14,6 +14,7 @@ export type PitchFilters = {
   team?: string;
   season?: string;
   single_game?: string;
+  game_pk?: string;
   start_date?: string;
   end_date?: string;
   pitch_type?: string | string[];
@@ -35,6 +36,7 @@ export type PitchFilters = {
 
 export type PitchResult = {
   game_date: string | null;
+  game_pk?: number | null;
   player_name: string | null;
   pitcher: number | null;
   batter: number | null;
@@ -152,6 +154,7 @@ export type PitchFilterOptions = {
   seasons: number[];
   game_dates: Array<{
     game_date: string;
+    game_pk?: number | null;
     away_team: string | null;
     home_team: string | null;
     opponent_team: string | null;
@@ -217,6 +220,7 @@ export type ProfileArsenalPitch = {
 
 export type ProfileBucketRow = {
   bucket: string;
+  game_pk?: number | null;
   pitch_type: string;
   count: number;
   velocity: number | null;
@@ -291,9 +295,11 @@ export type CompareFilters = {
   pitch_type: string;
   batter_hand: string;
   a_game: string;
+  a_game_pk?: string;
   a_start: string;
   a_end: string;
   b_game: string;
+  b_game_pk?: string;
   b_start: string;
   b_end: string;
 };
