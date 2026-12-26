@@ -1,6 +1,12 @@
 .git
 .gitignore
 /ENGINEERING_HANDBOOK.md
+/relay_project_design_overview.md
+/.local-reports/
+/FRONTEND_*.md
+/docs/frontend-audit.md
+/docs/frontend-progress.md
+/docs/frontend/
 .venv
 .cache
 __pycache__
