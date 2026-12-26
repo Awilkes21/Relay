@@ -17,16 +17,17 @@ class TeamCoverageTests(unittest.TestCase):
             path = Path(directory) / "sample.parquet"
             with duckdb.connect() as connection:
                 connection.execute("""
-                    CREATE TABLE pitches AS SELECT *, 2200 AS release_spin_rate,
-                        0.2 AS pfx_x, 1.2 AS pfx_z, 50 AS arm_angle,
+                    CREATE TABLE pitches AS SELECT *, 0.2 AS pfx_x, 1.2 AS pfx_z, 50 AS arm_angle,
                         NULL::DOUBLE AS plate_x, NULL::DOUBLE AS plate_z, NULL::DOUBLE AS launch_speed
                     FROM (VALUES
-                        ('Top', 'TOR', 'BAL', 2025, DATE '2025-04-02', 1, 10, 'Alpha, Pat', 'FF', 95.0, 'called_strike'),
-                        ('Bot', 'BAL', 'TOR', 2025, DATE '2025-04-07', 2, 10, 'Alpha, Pat', 'SL', 89.0, 'swinging_strike'),
-                        ('Bot', 'TOR', 'BAL', 2025, DATE '2025-06-04', 3, 10, 'Alpha, Pat', 'FF', 94.0, 'ball'),
-                        ('Top', 'TOR', 'BAL', 2025, DATE '2025-04-02', 1, 10, 'Alpha, Pat', 'UN', 96.0, 'ball')
+                        ('Top', 'TOR', 'BAL', 2025, DATE '2025-04-02', 1, 10, 'Alpha, Pat', 'FF', 95.0, 2200, 'called_strike'),
+                        ('Bot', 'BAL', 'TOR', 2025, DATE '2025-04-07', 2, 10, 'Alpha, Pat', 'SL', 89.0, 2450, 'swinging_strike'),
+                        ('Bot', 'TOR', 'BAL', 2025, DATE '2025-06-04', 3, 10, 'Alpha, Pat', 'FF', 94.0, 2100, 'ball'),
+                        ('Top', 'TOR', 'BAL', 2025, DATE '2025-06-05', 4, 10, 'Alpha, Pat', 'PO', 82.0, 1500, 'ball'),
+                        ('Top', 'TOR', 'BAL', 2025, DATE '2025-06-06', 5, 10, 'Alpha, Pat', 'FF', 83.0, 1450, 'pitchout'),
+                        ('Top', 'TOR', 'BAL', 2025, DATE '2025-04-02', 1, 10, 'Alpha, Pat', 'UN', 96.0, 2300, 'ball')
                     ) AS t(inning_topbot, home_team, away_team, game_year, game_date, game_pk, pitcher,
-                           player_name, pitch_type, release_speed, description)
+                           player_name, pitch_type, release_speed, release_spin_rate, description)
                 """)
                 connection.execute(f"COPY pitches TO '{path.as_posix()}' (FORMAT PARQUET)")
 
@@ -35,13 +36,30 @@ class TeamCoverageTests(unittest.TestCase):
                              [("TOR", 2, 2), ("BAL", 1, 1)])
             profile = get_team_profile("TOR", 2025, path)
             self.assertEqual(profile["summary"]["pitch_count"], 2)
-            self.assertEqual(profile["summary"]["whiff_rate"], 0.5)
-            self.assertIsNone(profile["summary"]["zone_rate"])
             self.assertEqual(profile["months"][0]["month"], "2025-04")
+            for row in [profile["summary"], *profile["pitchers"], *profile["months"]]:
+                self.assertNotIn("velocity", row)
+                self.assertNotIn("spin", row)
+                self.assertEqual(row["whiff_rate"], 0.5)
+                self.assertIsNone(row["zone_rate"])
+            self.assertEqual(
+                {row["pitch_type"]: (row["velocity"], row["spin"]) for row in profile["arsenal"]},
+                {"FF": (95.0, 2200), "SL": (89.0, 2450)},
+            )
             self.assertIsNone(get_team_profile("TOR", 2024, path))
             self.assertEqual(search_pitches({"pitcher_id": 10, "team": "BAL", "season": 2025}, path)["total_count"], 1)
             pitcher = get_pitcher_profile_summary({"pitcher_id": 10, "season": 2025}, path)
             self.assertEqual(pitcher["pitch_count"], 3)
+            self.assertEqual(pitcher["metrics"], {"strike_rate": 2 / 3, "whiff_rate": 1 / 3, "zone_rate": None})
+            self.assertEqual(
+                {row["pitch_type"]: (row["velocity"], row["spin"]) for row in pitcher["arsenal"]},
+                {"FF": (94.5, 2150), "SL": (89.0, 2450)},
+            )
+            self.assertEqual(sum(row["count"] for row in pitcher["bucketed"]["month"]), 3)
+            self.assertEqual(len(pitcher["bucketed"]["game"]), 3)
+            empty = get_pitcher_profile_summary({"pitcher_id": 10, "pitch_type": "PO"}, path)
+            self.assertEqual(empty["pitch_count"], 0)
+            self.assertTrue(all(value is None for value in empty["metrics"].values()))
             self.assertEqual(pitcher["clubs"], [{"team": "TOR", "pitch_count": 2}, {"team": "BAL", "pitch_count": 1}])
             with duckdb.connect() as connection:
                 older_path = Path(directory) / "old.parquet"

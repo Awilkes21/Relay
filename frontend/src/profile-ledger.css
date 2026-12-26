@@ -67,13 +67,13 @@
 
 .profile-season-line {
   display: grid;
-  grid-template-columns: minmax(0, 2fr) minmax(345px, 1fr);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   align-items: center;
   border-block: 1px solid var(--relay-border);
   padding-block: 12px;
 }
 .pitcher-profile-page .profile-metric-grid {
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   border: 0;
   margin: 0;
 }
@@ -86,7 +86,7 @@
 .pitcher-profile-page .profile-metric-grid .metric-card:first-child { padding-left: 0; }
 .pitcher-profile-page .profile-metric-grid .metric-card span { font-size: 13px; font-weight: 500; }
 .pitcher-profile-page .profile-metric-grid .metric-card strong { font-size: 24px; font-weight: 620; line-height: 1.15; }
-.profile-metric-grid strong small, .profile-reference dd small {
+.profile-reference dd small {
   color: var(--relay-muted);
   font-size: 13px;
   font-weight: 500;
@@ -473,11 +473,7 @@
   .pitcher-profile-page .profile-season-switcher > div { width: 100%; gap: 4px; }
   .pitcher-profile-page .profile-season-button { flex: 1; padding-inline: 4px; }
   .pitcher-profile-page .profile-season-line { gap: 10px; padding-block: 10px; }
-  .pitcher-profile-page .profile-metric-grid { grid-template-columns: repeat(6,minmax(0, 1fr)); gap: 10px 0; }
-  .pitcher-profile-page .profile-metric-grid .metric-card { grid-column: span 2; padding-inline: 8px 0; gap: 3px; }
-  .pitcher-profile-page .profile-metric-grid .metric-card:nth-child(-n+2) { grid-column: span 3; }
-  .pitcher-profile-page .profile-metric-grid .metric-card:nth-child(2) { border: 0; }
-  .pitcher-profile-page .profile-metric-grid .metric-card:nth-child(3) { padding-left: 0; }
+  .pitcher-profile-page .profile-metric-grid .metric-card { padding-inline: 8px 0; gap: 3px; }
   .pitcher-profile-page .profile-metric-grid .metric-card strong { font-size: 19px; }
   .pitcher-profile-page .profile-metric-grid .metric-card span { font-size: 12px; }
   .profile-mix-key { gap: 4px; }

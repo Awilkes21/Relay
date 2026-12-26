@@ -330,7 +330,8 @@ function summarizeSelectedArea(cells: PitchHeatmapResponse["cells"]) {
   return {
     pitchCount,
     share,
-    averageVelocity: weightedAverage(cells, "average_velocity"),
+    averageVelocity: topPitch && topPitch[1] === pitchCount
+      ? weightedAverage(cells, "average_velocity").average : null,
     averageExitVelocity: weightedAverage(cells, "average_exit_velocity"),
     maxExitVelocity,
     topPitchType: topPitch?.[0] ?? null,
@@ -603,7 +604,7 @@ function PitchHeatmap({
         {mapSummary.topPitchType && <div><dt>Most frequent</dt>
           <dd>{formatPitchType(mapSummary.topPitchType)} ({formatRate(mapSummary.topPitchShare)})</dd>
         </div>}
-        <div><dt>Mean velocity</dt><dd>{mapSummary.averageVelocity.average === null ? "-" : `${formatNumber(mapSummary.averageVelocity.average)} mph`}</dd></div>
+        {mapSummary.averageVelocity !== null && <div><dt>Mean velocity</dt><dd>{formatNumber(mapSummary.averageVelocity)} mph</dd></div>}
         <div><dt>Tracked exit velocity</dt><dd>{mapSummary.averageExitVelocity.count === null
           ? "-" : countLabel(mapSummary.averageExitVelocity.count, "pitch")}</dd></div>
       </dl>}
@@ -736,7 +737,7 @@ function PitchHeatmap({
             <dl>
               <div><dt>Share of map</dt><dd>{formatRate(selectedSummary.share)}</dd></div>
               <div><dt>Top pitch</dt><dd>{selectedSummary.topPitchType ? `${formatPitchType(selectedSummary.topPitchType)} (${formatRate(selectedSummary.topPitchShare)})` : "-"}</dd></div>
-              <div><dt>Avg velocity</dt><dd>{selectedSummary.averageVelocity.average === null ? "-" : `${formatNumber(selectedSummary.averageVelocity.average)} mph`}</dd></div>
+              {selectedSummary.averageVelocity !== null && <div><dt>Avg velocity</dt><dd>{formatNumber(selectedSummary.averageVelocity)} mph</dd></div>}
               <div><dt>Avg exit velocity</dt><dd>
                 {selectedSummary.averageExitVelocity.average === null ? "-" : `${formatNumber(selectedSummary.averageExitVelocity.average)} mph`}
                 {selectedSummary.averageExitVelocity.average !== null && selectedSummary.averageExitVelocity.count !== null

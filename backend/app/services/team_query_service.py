@@ -2,7 +2,10 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-from app.db.statcast import DEFAULT_STATCAST_PARQUET, FIELDING_TEAM_SQL, cache_metadata_signature, statcast_connection, table_columns
+from app.db.statcast import (
+    DEFAULT_STATCAST_PARQUET, FIELDING_TEAM_SQL, cache_metadata_signature, navigation_index,
+    statcast_connection, table_columns,
+)
 from app.services.pitch_query_service import STRIKE_DESCRIPTIONS, WHIFF_DESCRIPTIONS, _rows_to_dicts, _sql_in_values, _zone_condition
 
 
@@ -20,6 +23,9 @@ def get_team_coverage(parquet_path: Path | str = DEFAULT_STATCAST_PARQUET) -> di
 
 @lru_cache(maxsize=4)
 def _coverage(signature: tuple[str, int, int, str, int, int]) -> dict[str, Any]:
+    index = navigation_index(signature, "teams")
+    if index is not None:
+        return {"results": index, "missing_fields": []}
     with statcast_connection(signature[0]) as connection:
         fields = table_columns(connection)
         if not TEAM_COLUMNS.issubset(fields):
@@ -55,7 +61,6 @@ def _profile(signature: tuple[str, int, int, str, int, int], team: str, season: 
         """, [season, team])
         aggregates = f"""
             count(*) AS pitch_count, count(DISTINCT game_pk) AS game_count,
-            avg(release_speed) AS velocity,
             count(*) FILTER (WHERE description IN {_sql_in_values(WHIFF_DESCRIPTIONS)})
                 / CASE WHEN count(description) > 0 THEN count(*) END AS whiff_rate,
             count(*) FILTER (WHERE description IN {_sql_in_values(STRIKE_DESCRIPTIONS)})
@@ -77,7 +82,7 @@ def _profile(signature: tuple[str, int, int, str, int, int], team: str, season: 
                 FROM team_sample GROUP BY pitcher ORDER BY pitch_count DESC, pitcher
             """),
             "arsenal": _rows(connection, f"""
-                SELECT pitch_type, {aggregates}, avg(release_spin_rate) AS spin
+                SELECT pitch_type, {aggregates}, avg(release_speed) AS velocity, avg(release_spin_rate) AS spin
                 FROM team_sample GROUP BY pitch_type ORDER BY pitch_count DESC, pitch_type
             """),
             "months": _rows(connection, f"""

@@ -16,6 +16,7 @@ from app.db.statcast import (
     cache_metadata_signature,
     duckdb_string_literal,
     get_statcast_cache_metadata,
+    navigation_index,
     resolve_statcast_parquet,
     statcast_connection,
     table_columns,
@@ -278,7 +279,7 @@ def _build_pitch_heatmap_query(
         "FROM pitch_mix GROUP BY x_bin, z_bin"
         "), cells AS ("
         "SELECT x_bin, z_bin, count(*) AS pitch_count, "
-        "avg(release_speed) AS average_velocity, "
+        "CASE WHEN min(pitch_type) = max(pitch_type) THEN avg(release_speed) END AS average_velocity, "
         "count(release_speed) AS velocity_count, "
         "avg(launch_speed) AS average_exit_velocity, "
         "count(launch_speed) AS exit_velocity_count, "
@@ -366,10 +367,6 @@ def _duckdb_string_literal(value: str) -> str:
     return duckdb_string_literal(value)
 
 
-def _table_columns(connection: Any, table_name: str) -> set[str]:
-    return table_columns(connection, table_name)
-
-
 def _resolve_statcast_parquet(parquet_path: Path | str) -> Path:
     return resolve_statcast_parquet(parquet_path)
 
@@ -389,7 +386,8 @@ def search_pitches(
         cursor = connection.execute(query, params)
         columns = [description[0] for description in cursor.description]
         results = _rows_to_dicts(columns, cursor.fetchall())
-        if filters.get("limit") is None:
+        limit = filters.get("limit", 100)
+        if limit is None or len(results) < int(limit):
             total_count = len(results)
         else:
             count_query, count_params = _build_pitch_count_query(filters)
@@ -406,7 +404,7 @@ def iter_pitch_export_batches(
     parquet_path: Path | str = DEFAULT_STATCAST_PARQUET,
 ) -> Generator[list[tuple[Any, ...]], None, None]:
     """Yield all matches in CSV column order, keeping the connection open between batches."""
-    with TemporaryDirectory(prefix="relay-export-") as spill_dir, statcast_connection(parquet_path) as connection:
+    with TemporaryDirectory(prefix="relay-export-") as spill_dir, statcast_connection(parquet_path, isolated=True) as connection:
         # ORDER BY can exceed RAM even with bounded Python batches. Isolate concurrent spills.
         connection.execute("SET threads = 1")
         connection.execute("SET memory_limit = '128MB'")
@@ -445,7 +443,6 @@ def _get_pitch_summary_uncached(
     whiff_values = _sql_in_values(WHIFF_DESCRIPTIONS)
     zone_condition = _zone_condition()
 
-    total_query = "SELECT count(*) AS pitch_count FROM statcast_pitches" + where_sql
     arsenal_query = (
         "SELECT "
         "COALESCE(pitch_type, 'Unknown') AS pitch_type, "
@@ -469,13 +466,12 @@ def _get_pitch_summary_uncached(
     )
 
     with statcast_connection(parquet_path) as connection:
-        pitch_count = int(connection.execute(total_query, params).fetchone()[0] or 0)
         arsenal_cursor = connection.execute(arsenal_query, params)
         arsenal_columns = [description[0] for description in arsenal_cursor.description]
         arsenal = _rows_to_dicts(arsenal_columns, arsenal_cursor.fetchall())
 
     return {
-        "pitch_count": pitch_count,
+        "pitch_count": sum(row["count"] for row in arsenal),
         "arsenal": arsenal,
     }
 
@@ -484,7 +480,15 @@ def get_pitch_data_quality(
     filters: dict[str, Any],
     parquet_path: Path | str = DEFAULT_STATCAST_PARQUET,
 ) -> dict[str, Any]:
-    where_sql, params = _build_where_clause(filters)
+    return _get_pitch_data_quality_cached(_cache_signature(parquet_path), _filter_signature(filters))
+
+
+@lru_cache(maxsize=128)
+def _get_pitch_data_quality_cached(
+    cache_key: tuple[str, int, int, str, int, int],
+    filter_signature: tuple[tuple[str, Any], ...],
+) -> dict[str, Any]:
+    where_sql, params = _build_where_clause(_filters_from_signature(filter_signature))
     query = (
         "SELECT "
         "count(*) AS pitch_count, "
@@ -498,7 +502,7 @@ def get_pitch_data_quality(
         f"FROM statcast_pitches{where_sql}"
     )
 
-    with statcast_connection(parquet_path) as connection:
+    with statcast_connection(cache_key[0]) as connection:
         row = connection.execute(query, params).fetchone()
 
     pitch_count = int(row[0] or 0)
@@ -564,17 +568,6 @@ def _get_pitcher_profile_summary_uncached(
     whiff_values = _sql_in_values(WHIFF_DESCRIPTIONS)
     zone_condition = _zone_condition()
 
-    season_query = (
-        "SELECT "
-        "count(*) AS pitch_count, "
-        "avg(release_speed) AS average_velocity, "
-        "avg(release_spin_rate) AS average_spin, "
-        f"sum(CASE WHEN description IN {strike_values} THEN 1 ELSE 0 END) AS strike_count, "
-        f"sum(CASE WHEN description IN {whiff_values} THEN 1 ELSE 0 END) AS whiff_count, "
-        "sum(CASE WHEN plate_x IS NOT NULL AND plate_z IS NOT NULL THEN 1 ELSE 0 END) AS located_count, "
-        f"sum(CASE WHEN {zone_condition} THEN 1 ELSE 0 END) AS zone_count "
-        f"FROM statcast_pitches{where_sql}"
-    )
     arsenal_query = (
         "SELECT "
         "COALESCE(pitch_type, 'Unknown') AS pitch_type, "
@@ -587,7 +580,7 @@ def _get_pitcher_profile_summary_uncached(
         f"sum(CASE WHEN description IN {whiff_values} THEN 1 ELSE 0 END) AS whiffs, "
         "sum(CASE WHEN plate_x IS NOT NULL AND plate_z IS NOT NULL THEN 1 ELSE 0 END) AS located_count, "
         f"sum(CASE WHEN {zone_condition} THEN 1 ELSE 0 END) AS zone_count "
-        f"FROM statcast_pitches{where_sql} "
+        "FROM profile_sample "
         "GROUP BY COALESCE(pitch_type, 'Unknown') "
         "ORDER BY count DESC"
     )
@@ -610,17 +603,21 @@ def _get_pitcher_profile_summary_uncached(
         "sum(CASE WHEN launch_speed >= 95 THEN 1 ELSE 0 END) AS hard_contact_count, "
         "avg(launch_speed) AS average_exit_velocity, "
         "max(launch_speed) AS max_exit_velocity "
-        f"FROM statcast_pitches{where_sql} "
+        "FROM profile_sample "
         "GROUP BY bucket, COALESCE(pitch_type, 'Unknown') "
         "ORDER BY bucket ASC, count DESC"
     )
 
     with statcast_connection(parquet_path) as connection:
-        season_cursor = connection.execute(season_query, params)
-        season_columns = [description[0] for description in season_cursor.description]
-        season_row = _rows_to_dicts(season_columns, season_cursor.fetchall())[0]
-
-        arsenal_cursor = connection.execute(arsenal_query, params)
+        # Read the season once. Game, month, pitch type and club share these rows.
+        has_clubs = {"inning_topbot", "home_team", "away_team"}.issubset(table_columns(connection))
+        club_field = f", {FIELDING_TEAM_SQL} AS team" if has_clubs else ""
+        connection.execute(
+            "CREATE TEMP TABLE profile_sample AS SELECT game_date, pitch_type, release_speed, "
+            "release_spin_rate, pfx_z, pfx_x, arm_angle, description, plate_x, plate_z, "
+            f"launch_speed{club_field} FROM statcast_pitches{where_sql}", params,
+        )
+        arsenal_cursor = connection.execute(arsenal_query)
         arsenal_columns = [description[0] for description in arsenal_cursor.description]
         arsenal = _rows_to_dicts(arsenal_columns, arsenal_cursor.fetchall())
 
@@ -629,35 +626,32 @@ def _get_pitcher_profile_summary_uncached(
             "game": "CAST(game_date AS VARCHAR)",
             "month": "strftime('%Y-%m', CAST(game_date AS DATE))",
         }.items():
-            cursor = connection.execute(
-                bucket_query_template.format(bucket_expression=bucket_expression),
-                params,
-            )
+            cursor = connection.execute(bucket_query_template.format(bucket_expression=bucket_expression))
             columns = [description[0] for description in cursor.description]
             bucketed[mode] = _rows_to_dicts(columns, cursor.fetchall())
 
         clubs: list[dict[str, Any]] = []
-        if {"inning_topbot", "home_team", "away_team"}.issubset(table_columns(connection)):
+        if has_clubs:
             cursor = connection.execute(
-                f"""SELECT team, count(*) AS pitch_count
-                FROM (SELECT {FIELDING_TEAM_SQL} AS team FROM statcast_pitches{where_sql}) AS profile_pitches
+                """SELECT team, count(*) AS pitch_count FROM profile_sample
                 WHERE team IS NOT NULL AND team <> ''
-                GROUP BY team ORDER BY pitch_count DESC, team""",
-                params,
+                GROUP BY team ORDER BY pitch_count DESC, team"""
             )
             clubs = _rows_to_dicts([column[0] for column in cursor.description], cursor.fetchall())
 
-    pitch_count = int(season_row["pitch_count"] or 0)
-    located_count = int(season_row["located_count"] or 0)
+    # Each pitch belongs to one arsenal row. Sum counts, not per-type rates.
+    def total(field: str) -> int:
+        return sum(row[field] for row in arsenal)
+
+    pitch_count = total("count")
+    located_count = total("located_count")
 
     return {
         "pitch_count": pitch_count,
         "metrics": {
-            "average_velocity": season_row["average_velocity"],
-            "average_spin": season_row["average_spin"],
-            "strike_rate": (int(season_row["strike_count"] or 0) / pitch_count) if pitch_count else None,
-            "whiff_rate": (int(season_row["whiff_count"] or 0) / pitch_count) if pitch_count else None,
-            "zone_rate": (int(season_row["zone_count"] or 0) / located_count) if located_count else None,
+            "strike_rate": total("strikes") / pitch_count if pitch_count else None,
+            "whiff_rate": total("whiffs") / pitch_count if pitch_count else None,
+            "zone_rate": total("zone_count") / located_count if located_count else None,
         },
         "arsenal": arsenal,
         "bucketed": bucketed,
@@ -786,111 +780,59 @@ def _list_pitch_filter_options_uncached(
     filters: dict[str, Any],
     parquet_path: Path | str = DEFAULT_STATCAST_PARQUET,
 ) -> dict[str, Any]:
-    def distinct_query(column_name: str, option_filters: dict[str, Any]) -> tuple[str, list[Any]]:
-        where_sql, params = _build_where_clause(option_filters)
-        query = (
-            f"SELECT DISTINCT {column_name} AS value FROM statcast_pitches"
-            f"{where_sql} AND {column_name} IS NOT NULL "
-            f"ORDER BY {column_name}"
-            if where_sql
-            else (
-                f"SELECT DISTINCT {column_name} AS value FROM statcast_pitches "
-                f"WHERE {column_name} IS NOT NULL ORDER BY {column_name}"
-            )
-        )
-        return query, params
+    # Each dropdown ignores its own selection. Keep common constraints (especially
+    # pitcher) in WHERE so DuckDB can prune Parquet row groups before aggregation.
+    facets = {
+        "seasons": ("game_year", "season"),
+        "pitch_types": ("pitch_type", "pitch_type"),
+        "batter_hands": ("stand", "batter_hand"),
+        "descriptions": ("description", "description"),
+        "events": ("events", "events"),
+    }
+    facet_keys = {key for _, key in facets.values()} | {"min_velocity", "max_velocity"}
+    common_where, common_params = _build_where_clause(_filters_without(filters, *facet_keys))
+    selected = {key: value for key, value in filters.items() if key in facet_keys}
 
-    def game_dates_query() -> tuple[str, list[Any]]:
-        where_sql, params = _build_where_clause(_filters_without(filters, "start_date", "end_date"))
-        return where_sql, params
-
-    def velocity_query() -> tuple[str, list[Any]]:
-        where_sql, params = _build_where_clause(_filters_without(filters, "min_velocity", "max_velocity"))
-        return (
-            f"SELECT min(release_speed), max(release_speed) FROM statcast_pitches{where_sql}",
-            params,
-        )
-
-    def option_query_filters(option_name: str) -> dict[str, Any]:
-        option_filter_fields = {
-            "seasons": ("season",),
-            "pitch_types": ("pitch_type",),
-            "batter_hands": ("batter_hand",),
-            "descriptions": ("description",),
-            "events": ("events",),
-        }
-        return _filters_without(filters, *option_filter_fields[option_name])
-
-    def append_where_not_null(where_sql: str, column_name: str) -> str:
-        return (
-            f"{where_sql} AND {column_name} IS NOT NULL"
-            if where_sql
-            else f" WHERE {column_name} IS NOT NULL"
-        )
+    expressions = []
+    params: list[Any] = []
+    for column, key in facets.values():
+        where, values = _build_where_clause(_filters_without(selected, key))
+        condition = _append_where_condition(where, f"{column} IS NOT NULL")
+        expressions.append(f"list(DISTINCT {column} ORDER BY {column}) FILTER ({condition})")
+        params.extend(values)
+    velocity_where, values = _build_where_clause(_filters_without(selected, "min_velocity", "max_velocity"))
+    for fn in ("min", "max"):
+        condition = f" FILTER ({velocity_where})" if velocity_where else ""
+        expressions.append(f"{fn}(release_speed){condition}")
+        params.extend(values)
 
     with statcast_connection(parquet_path) as connection:
-        columns = _table_columns(connection, "statcast_pitches")
-        options: dict[str, Any] = {}
-        for option_name, column_name in {
-            "seasons": "game_year",
-            "pitch_types": "pitch_type",
-            "batter_hands": "stand",
-            "descriptions": "description",
-            "events": "events",
-        }.items():
-            query, option_params = distinct_query(
-                column_name,
-                option_query_filters(option_name),
-            )
-            cursor = connection.execute(query, option_params)
-            options[option_name] = [_to_json_value(row[0]) for row in cursor.fetchall()]
+        row = connection.execute(
+            f"SELECT {', '.join(expressions)} FROM statcast_pitches{common_where}",
+            params + common_params,
+        ).fetchone()
+        options = {key: row[i] or [] for i, key in enumerate(facets)}
+        options["velocity"] = {"min": _to_json_value(row[-2]), "max": _to_json_value(row[-1])}
 
-        game_where_sql, game_params = game_dates_query()
-        game_date_where_sql = append_where_not_null(game_where_sql, "game_date")
-        if {"home_team", "away_team", "inning_topbot"}.issubset(columns):
-            cursor = connection.execute(
-                "SELECT game_date, any_value(away_team) AS away_team, "
-                "any_value(home_team) AS home_team, "
-                "any_value(CASE "
-                "WHEN inning_topbot = 'Top' THEN away_team "
-                "WHEN inning_topbot = 'Bot' THEN home_team "
-                "ELSE NULL END) AS opponent_team, "
-                "count(*) AS pitch_count "
-                f"FROM statcast_pitches{game_date_where_sql} "
-                "GROUP BY game_date ORDER BY game_date DESC",
-                game_params,
+        date_where, dates = _build_where_clause(_filters_without(filters, "start_date", "end_date"))
+        date_where = _append_where_condition(date_where, "game_date IS NOT NULL")
+        columns = table_columns(connection)
+        teams = "NULL, NULL, NULL"
+        if {"home_team", "away_team"}.issubset(columns):
+            opponent = (
+                "any_value(CASE inning_topbot WHEN 'Top' THEN away_team WHEN 'Bot' THEN home_team END)"
+                if "inning_topbot" in columns else "NULL"
             )
-        elif "home_team" in columns and "away_team" in columns:
-            cursor = connection.execute(
-                "SELECT game_date, any_value(away_team) AS away_team, "
-                "any_value(home_team) AS home_team, NULL AS opponent_team, "
-                "count(*) AS pitch_count "
-                f"FROM statcast_pitches{game_date_where_sql} "
-                "GROUP BY game_date ORDER BY game_date DESC",
-                game_params,
-            )
-        else:
-            cursor = connection.execute(
-                "SELECT game_date, NULL AS away_team, NULL AS home_team, "
-                "NULL AS opponent_team, "
-                "count(*) AS pitch_count "
-                f"FROM statcast_pitches{game_date_where_sql} "
-                "GROUP BY game_date ORDER BY game_date DESC",
-                game_params,
-            )
+            teams = f"any_value(away_team), any_value(home_team), {opponent}"
+        cursor = connection.execute(
+            f"SELECT game_date, {teams}, count(*) FROM statcast_pitches{date_where} "
+            "GROUP BY game_date ORDER BY game_date DESC",
+            dates,
+        )
         options["game_dates"] = _rows_to_dicts(
             ["game_date", "away_team", "home_team", "opponent_team", "pitch_count"],
             cursor.fetchall(),
         )
-
-        query, velocity_params = velocity_query()
-        cursor = connection.execute(query, velocity_params)
-        min_velocity, max_velocity = cursor.fetchone()
-        options["velocity"] = {
-            "min": _to_json_value(min_velocity),
-            "max": _to_json_value(max_velocity),
-        }
-
     return options
 
 
@@ -904,6 +846,9 @@ def list_cached_pitchers(
 def _list_cached_pitchers_cached(
     cache_key: tuple[str, int, int, str, int, int],
 ) -> list[dict[str, Any]]:
+    index = navigation_index(cache_key, "pitchers")
+    if index is not None:
+        return index
     with statcast_connection(cache_key[0]) as connection:
         cursor = connection.execute(
             "SELECT pitcher, player_name, count(*) AS pitch_count, "

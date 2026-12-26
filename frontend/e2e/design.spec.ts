@@ -190,6 +190,7 @@ test('heatmap regional measurements use every pitch type and only measured exit 
   const region = page.locator('.heatmap-selection-panel');
   await expect(region).toContainText('15 pitches');
   await expect(region).toContainText('Slider (66.7%)');
+  await expect(region).not.toContainText('Avg velocity');
   await expect(region).toContainText('97.0 mph');
   await expect(region).toContainText('3 measurements');
   await expect(page.getByRole('status').filter({ hasText: '15 pitches in the selected region' })).toBeAttached();
@@ -229,13 +230,18 @@ test('tablet profile keeps the season metrics in one row above the arsenal', asy
   await page.setViewportSize({ width: 768, height: 1024 });
   await page.goto('/?view=profile&pitcher_id=592332&season=2025&pitch_type=FS');
   const metrics = page.locator('.profile-metric-grid .metric-card');
-  await expect(metrics).toHaveCount(5);
+  await expect(metrics).toHaveCount(3);
+  await expect(metrics).toContainText(['Strike events', 'Whiffs / pitch', 'Zone rate']);
+  const selected = page.locator('.profile-arsenal-row.is-active');
+  await expect(selected).toContainText('Splitter');
+  await expect(selected.locator('td').nth(3)).toHaveText('84.9');
+  await expect(selected.locator('td').nth(4)).toHaveText('1692');
   const bounds = await metrics.evaluateAll(cards => cards.map(card => {
     const { top, left } = card.getBoundingClientRect();
     return { top, left };
   }));
   expect(new Set(bounds.map(({ top }) => top)).size).toBe(1);
-  expect(new Set(bounds.map(({ left }) => left)).size).toBe(5);
+  expect(new Set(bounds.map(({ left }) => left)).size).toBe(3);
   await expect(page.getByRole('heading', { name: 'Arsenal', exact: true })).toBeInViewport();
   const arsenalTable = page.locator('.profile-arsenal .table-wrap');
   await expect(arsenalTable.getByRole('columnheader')).toHaveCount(10);

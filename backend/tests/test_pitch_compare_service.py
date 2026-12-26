@@ -1,7 +1,9 @@
 import sys
 import tempfile
 import unittest
+from datetime import date
 from pathlib import Path
+from unittest.mock import patch
 
 
 try:
@@ -16,11 +18,29 @@ sys.path.insert(0, str(BACKEND_DIR))
 from app.services.pitch_compare_service import (
     _period_delta,
     _summarize_period,
+    compare_pitcher_periods,
     resolve_pitcher_id_from_cache,
 )
 
 
 class PitchCompareServiceTests(unittest.TestCase):
+    def test_shared_period_reuses_only_metrics_for_matching_filters_and_file(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "pitches.parquet"
+            path.touch()
+            first, second, third = (date(2026, 4, day) for day in [1, 2, 3])
+            with patch("app.services.pitch_compare_service._fetch_period_pitches", return_value=[]) as load:
+                compare_pitcher_periods(1, first, first, second, second, path)
+                compare_pitcher_periods(1, second, second, third, third, path)
+                self.assertEqual(load.call_count, 3)
+                compare_pitcher_periods(1, first, first, second, second, path, b_pitcher_id=2)
+                self.assertEqual(load.call_count, 4)
+                compare_pitcher_periods(1, first, first, second, second, path, batter_hand="L")
+                self.assertEqual(load.call_count, 6)
+                path.write_bytes(b"replacement")
+                compare_pitcher_periods(1, first, first, second, second, path)
+                self.assertEqual(load.call_count, 8)
+
     def test_movement_samples_report_each_axis_without_changing_averages(self):
         summary = _summarize_period([
             {"pitch_type": "FF", "pfx_x": -0.5, "pfx_z": 1.0},
@@ -109,6 +129,8 @@ class PitchCompareServiceTests(unittest.TestCase):
     def test_summarize_period_ignores_unknown_pitch_types(self):
         summary = _summarize_period(
             [
+                {"pitch_type": "PO", "release_speed": 82.0},
+                {"pitch_type": "FF", "description": "pitchout"},
                 {
                     "pitch_type": "FF",
                     "release_speed": 96.0,

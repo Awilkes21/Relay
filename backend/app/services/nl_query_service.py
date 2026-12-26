@@ -35,10 +35,6 @@ PITCH_TYPE_ALIASES = {
     "slow curves": "CS",
     "slow curveball": "CS",
     "slow curveballs": "CS",
-    "pitchout": "PO",
-    "pitchouts": "PO",
-    "pitch out": "PO",
-    "pitch outs": "PO",
     "curveballs": "CU,KC",
     "curveball": "CU,KC",
     "curves": "CU,KC",
@@ -310,6 +306,8 @@ class RuleBasedQueryIntentParser:
                 "parser": "rule_based",
             })
 
+        if re.search(r"\b(?:po|pitch-?outs?|pitch outs?(?! of\b))\b", normalized_query):
+            return SkillCall(skill=SEARCH_SKILL, warnings=["Relay excludes pitchouts from pitch analysis."])
         if PITCHING_CLUB_SCOPE.search(normalized_query):
             return SkillCall(skill=SEARCH_SKILL, warnings=[
                 "Ask recognized a pitching club in your question, but cannot filter by club yet. "

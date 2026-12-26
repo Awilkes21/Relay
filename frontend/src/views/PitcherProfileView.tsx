@@ -465,8 +465,6 @@ function PitcherProfileView({ hidden, context }: PitcherProfileViewProps) {
         : null,
     [activeOutcomeBucket, formatShortDate, selectedTrendRows, selectedTrendSummary, timeBucketMode],
   );
-  const averageVelocity = profileSummary?.metrics.average_velocity ?? null;
-  const averageSpin = profileSummary?.metrics.average_spin ?? null;
   const strikeRate = profileSummary?.metrics.strike_rate ?? null;
   const whiffRate = profileSummary?.metrics.whiff_rate ?? null;
   const inZoneRate = profileSummary?.metrics.zone_rate ?? null;
@@ -625,16 +623,8 @@ function PitcherProfileView({ hidden, context }: PitcherProfileViewProps) {
 
       {hasProfileData ? (
         <>
-          <section className="profile-season-line" aria-label={`${activeSeason} season averages and pitch mix`}>
+          <section className="profile-season-line" aria-label={`${activeSeason} season rates and pitch mix`}>
             <div className="profile-metric-grid">
-              <div className="metric-card">
-                <span>Avg. velocity</span>
-                <strong>{formatNumber(averageVelocity)} <small>mph</small></strong>
-              </div>
-              <div className="metric-card">
-                <span>Avg. spin</span>
-                <strong>{formatNumber(averageSpin, 0)} <small>rpm</small></strong>
-              </div>
               <div className="metric-card">
                 <span title={strikeMethodology}>Strike events<span className="sr-only"> per pitch</span></span>
                 <strong>{formatRate(strikeRate)}</strong>

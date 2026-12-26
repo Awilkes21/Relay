@@ -8,6 +8,7 @@ The production image:
 - builds the React frontend
 - serves the built frontend from FastAPI
 - includes the committed `data/demo` snapshot when built from `demo`
+- rebuilds the demo manifest and the pitcher and team indexes inside the image, without fetching data
 - uses same-origin API requests in production
 
 ## Local Production Check
@@ -46,11 +47,12 @@ Recommended setup:
    repository-root Dockerfile can copy `data/demo/`. Save and, if needed, use
    Manual Deploy > Deploy latest commit.
 3. Confirm `/pitchers` returns a nonempty list, then set Health Check Path to
-   `/pitchers`. This route reads the actual Parquet file and reuses its cached
-   pitcher index on subsequent checks. `/health` only checks the process.
+   `/pitchers`. The bundled demo opens the Parquet file at startup. The route
+   can serve a prebuilt index, so also verify a real query. `/health` only
+   checks the process.
 4. Check `/cache/metadata` against the snapshot counts in
-   [the demo README](../data/demo/README.md). Open a known pitcher profile
-   and run an Ask Relay example.
+   [the demo README](../data/demo/README.md). Expect `source: "manifest"` in
+   the packaged demo. Open a known pitcher profile and run an Ask Relay example.
 
 If `/health` succeeds but `/pitchers` reports a missing `statcast_sample.parquet`,
 that filename is the last fallback. Check the live deploy's commit against

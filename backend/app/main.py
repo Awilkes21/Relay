@@ -1,6 +1,7 @@
 import logging
 import os
 import time
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, Request
@@ -13,9 +14,22 @@ from app.api.compare import router as compare_router
 from app.api.nl_query import router as nl_query_router
 from app.api.pitches import router as pitches_router
 from app.api.schemas import HealthResponse
+from app.db.statcast import DEMO_STATCAST_PARQUET, DEFAULT_STATCAST_PARQUET, statcast_connection
 
 LOGGER = logging.getLogger("relay.api")
-app = FastAPI(title="Relay API")
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    # The demo index is prebuilt. Bind the actual snapshot before declaring
+    # readiness so the first research request doesn't initialize DuckDB.
+    if DEMO_STATCAST_PARQUET.is_file() and not DEFAULT_STATCAST_PARQUET.exists():
+        with statcast_connection(DEMO_STATCAST_PARQUET) as connection:
+            connection.execute("SELECT pitcher FROM statcast_pitches LIMIT 1").fetchone()
+    yield
+
+
+app = FastAPI(title="Relay API", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
@@ -31,7 +45,7 @@ app.add_middleware(
     allow_methods=["GET", "POST"],
     allow_headers=["*"],
 )
-app.add_middleware(GZipMiddleware, minimum_size=1000)
+app.add_middleware(GZipMiddleware, minimum_size=1000, compresslevel=6)
 
 
 @app.middleware("http")
@@ -46,7 +60,7 @@ async def add_process_time_header(request: Request, call_next):
         )
     elif request.url.path in {"/robots.txt", "/favicon.ico", "/favicon.svg", "/relay-preview.svg"}:
         response.headers["Cache-Control"] = "public, max-age=86400"
-    if request.url.path.startswith(("/pitches", "/compare", "/pitchers", "/cache", "/query")):
+    if request.url.path.startswith(("/pitches", "/compare", "/pitchers", "/pitch-options", "/teams", "/cache", "/query")):
         LOGGER.info(
             "%s %s %s %.1fms",
             request.method,

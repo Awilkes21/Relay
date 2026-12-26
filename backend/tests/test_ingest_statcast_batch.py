@@ -5,6 +5,7 @@ import tempfile
 import unittest
 from datetime import date
 from pathlib import Path
+from unittest.mock import patch
 
 
 try:
@@ -29,12 +30,43 @@ from prepare_demo_cache import (
     DEFAULT_DEMO_SEASONS,
     build_demo_cache,
     build_league_cache,
+    refresh_demo_index,
     write_manifest as write_demo_manifest,
 )
 from app.db.statcast import get_statcast_cache_metadata
+from app.services.pitch_query_service import list_cached_pitchers
+from app.services.team_query_service import get_team_coverage
 
 
 class IngestStatcastBatchTests(unittest.TestCase):
+    def test_demo_index_matches_direct_query_and_rejects_stale_rows(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "statcast.parquet"
+            manifest = path.with_name("statcast_manifest.json")
+            with duckdb.connect() as db:
+                db.sql("""
+                    SELECT 5 AS pitcher, 'Test, Sam' AS player_name, 2025 AS game_year,
+                           DATE '2025-05-10' AS game_date, 10 AS game_pk, 'Bot' AS inning_topbot,
+                           'TOR' AS home_team, 'BAL' AS away_team, pitch_type
+                    FROM (VALUES ('FF'), ('PO')) p(pitch_type)
+                """).write_parquet(str(path))
+            expected = list_cached_pitchers(path), get_team_coverage(path)
+            manifest.write_text(json.dumps({"generated_at": "2026-04-02", "demo": {"seasons": [2025]}}))
+            refresh_demo_index(path, manifest, manifest)
+            data = json.loads(manifest.read_text())
+            self.assertEqual(data["generated_at"], "2026-04-02")
+            self.assertEqual(data["cache"]["row_count"], 1)
+            with patch("app.db.statcast.DEFAULT_STATCAST_MANIFEST", manifest):
+                with patch("app.services.pitch_query_service.statcast_connection") as pitchers, \
+                     patch("app.services.team_query_service.statcast_connection") as teams:
+                    self.assertEqual((list_cached_pitchers(path), get_team_coverage(path)), expected)
+                    pitchers.assert_not_called()
+                    teams.assert_not_called()
+                data["navigation"]["pitchers"][0]["pitch_count"] = 999
+                data["navigation"]["teams"][0]["pitch_count"] = 999
+                manifest.write_text(json.dumps(data))
+                self.assertEqual((list_cached_pitchers(path), get_team_coverage(path)), expected)
+
     def test_league_snapshot_qualifies_pitchers_not_individual_years(self):
         with tempfile.TemporaryDirectory() as temp_dir:
             source = Path(temp_dir)

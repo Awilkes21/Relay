@@ -24,6 +24,45 @@ test('club search retains the season denominator and sorts per game with unavail
   await expect(table.locator('tbody tr').last().getByRole('cell').last()).toHaveText('-');
 });
 
+test('club and pitcher rows show rates and only pitch types show velocity and spin', async ({ page }) => {
+  await page.route('**/teams/TOR?*', route => route.fulfill({ json: {
+    team: 'TOR', season: 2025,
+    summary: {
+      pitch_count: 100, pitcher_count: 3, game_count: 1, first_game_date: '2025-04-01', last_game_date: '2025-04-01',
+      zone_rate: 0.425, whiff_rate: 0.1, strike_rate: 0.6,
+    },
+    pitchers: [
+      { pitcher: 1, player_name: 'Alpha, Pat', pitch_count: 50, game_count: 1, zone_rate: 0.25, whiff_rate: 0.12 },
+      { pitcher: 2, player_name: 'Beta, Sam', pitch_count: 30, game_count: 1, zone_rate: 0.6, whiff_rate: 0 },
+      { pitcher: 3, player_name: 'Gamma, Lee', pitch_count: 20, game_count: 1, zone_rate: null, whiff_rate: 0.2 },
+    ],
+    arsenal: [
+      { pitch_type: 'FF', pitch_count: 80, velocity: 95.36, spin: 2210.8, whiff_rate: 0.1 },
+      { pitch_type: 'SL', pitch_count: 20, velocity: null, spin: null, whiff_rate: 0.1 },
+    ],
+    months: [],
+  } }));
+  await page.goto('/?view=teams&team=TOR&season=2025');
+  const summary = page.locator('.team-summary');
+  await expect(summary.locator('div').filter({ hasText: 'Zone rate' }).locator('dd')).toHaveText('42.5%');
+  await expect(summary).not.toContainText(/velocity|mph|rpm/i);
+  const pitchers = page.locator('.team-pitchers');
+  await expect(pitchers.locator('thead')).not.toContainText(/velo|spin/i);
+  const zone = pitchers.getByRole('button', { name: 'Zone rate' });
+  await zone.click();
+  await expect(pitchers.locator('tbody td:nth-child(5)')).toHaveText(['60.0%', '25.0%', '-']);
+  await zone.click();
+  await expect(pitchers.locator('tbody td:nth-child(5)')).toHaveText(['25.0%', '60.0%', '-']);
+  await page.setViewportSize({ width: 320, height: 800 });
+  await pitchers.getByRole('button', { name: 'Whiffs / pitch' }).click();
+  await expect(pitchers.getByRole('cell', { name: /%$/ })).toHaveText(['20.0%', '12.0%', '0.0%']);
+  const mix = page.locator('.club-mix');
+  await expect(mix.getByRole('row', { name: /Four-Seam Fastball/ }).getByRole('cell'))
+    .toHaveText(['80.0%', '95.4', '2211', '10.0%']);
+  await expect(mix.getByRole('row', { name: /Slider/ }).getByRole('cell'))
+    .toHaveText(['20.0%', '-', '-', '10.0%']);
+});
+
 test('club rates and monthly markers use the cached season aggregate, not the mean of months', async ({ page }) => {
   await page.route('**/teams/TOR?*', async route => {
     const response = await route.fetch();

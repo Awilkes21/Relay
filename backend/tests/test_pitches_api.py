@@ -288,8 +288,6 @@ class PitchesApiTests(unittest.TestCase):
         summary = {
             "pitch_count": 100,
             "metrics": {
-                "average_velocity": 95.1,
-                "average_spin": 2400,
                 "strike_rate": 0.65,
                 "whiff_rate": 0.28,
                 "zone_rate": 0.52,

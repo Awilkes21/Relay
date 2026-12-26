@@ -63,7 +63,8 @@ test('inspecting a location keeps both plots aligned and preserves the map popul
   await page.goto(explorer + '&tab=locations');
   const plot = page.getByRole('img', { name: 'Strike zone pitch location scatter plot' });
   const scope = page.locator('.map-scope');
-  await expect(scope).toContainText('Mean velocity');
+  await expect(scope).toContainText('Most frequent');
+  await expect(scope).not.toContainText('Mean velocity');
   const initial = await scope.innerText();
   await page.evaluate(() => document.fonts.ready);
   const dimensions = () => page.locator('.explorer-locations .strike-zone-frame').evaluateAll(els =>
@@ -75,4 +76,11 @@ test('inspecting a location keeps both plots aligned and preserves the map popul
   await expect(page.locator('.zone-inspection .selection-panel')).toBeVisible();
   expect(await dimensions()).toEqual(before);
   expect(await scope.innerText()).toEqual(initial);
+});
+
+test('a single pitch type keeps its heatmap velocity', async ({ page }) => {
+  await page.goto(explorer + '&tab=locations&pitch_type=FS');
+  const scope = page.locator('.map-scope');
+  await expect(scope).toContainText('Splitter');
+  await expect(scope).toContainText(/Mean velocity.*mph/);
 });

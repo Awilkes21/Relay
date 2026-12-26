@@ -23,15 +23,16 @@ if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
 from app.db.statcast import (  # noqa: E402
+    PITCH_ELIGIBILITY_VERSION,
     STATCAST_VIEW_NAME,
     data_quality_report,
+    is_eligible_pitch,
     statcast_connection,
     table_columns,
 )
 
 
 LOGGER = logging.getLogger("relay.ingest_statcast_batch")
-UNKNOWN_PITCH_TYPES = {"", "unknown", "unkown", "un"}
 
 
 def parse_args() -> argparse.Namespace:
@@ -97,12 +98,6 @@ def json_value(value: Any) -> Any:
     return value
 
 
-def is_known_pitch_type(value: Any) -> bool:
-    if value is None:
-        return False
-    return str(value).strip().lower() not in UNKNOWN_PITCH_TYPES
-
-
 def summarize_dataframe(dataframe: Any, pitcher_id: int, requested_name: str | None = None) -> dict[str, Any]:
     row_count = int(len(dataframe))
     summary: dict[str, Any] = {
@@ -126,7 +121,7 @@ def summarize_dataframe(dataframe: Any, pitcher_id: int, requested_name: str | N
         summary["pitch_types"] = sorted(
             str(pitch_type)
             for pitch_type in dataframe["pitch_type"].dropna().unique()
-            if is_known_pitch_type(pitch_type)
+            if is_eligible_pitch(pitch_type)
         )
     if "game_type" in dataframe.columns:
         summary["game_types"] = sorted(str(value) for value in dataframe["game_type"].dropna().unique())
@@ -187,6 +182,7 @@ def summarize_parquet(output_path: Path) -> dict[str, Any]:
 
     return {
         "exists": True,
+        "pitch_eligibility_version": PITCH_ELIGIBILITY_VERSION,
         "row_count": int(row[0]),
         "pitcher_count": int(row[1]),
         "first_game_date": json_value(row[2]),
