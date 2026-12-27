@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import MovementChart from "../components/MovementChart";
 import PitchHeatmap from "../components/PitchHeatmap";
 import StrikeZoneChart from "../components/StrikeZoneChart";
@@ -144,18 +144,15 @@ function PitchExplorerView({ hidden, context }: PitchExplorerViewProps) {
   const sampleLabel = pitchSampleLabel(resultCount, totalResultCount, resultFilters.result_order);
   const activeFocusTarget = explorerFocus?.target;
   const tabButtons = useRef<Array<HTMLButtonElement | null>>([]);
-  const [isSearchCollapsed, setIsSearchCollapsed] = useState(false);
+  const loadingQuestion = Boolean(lastAppliedQuery) && isSearching && !hasSearchResults;
+  const [isSearchCollapsed, setIsSearchCollapsed] = useState(hasSearchResults);
   const [collapsedSections, setCollapsedSections] = useState({
     dataQuality: true,
     arsenal: false,
   });
 
-  useEffect(() => {
-    if (hasSearchResults) {
-      setIsSearchCollapsed(true);
-    } else {
-      setIsSearchCollapsed(false);
-    }
+  useLayoutEffect(() => {
+    setIsSearchCollapsed(hasSearchResults);
   }, [hasSearchResults]);
 
   useEffect(() => {
@@ -352,7 +349,7 @@ function PitchExplorerView({ hidden, context }: PitchExplorerViewProps) {
         <form
           id="explorer-search-form"
           className={isSearchCollapsed ? "filter-panel is-collapsed" : "filter-panel"}
-          hidden={isSearchCollapsed}
+          hidden={isSearchCollapsed || loadingQuestion}
           onSubmit={handleSearch}
         >
           {pitchOptionsError ? <div className="inline-note">{pitchOptionsError}</div> : null}

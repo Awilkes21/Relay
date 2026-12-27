@@ -2237,39 +2237,31 @@ function App() {
       const periodASeason = Number(call.args.period_a_season);
       const periodBSeason = Number(call.args.period_b_season);
       const pitcher = selectedPitcherForFilters(scopedFilters);
-      if (periodASeason && periodBSeason && pitcher) {
+      const hasSeasons = Boolean(periodASeason && periodBSeason);
+      if (pitcher && (hasSeasons || preset)) {
+        // An Ask comparison is already loading while we resolve the game dates.
+        if (!shouldFocusAnswer) setIsComparing(true);
         try {
           const first = loadComparisonOptions(pitcher.pitcher, datasetSignal);
           const [options, other] = await Promise.all([
-            first, scopedFilters.b_pitcher_id ? loadComparisonOptions(scopedFilters.b_pitcher_id, datasetSignal) : first,
+            first, hasSeasons && scopedFilters.b_pitcher_id ? loadComparisonOptions(scopedFilters.b_pitcher_id, datasetSignal) : first,
           ]);
           if (!stillCurrent()) return "not_loaded";
-          const seasonFilters = compareFiltersWithSeasonYears(
-            scopedFilters,
-            periodASeason,
-            periodBSeason,
-            options.game_dates,
-            other.game_dates,
-            preset === "previous_current_same_span" || Boolean(call.args.period_b_to_date),
-          );
-          if (seasonFilters) return await finishComparison(seasonFilters);
-          reportError(periodASeason === periodBSeason
-            ? `Both pitchers need cached games in ${periodASeason}. Choose another season.`
-            : `Cached games are needed in both ${periodASeason} and ${periodBSeason}.`);
-          return "no_matches";
-        } catch (error) {
-          reportError(
-            error instanceof Error
-              ? `Applied the compare scope, but could not load season dates: ${error.message}`
-              : "Applied the compare scope, but could not load season dates.",
-          );
-        }
-        return "not_loaded";
-      }
-      if (preset && pitcher) {
-        try {
-          const options = await loadComparisonOptions(pitcher.pitcher, datasetSignal);
-          if (!stillCurrent()) return "not_loaded";
+          if (hasSeasons) {
+            const seasonFilters = compareFiltersWithSeasonYears(
+              scopedFilters,
+              periodASeason,
+              periodBSeason,
+              options.game_dates,
+              other.game_dates,
+              preset === "previous_current_same_span" || Boolean(call.args.period_b_to_date),
+            );
+            if (seasonFilters) return await finishComparison(seasonFilters);
+            reportError(periodASeason === periodBSeason
+              ? `Both pitchers need cached games in ${periodASeason}. Choose another season.`
+              : `Cached games are needed in both ${periodASeason} and ${periodBSeason}.`);
+            return "no_matches";
+          }
           const presetFilters = compareFiltersWithPreset(
             scopedFilters,
             preset as ComparePreset,
@@ -2282,11 +2274,11 @@ function App() {
           );
           return "needs_input";
         } catch (error) {
-          reportError(
-            error instanceof Error
-              ? `Applied the compare scope, but could not load preset dates: ${error.message}`
-              : "Applied the compare scope, but could not load preset dates.",
-          );
+          const reason = error instanceof Error ? `: ${error.message}` : ".";
+          reportError(`Applied the compare scope, but could not load ${hasSeasons ? "season" : "preset"} dates${reason}`);
+        } finally {
+          // Once the comparison starts, its own request ID owns the loading state.
+          if (!shouldFocusAnswer && scopeId === compareSearchRequestId.current) setIsComparing(false);
         }
         return "not_loaded";
       }
@@ -2329,15 +2321,14 @@ function App() {
     }
 
     navigateToView("explorer");
-    setAppliedQuestion(null);
-    setExplorerLocationPanel(explorerLocationPanelForTarget(explorerTarget));
-    setExplorerTab(explorerTabForTarget(explorerTarget));
-    const total = await runPitchSearch(nextFilters, nextHeatmapMode, { newScope: true });
-    if (total === null) return "not_loaded";
     setAppliedQuestion({
       view: "explorer", query: queryText, parser: call.parser,
       fallback: call.parser === "rule_based" && call.warnings.length > 0,
     });
+    setExplorerLocationPanel(explorerLocationPanelForTarget(explorerTarget));
+    setExplorerTab(explorerTabForTarget(explorerTarget));
+    const total = await runPitchSearch(nextFilters, nextHeatmapMode, { newScope: true });
+    if (total === null) return "not_loaded";
     triggerExplorerFocus(explorerTarget);
     if (total === 0) return "no_matches";
   }
