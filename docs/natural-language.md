@@ -250,13 +250,16 @@ cached pitcher and explicit views, filters and unsupported scopes. Only unresolv
 conversational searches of at most 384 UTF-8 bytes are candidates. Longer questions
 still use the built-in parser (1,000 characters maximum).
 
-The hosted service receives the question, fixed instructions and response schema,
+The hosted service receives the question, fixed instructions and a response schema,
 not the local cache, history or browser headers. Do not enter sensitive information.
 See [Workers AI data usage](https://developers.cloudflare.com/workers-ai/platform/data-usage/).
 Check the result's filters: the model can choose the wrong view and cannot supply
-new filters or recall previous questions. The existing parser handles busy,
-unavailable, slow or invalid responses. An incompatible view or unsupported
-question asks for clarification instead of broadening the search.
+new filters or recall previous questions. Relay offers only views that support
+the extracted filters. If the model suggests an incompatible view, times out
+or returns invalid output, the built-in search keeps those filters. Unsupported
+questions and explicitly requested views that cannot apply the filters still
+ask for clarification. Comparisons and familiar pitch-mix phrases such as
+"what was Skubal reaching for" use rules even with hosted AI enabled.
 
 ## Optional Local Model (Windows)
 
