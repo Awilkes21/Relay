@@ -699,13 +699,24 @@ export async function comparePitcher(
   return requestJson(`/compare/pitcher?${params.toString()}`, "Comparison", { signal });
 }
 
-export async function parseNaturalLanguageQuery(query: string, signal?: AbortSignal): Promise<RelaySkillCall> {
+export function getQueryCapabilities(signal?: AbortSignal) {
+  return requestJson<{ cloudflare_enabled: boolean }>("/query/capabilities", "Query capabilities", {
+    cache: "no-store",
+    signal,
+  });
+}
+
+export async function parseNaturalLanguageQuery(
+  query: string,
+  signal?: AbortSignal,
+  allowCloud = false,
+): Promise<RelaySkillCall> {
   return requestJson("/query", "Ask Relay", {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
     },
-    body: JSON.stringify({ query }),
+    body: JSON.stringify(allowCloud === true ? { query, allow_cloud: true } : { query }),
     signal,
   });
 }

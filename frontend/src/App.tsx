@@ -28,6 +28,7 @@ import {
   getPitchFilterOptions,
   getPitchers,
   getProfileSummary,
+  getQueryCapabilities,
   parseNaturalLanguageQuery,
   searchPitches,
   type ProfileSummaryResponse,
@@ -110,6 +111,7 @@ type HomeAnswer = {
   view: "explorer" | "compare" | "profile";
   target: string;
   query: string;
+  parser?: string;
   createdAt: number;
   explorer?: ExplorerAnswerSnapshot;
   compare?: CompareAnswerSnapshot;
@@ -720,12 +722,17 @@ function App() {
   const [savedQueries, setSavedQueries] = useState<StoredQuery[]>([]);
   const [comparisonName, setComparisonName] = useState("");
   const [askQuery, setAskQuery] = useState("");
+  const queryCapabilitiesRequested = useRef(false);
+  const [cloudflareEnabled, setCloudflareEnabled] = useState(false);
+  const [allowCloud, setAllowCloud] = useState(false);
   const [showExamples, setShowExamples] = useState(() => window.matchMedia("(min-width: 1024px)").matches);
   const [skillCall, setSkillCall] = useState<RelaySkillCall | null>(null);
   const [isParsingQuery, setIsParsingQuery] = useState(false);
   const [askError, setAskError] = useState<string | null>(null);
   const [askNotice, setAskNotice] = useState<string | null>(null);
-  const [appliedQuestion, setAppliedQuestion] = useState<{ view: "explorer" | "compare"; query: string } | null>(null);
+  const [appliedQuestion, setAppliedQuestion] = useState<{
+    view: "explorer" | "compare"; query: string; parser?: string; fallback?: boolean;
+  } | null>(null);
   const [explorerFocus, setExplorerFocus] = useState<QueryFocusTarget | null>(null);
   const [compareFocus, setCompareFocus] = useState<QueryFocusTarget | null>(null);
   const [homeAnswers, setHomeAnswers] = useState<HomeAnswer[]>([]);
@@ -825,6 +832,14 @@ function App() {
       if (retryTimeout) window.clearTimeout(retryTimeout);
     };
   }, [connectionAttempt]);
+
+  useEffect(() => {
+    if (activeView !== "home" || queryCapabilitiesRequested.current) return;
+    queryCapabilitiesRequested.current = true;
+    getQueryCapabilities()
+      .then(result => setCloudflareEnabled(result.cloudflare_enabled === true))
+      .catch(() => setCloudflareEnabled(false));
+  }, [activeView]);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -1490,6 +1505,13 @@ function App() {
     if (secondPitcher) setComparePreset("previous_current_season", year);
   }
 
+  function parserSuffix(parser?: string) {
+    if (parser === "cloudflare") return " | Cloudflare model";
+    if (parser === "ollama") return " | Local model";
+    if (parser === "rule_based") return " | Built-in parser";
+    return "";
+  }
+
   function skillNameLabel(skill: RelaySkillCall["skill"]) {
     if (skill === "search_pitches") return "Pitch Search";
     if (skill === "get_pitch_heatmap") return "Heatmap";
@@ -1620,23 +1642,30 @@ function App() {
     return stringValue;
   }
 
-  async function askRelay(text: string) {
-    const query = text.trim();
+  async function askRelay(question: string | StoredQuery) {
+    const fromLibrary = typeof question !== "string";
+    const query = (fromLibrary ? question.query : question).trim();
     if (!query || isParsingQuery) return;
     setAskQuery(query);
     setShowExamples(false);
     const navigationAtSubmit = navigationVersion.current;
-    const focusOrigin = document.activeElement;
+    const focusOrigin = fromLibrary ? null : document.activeElement;
 
     setIsParsingQuery(true);
     setAskError(null);
     setAskNotice(null);
     try {
-      const parsedSkillCall = await parseNaturalLanguageQuery(query);
+      // Older parses may have lost a date or resolved the wrong pitcher. Never restore consent from a saved parse.
+      const parsedSkillCall = fromLibrary && question.version === 2 && question.args ? {
+        skill: question.skill,
+        args: question.args,
+        warnings: question.warnings ?? [],
+        parser: question.parser ?? "stored",
+      } : await parseNaturalLanguageQuery(query, undefined, cloudflareEnabled && allowCloud);
       if (needsQueryClarification(parsedSkillCall)) return;
       setSkillCall(parsedSkillCall);
       if (navigationAtSubmit === navigationVersion.current) {
-        await runQuestion(query, parsedSkillCall, false, focusOrigin);
+        await runQuestion(query, parsedSkillCall, fromLibrary, focusOrigin);
       } else {
         rememberRecentQuery(query, parsedSkillCall, "not_loaded");
         setAskNotice("Your question is ready. Open its result when you're ready.");
@@ -1730,41 +1759,6 @@ function App() {
       try { window.localStorage.setItem(SAVED_QUERIES_STORAGE_KEY, JSON.stringify(next)); } catch { /* Session only. */ }
       return next;
     });
-  }
-
-  async function openStoredQuery(query: StoredQuery) {
-    const queryText = query.query.trim();
-    if (!queryText || isParsingQuery) return;
-    const navigationAtSubmit = navigationVersion.current;
-
-    setAskQuery(queryText);
-    setShowExamples(false);
-    setAskError(null);
-    setAskNotice(null);
-
-    setIsParsingQuery(true);
-    try {
-      // Older saved parses may have dropped a date or resolved the wrong pitcher.
-      const nextSkillCall = query.version === 2 && query.args ? {
-        skill: query.skill,
-        args: query.args,
-        warnings: query.warnings ?? [],
-        parser: query.parser ?? "stored",
-      } : await parseNaturalLanguageQuery(queryText);
-      if (needsQueryClarification(nextSkillCall)) return;
-      setSkillCall(nextSkillCall);
-      if (navigationAtSubmit === navigationVersion.current) {
-        await runQuestion(queryText, nextSkillCall, true);
-      } else {
-        rememberRecentQuery(queryText, nextSkillCall, "not_loaded");
-        setAskNotice("Your question is ready. Open its result when you're ready.");
-      }
-    } catch (error) {
-      setSkillCall(null);
-      setAskError(error instanceof Error ? error.message : "Query parsing failed");
-    } finally {
-      setIsParsingQuery(false);
-    }
   }
 
   function triggerExplorerFocus(target: string) {
@@ -2328,7 +2322,7 @@ function App() {
       navigateToView("home");
       const snapshot = await loadHomePitchAnswer(nextFilters, nextHeatmapMode, explorerTarget);
       if (!snapshot) return "not_loaded";
-      appendHomeAnswer({ view: "explorer", target: explorerTarget, query: queryText, explorer: snapshot }, answerOrigin);
+      appendHomeAnswer({ view: "explorer", target: explorerTarget, query: queryText, parser: call.parser, explorer: snapshot }, answerOrigin);
       if (snapshot.totalResultCount === 0) return "no_matches";
       if (snapshot.heatmapError || snapshot.dataQualityError) return "not_loaded";
       return;
@@ -2340,7 +2334,10 @@ function App() {
     setExplorerTab(explorerTabForTarget(explorerTarget));
     const total = await runPitchSearch(nextFilters, nextHeatmapMode, { newScope: true });
     if (total === null) return "not_loaded";
-    setAppliedQuestion({ view: "explorer", query: queryText });
+    setAppliedQuestion({
+      view: "explorer", query: queryText, parser: call.parser,
+      fallback: call.parser === "rule_based" && call.warnings.length > 0,
+    });
     triggerExplorerFocus(explorerTarget);
     if (total === 0) return "no_matches";
   }
@@ -3385,7 +3382,9 @@ function App() {
         detail: "Locations",
       },
       {
-        query: `What does ${webbName} throw most in ${latestProfileSeason(webb)}?`,
+        query: allowCloud
+          ? `What did ${webbName} reach for with two strikes in ${latestProfileSeason(webb)}?`
+          : `What does ${webbName} throw most in ${latestProfileSeason(webb)}?`,
         detail: "Pitch Mix",
       },
     ];
@@ -3398,7 +3397,7 @@ function App() {
       });
     }
     return examples;
-  }, [pitchers]);
+  }, [pitchers, allowCloud]);
 
   function openHomeAnswer(answer: HomeAnswer) {
     if (answer.view === "profile" && answer.profile) {
@@ -3432,7 +3431,7 @@ function App() {
       }
       setNoResultsDiagnostics(snapshot.noResultsDiagnostics);
       setNoResultsSuggestions(snapshot.noResultsSuggestions);
-      setAppliedQuestion({ view: "explorer", query: answer.query });
+      setAppliedQuestion({ view: "explorer", query: answer.query, parser: answer.parser });
       triggerExplorerFocus(answer.target);
       navigateToView("explorer");
       return;
@@ -3797,7 +3796,7 @@ function App() {
               <button
                 className="query-library-button"
                 disabled={isParsingQuery}
-                onClick={() => void openStoredQuery(query)}
+                onClick={() => void askRelay(query)}
                 type="button"
               >
                 <strong>{query.query}</strong>
@@ -3948,6 +3947,13 @@ function App() {
               <ArrowRight aria-hidden="true" size={17} />
             </button>
           </form>
+          {activeView === "home" && cloudflareEnabled && (
+            <label className="ask-relay-cloud">
+              <input type="checkbox" autoComplete="off" checked={allowCloud}
+                onChange={event => setAllowCloud(event.currentTarget.checked)} />
+              <span>Allow hosted AI. Relay may send your question to Cloudflare to interpret it.</span>
+            </label>
+          )}
           <span className="sr-only" role="status">{isParsingQuery ? "Working on your question." : ""}</span>
           {askError ? <div className="error-banner" role="alert">{askError}</div> : null}
           {askNotice ? <div className="inline-note" role="status">{askNotice}</div> : null}
@@ -3962,7 +3968,7 @@ function App() {
             <div className="skill-preview">
               <div className="skill-preview-heading">
                 <div>
-                  <span>Last question{skillCall.parser === "ollama" ? " | Local model" : skillCall.parser === "rule_based" ? " | Built-in parser" : ""}</span>
+                  <span>Last question{parserSuffix(skillCall.parser)}</span>
                   <strong>{skillNameLabel(skillCall.skill)}</strong>
                 </div>
                 <div className="skill-preview-actions">
@@ -4277,6 +4283,8 @@ function App() {
           shareHref: researchUrl("explorer").split("#")[0],
           explorerFocus,
           lastAppliedQuery: appliedQuestion?.view === "explorer" ? appliedQuestion.query : "",
+          querySource: appliedQuestion?.parser === "cloudflare" || appliedQuestion?.fallback
+            ? parserSuffix(appliedQuestion.parser) : "",
         }}
       /> : null}
 

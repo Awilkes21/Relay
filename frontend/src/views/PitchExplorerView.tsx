@@ -28,6 +28,7 @@ const tabs = [
 
 type PitchExplorerViewContext = Record<string, any> & {
   activePitchFilterList: any[];
+  querySource: string;
   appliedPitchRestrictions: Array<{ name: string; label: string; value: string }>;
   arsenalSummary: PitchArsenalSummary[];
   pitchers: CachedPitcher[];
@@ -305,7 +306,7 @@ function PitchExplorerView({ hidden, context }: PitchExplorerViewProps) {
 
         {lastAppliedQuery ? (
           <div className="applied-query-context">
-            <span>Asked Relay</span>
+            <span>Asked Relay{context.querySource}</span>
             <strong>{lastAppliedQuery}</strong>
           </div>
         ) : null}

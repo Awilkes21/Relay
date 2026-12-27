@@ -171,4 +171,4 @@ See [docs/deployment.md](docs/deployment.md) for deployment notes.
 
 - `data/statcast.parquet` and `data/statcast_manifest.json` are local cache artifacts, not source-controlled app code.
 - MLBAM pitcher ID is the canonical identity; names are display/search labels.
-- Ask Relay works without a model or API key. For more conversational phrasing on your own computer, see [setting up local Ollama](docs/natural-language.md#optional-local-model-windows).
+- Ask Relay works without a model or API key. Optional view classification supports [local Ollama](docs/natural-language.md#optional-local-model-windows) or [opt-in Cloudflare Workers AI for the demo](docs/deployment.md#optional-cloudflare-ai).

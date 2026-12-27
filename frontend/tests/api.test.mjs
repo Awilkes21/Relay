@@ -39,6 +39,7 @@ const endpoints = [
   ["getPitchDataQuality", "/pitches/data-quality", (signal) => api.getPitchDataQuality({}, signal)],
   ["getPitchHeatmap", "/pitches/heatmap?mode=all", (signal) => api.getPitchHeatmap({}, undefined, signal)],
   ["comparePitcher", "/compare/pitcher?heatmap_mode=all&include_heatmaps=false", (signal) => api.comparePitcher({}, undefined, undefined, signal)],
+  ["getQueryCapabilities", "/query/capabilities", (signal) => api.getQueryCapabilities(signal)],
   ["parseNaturalLanguageQuery", "/query", (signal) => api.parseNaturalLanguageQuery("show pitches", signal)],
 ];
 
@@ -286,4 +287,17 @@ test("comparison flags and natural language POST payload are unchanged", async (
     return Response.json({ skill: "search_pitches", args: {}, warnings: [] });
   });
   assert.equal((await api.parseNaturalLanguageQuery(query)).skill, "search_pitches");
+});
+
+test("only explicit boolean consent adds allow_cloud to a question", async (t) => {
+  const query = "show fastballs";
+  const requests = [];
+  t.mock.method(globalThis, "fetch", async (_url, options) => {
+    requests.push(JSON.parse(options.body));
+    return Response.json({ skill: "search_pitches", args: {}, warnings: [] });
+  });
+  for (const consent of [true, false, "true", undefined]) {
+    await api.parseNaturalLanguageQuery(query, undefined, consent);
+  }
+  assert.deepEqual(requests, [{ query, allow_cloud: true }, { query }, { query }, { query }]);
 });
