@@ -8,6 +8,8 @@
 /docs/frontend-progress.md
 /docs/frontend/
 .venv
+**/.env
+**/.env.*
 .cache
 __pycache__
 *.py[cod]

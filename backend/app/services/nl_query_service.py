@@ -1,4 +1,3 @@
-import os
 import re
 import unicodedata
 from calendar import month_name, monthrange
@@ -7,8 +6,9 @@ from typing import Any, Literal, Protocol
 
 from pydantic import BaseModel, Field
 
+from app.services import cloudflare_intent, local_intent
+from app.services.intent_contract import VIEWS
 from app.services.pitch_query_service import list_cached_pitchers
-from app.services import local_intent
 
 
 PITCH_TYPE_ALIASES = {
@@ -386,8 +386,7 @@ class RuleBasedQueryIntentParser:
     """Translate limited baseball phrases into Relay skill arguments.
 
     This parser intentionally emits a small, allow-listed argument set instead
-    of SQL or query fragments. A future SLM/LLM adapter should keep this same
-    output contract and validation boundary.
+    of SQL or query fragments. Model-assisted routing uses the same contract.
     """
 
     def __init__(self, pitcher_provider=list_cached_pitchers) -> None:
@@ -608,8 +607,7 @@ class RuleBasedQueryIntentParser:
     def _parse_focus(self, query: str, skill: str) -> str | None:
         """Parse the preferred UI surface without changing the data query.
 
-        This is deliberately a display hint, not executable behavior. A future
-        model-backed parser can emit the same allow-listed focus values.
+        This is deliberately a display hint, not executable behavior.
         """
         is_compare = skill == COMPARE_SKILL
 
@@ -867,7 +865,11 @@ class RuleBasedQueryIntentParser:
 
 
 class ModelIntentParser:
-    """Combine local semantic routing with deterministic entity/number extraction."""
+    """Classify an unresolved view without delegating any filters to a model."""
+
+    def __init__(self, cloud_visitor: str | None = None) -> None:
+        self.cloud_visitor = cloud_visitor
+        self.provider = "cloudflare" if cloud_visitor is not None else "ollama"
 
     def parse(self, query: str, context: QueryContext | None = None) -> SkillCall:
         rules = RuleBasedQueryIntentParser()
@@ -875,20 +877,32 @@ class ModelIntentParser:
         if not baseline.args.get("pitcher_name") or baseline.skill != SEARCH_SKILL:
             return baseline
         text = _normalize(query)
-        if baseline.args.get("focus") or re.search(r"\b(individual pitches|search|find)\b", text):
+        if baseline.warnings or baseline.args.get("focus") or re.search(r"\b(individual pitches|search|find)\b", text):
+            return baseline
+        # A bare set of filters is already an actionable search. Keep it local.
+        if self.cloud_visitor is not None and not re.search(
+            r"\b(what|how|where|when|which|why|who|tell|give|describe|explain|break down|rundown)\b", text
+        ):
             return baseline
         try:
-            intent = local_intent.interpret(query)
+            if self.cloud_visitor is not None:
+                intent = cloudflare_intent.classifier.interpret(query, self.cloud_visitor)
+            else:
+                intent = local_intent.interpret(query)
         except ValueError:
-            baseline.warnings.append("Local model unavailable or returned an invalid result. Used built-in parsing.")
+            baseline.warnings.append(
+                "Hosted AI unavailable for this question. Used built-in parsing."
+                if self.cloud_visitor is not None else
+                "Local model unavailable or returned an invalid result. Used built-in parsing."
+            )
             return baseline
 
         def clarify(reason: str) -> SkillCall:
-            return SkillCall(skill=SEARCH_SKILL, args={}, warnings=[reason], parser="ollama")
+            return SkillCall(skill=SEARCH_SKILL, args={}, warnings=[reason], parser=self.provider)
 
         if intent["view"] == "unsupported":
             return clarify("Ask about one cached pitcher's profile, pitch mix, movement, locations, rows, or changes between periods.")
-        skill, defaults = local_intent.VIEWS[intent["view"]]
+        skill, defaults = VIEWS[intent["view"]]
         args = {**defaults, **baseline.args}
         if skill in {PROFILE_SKILL, COMPARE_SKILL} and "start_date" in args:
             return clarify(DATE_VIEW_WARNING)
@@ -909,7 +923,7 @@ class ModelIntentParser:
                 return clarify("Which two seasons should Relay compare? Include the pitcher and both years.")
         if set(args) - set(SKILL_REGISTRY[skill]["args"]):
             return clarify("That view cannot apply all the requested filters. Try a pitch table or narrow the question.")
-        return validate_skill_call({"skill": skill, "args": args, "parser": "ollama"})
+        return validate_skill_call({"skill": skill, "args": args, "parser": self.provider})
 
 
 def validate_skill_call(raw_call: dict[str, Any]) -> SkillCall:
@@ -940,13 +954,15 @@ def get_skill_registry() -> dict[str, dict[str, Any]]:
     return SKILL_REGISTRY
 
 
-def create_intent_parser() -> IntentParser:
-    provider = os.getenv("RELAY_NL_PARSER", "rule_based").strip().lower()
+def create_intent_parser(*, cloud_visitor: str | None = None) -> IntentParser:
+    provider = cloudflare_intent.parser_provider()
+    if cloud_visitor is not None and cloudflare_intent.configured():
+        return ModelIntentParser(cloud_visitor)
     if provider in {"ollama", "model", "llm", "slm"}:
         return ModelIntentParser()
     return RuleBasedQueryIntentParser()
 
 
-def parse_natural_language_query(query: str) -> dict[str, Any]:
+def parse_natural_language_query(query: str, *, cloud_visitor: str | None = None) -> dict[str, Any]:
     context = QueryContext(cached_pitchers=list_cached_pitchers())
-    return create_intent_parser().parse(query, context).model_dump()
+    return create_intent_parser(cloud_visitor=cloud_visitor).parse(query, context).model_dump()

@@ -18,6 +18,8 @@ Natural-language queries follow a separate, validated intent path:
 ```txt
 User text
   -> /query
+  -> built-in rules (identity, filters, explicit views)
+  -> optional view classification (local Ollama or opted-in Cloudflare)
   -> validated skill call
   -> existing API endpoints
   -> focused chart/table/summary or full workbench
@@ -41,7 +43,9 @@ Service modules live in `backend/app/services`.
 - `pitch_query_service.py`: DuckDB pitch search, filter options, heatmaps, metadata
 - `pitch_compare_service.py`: period comparison metrics and deltas
 - `nl_query_service.py`: cached identity matching, deterministic filters, skill registry, and optional model-assisted routing
-- `local_intent.py`: loopback-only Ollama client and closed intent vocabulary
+- `intent_contract.py`: allowed model views, classification instructions and response validation
+- `local_intent.py`: loopback-only Ollama client
+- `cloudflare_intent.py`: opt-in hosted classification, per-process limits and provider cooldowns
 
 ### Database Helpers
 

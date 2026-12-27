@@ -82,6 +82,11 @@
 :root .ask-relay-form .search-button:disabled { background: var(--relay-ask-idle); color: #fff; box-shadow: none; }
 input::placeholder, .filter-field input::placeholder { color: var(--relay-faint); opacity: 1; }
 .ask-relay-panel button[aria-disabled="true"] { cursor: wait; }
+.ask-relay-cloud {
+  display: flex; align-items: flex-start; justify-self: start; gap: 7px; padding-block: 3px;
+  color: var(--relay-muted); font-size: 13px; line-height: 18px; cursor: pointer;
+}
+.ask-relay-cloud input { flex: none; margin: 2px 0 0; cursor: inherit; }
 .query-example-disclosure > summary {
   width: fit-content; padding-block: 6px; color: var(--relay-link); cursor: pointer; font-size: 13px; font-weight: 550;
 }

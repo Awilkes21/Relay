@@ -115,6 +115,7 @@ test('the strike zone counts a missed bunt as a whiff, consistent with the profi
     await route.fulfill({ response, json: body });
   });
   await page.goto('/?view=explorer&pitcher_id=592332&season=2025&tab=locations');
+  await expect(page.getByRole('region', { name: 'Strike Zone' })).toContainText('1 of 1 located pitch');
   await page.locator('.zone-bucket').nth(4).dispatchEvent('click');
   const panel = page.locator('.zone-inspection .selection-panel');
   await expect(panel.getByText('Whiffs / pitch', { exact: true }).locator('..')).toContainText('100.0%');
