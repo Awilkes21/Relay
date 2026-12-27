@@ -176,6 +176,7 @@ function CompareView({ hidden, context }: CompareViewProps) {
     focusedResultTarget
   } = context;
   const isFocusedResult = Boolean(focusedResultTarget);
+  const loadingQuestion = Boolean(lastAppliedQuery) && isComparing && !comparison;
   const activeFocusTarget = compareFocus?.target === compareSection ? compareSection : focusedResultTarget;
   const [isSearchCollapsed, setIsSearchCollapsed] = useState(false);
   const [periodMode, setPeriodMode] = useState<"presets" | "custom">("presets");
@@ -600,7 +601,7 @@ function CompareView({ hidden, context }: CompareViewProps) {
           <form
             id="compare-setup"
             className={isSearchCollapsed ? "filter-panel compare-workflow is-collapsed" : "filter-panel compare-workflow"}
-            hidden={isSearchCollapsed || isFocusedResult}
+            hidden={isSearchCollapsed || isFocusedResult || loadingQuestion}
             onSubmit={handleCompare}
           >
             <section className="filter-group compare-step ledger-pitchers">

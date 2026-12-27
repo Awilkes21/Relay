@@ -60,6 +60,51 @@ test('the four example buttons submit their actual text and have the same result
   expect(requests).toHaveLength(8);
 });
 
+for (const [question, endpoint, form, loading, edit] of [
+  ['Tarik Skubal pitch mix in August 2025', 'pitches', '#explorer-search-form', 'Loading pitch results', 'Edit Search'],
+  ['Skubal vs Gausman 2025', 'pitch-options', '#compare-setup', 'Loading comparison', 'Edit Comparison'],
+  ['How did Tarik Skubal change?', 'compare/pitcher', '#compare-setup', 'Loading comparison', 'Edit Comparison'],
+]) {
+  test(`Ask Relay skips setup while loading ${question}`, async ({ page }) => {
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    await page.route(`**/${endpoint}?*`, async route => { await held; await route.continue(); });
+    await page.addInitScript(selector => {
+      const checkFrame = () => {
+        if (document.querySelector(selector)?.getClientRects().length) {
+          document.documentElement.dataset.setupFlashed = 'true';
+          return;
+        }
+        requestAnimationFrame(checkFrame);
+      };
+      requestAnimationFrame(checkFrame);
+    }, form);
+    try {
+      await ask(page, question);
+      await expect(page.getByRole('status', { name: loading })).toBeVisible();
+      await expect(page.locator('.applied-query-context')).toContainText(question);
+      await expect(page.locator(form)).toBeHidden();
+    } finally { release(); }
+    const button = page.getByRole('button', { name: edit, exact: true });
+    await expect(button).toBeVisible();
+    await expect(page.locator(form)).toBeHidden();
+    expect(await page.locator('html').getAttribute('data-setup-flashed')).toBeNull();
+    await button.click();
+    await expect(page.locator(form)).toBeVisible();
+  });
+}
+
+test('Ask Relay restores editable filters for empty results and date lookup failures', async ({ page }) => {
+  await ask(page, 'Tarik Skubal pitch mix in January 2025');
+  await expect(page.getByText('No pitches matched the applied search.')).toBeVisible();
+  await expect(page.locator('#explorer-search-form')).toBeVisible();
+  await page.route('**/pitch-options?*', route => route.fulfill({ status: 503 }));
+  await ask(page, 'Skubal vs Gausman 2025');
+  await expect(page.getByText(/could not load season dates/)).toBeVisible();
+  await expect(page.locator('#compare-setup')).toBeVisible();
+  await expect(page.getByRole('status', { name: 'Loading comparison' })).toBeHidden();
+});
+
 test('opting into AI cannot block the dated Skubal pitch mix', async ({ page }) => {
   await page.route('**/query/capabilities', route => route.fulfill({ json: { cloudflare_enabled: true } }));
   await page.goto('/');
