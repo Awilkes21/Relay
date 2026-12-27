@@ -10,7 +10,7 @@ from time import monotonic
 
 import httpx
 
-from app.services.intent_contract import SCHEMA, SYSTEM, validate_intent
+from app.services.intent_contract import SYSTEM, schema_for, validate_intent
 
 
 MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast"
@@ -38,13 +38,13 @@ def configured() -> bool:
     )
 
 
-async def _request(query: str) -> dict[str, str]:
+async def _request(query: str, views: tuple[str, ...]) -> dict[str, str]:
     account = os.environ["CLOUDFLARE_ACCOUNT_ID"]
     url = f"https://api.cloudflare.com/client/v4/accounts/{account}/ai/run/{MODEL}"
     headers = {"Authorization": "Bearer " + os.environ["CLOUDFLARE_API_TOKEN"], "Accept-Encoding": "identity"}
     payload = {
         "messages": [{"role": "system", "content": SYSTEM}, {"role": "user", "content": query}],
-        "response_format": {"type": "json_schema", "json_schema": SCHEMA},
+        "response_format": {"type": "json_schema", "json_schema": schema_for(views)},
         "temperature": 0, "max_tokens": 32, "stream": False,
     }
     # An HTTP read timeout by itself only limits the wait between chunks.
@@ -107,7 +107,7 @@ class CloudflareClassifier:
         self._recent.append((now, key))
         self._attempts += 1
 
-    def interpret(self, query: str, visitor: str) -> dict[str, str]:
+    def interpret(self, query: str, visitor: str, views: tuple[str, ...]) -> dict[str, str]:
         if not configured() or len(query.encode("utf-8")) > MAX_QUESTION_BYTES:
             raise ValueError("Hosted parser not available for this question")
         if not self._slot.acquire(blocking=False):
@@ -116,7 +116,7 @@ class CloudflareClassifier:
             self._reserve(visitor)
             try:
                 # /query is a synchronous FastAPI endpoint in a worker thread.
-                return asyncio.run(_request(query))
+                return asyncio.run(_request(query, views))
             except _DailyQuotaExceeded:
                 self._attempts = DAILY_ATTEMPTS
                 raise ValueError("Free allocation exhausted") from None

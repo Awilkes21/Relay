@@ -289,7 +289,7 @@ NAME_CONTEXT = set("""
     about on by from for over in during against at to vs versus and between with facing as
     pitcher player profile profiel overview summary metrics stats data snapshot bio
     pitch pitches pitched pitching throws throw threw throwing locate locates located put
-    arsenal mix usage repertoire offerings prefer favor lean rely change changed look
+    arsenal mix usage repertoire offerings prefer favor lean rely reach reaches reached reaching change changed look
     trends trend game games table rows log heatmap heat map locations location movement
     shape break velocity velo speed spin ivb horizontal vertical arm angle whiff whiffs
     strikes strike balls ball walks strikeouts hits called swinging hard contact zone
@@ -578,7 +578,9 @@ class RuleBasedQueryIntentParser:
             return ARSENAL_SKILL
         if re.search(r"\b(heatmap|heat map|location map|zone map|cluster\w*|density|hot spots?)\b", query):
             return HEATMAP_SKILL
-        if re.search(r"\b(arsenal|pitch mix|usage|pitch usage|repertoire|lean(?:s|ed)? on|rely on|relies on|throw(?:s)? most|go-to pitches|going to most|distribute (?:his )?offerings)\b", query) or re.search(r"\bpitches\b.*\bfavou?r(?:ed|s)?\b", query):
+        if re.search(r"\b(arsenal|pitch mix|usage|repertoire|lean(?:s|ed)? on|rely on|relies on|"
+                     r"reach(?:es|ed|ing)? for|throws? most|go-to pitches|going to most|"
+                     r"distribute (?:his )?offerings)\b", query) or re.search(r"\bpitches\b.*\bfavou?r(?:ed|s)?\b", query):
             return ARSENAL_SKILL
         if re.search(r"\b(movement|shape|breaks?|rides?|drops?|ivb|horizontal break)\b", query):
             return MOVEMENT_SKILL
@@ -884,11 +886,15 @@ class ModelIntentParser:
             r"\b(what|how|where|when|which|why|who|tell|give|describe|explain|break down|rundown)\b", text
         ):
             return baseline
+        # Comparisons already require rule-resolved periods. Only offer views
+        # that can keep every filter in the remaining single-pitcher search.
+        views = tuple(name for name, (skill, defaults) in VIEWS.items()
+                      if (baseline.args.keys() | defaults.keys()) <= SKILL_REGISTRY[skill]["args"].keys())
         try:
             if self.cloud_visitor is not None:
-                intent = cloudflare_intent.classifier.interpret(query, self.cloud_visitor)
+                intent = cloudflare_intent.classifier.interpret(query, self.cloud_visitor, views)
             else:
-                intent = local_intent.interpret(query)
+                intent = local_intent.interpret(query, views)
         except ValueError:
             baseline.warnings.append(
                 "Hosted AI unavailable for this question. Used built-in parsing."
@@ -897,32 +903,19 @@ class ModelIntentParser:
             )
             return baseline
 
-        def clarify(reason: str) -> SkillCall:
-            return SkillCall(skill=SEARCH_SKILL, args={}, warnings=[reason], parser=self.provider)
-
         if intent["view"] == "unsupported":
-            return clarify("Ask about one cached pitcher's profile, pitch mix, movement, locations, rows, or changes between periods.")
+            return SkillCall(skill=SEARCH_SKILL, parser=self.provider, warnings=[
+                "Ask about one cached pitcher's profile, pitch mix, movement, locations, rows, or changes between periods."
+            ])
+        if intent["view"] not in views:
+            baseline.warnings.append("The suggested view could not keep your filters. Showing matching pitches instead.")
+            return baseline
         skill, defaults = VIEWS[intent["view"]]
         args = {**defaults, **baseline.args}
-        if skill in {PROFILE_SKILL, COMPARE_SKILL} and "start_date" in args:
-            return clarify(DATE_VIEW_WARNING)
         if skill == HEATMAP_SKILL:
             args["mode"] = rules._parse_heatmap_mode(text)
             if args["mode"] == "whiffs":
                 args.pop("description", None)
-        if skill == COMPARE_SKILL:
-            years = rules._parse_compare_periods(text)
-            preset = rules._parse_compare_preset(text)
-            if years or preset:
-                if years or preset not in WITHIN_SEASON_PRESETS:
-                    args.pop("season", None)
-                args.update(years)
-                if preset:
-                    args["preset"] = preset
-            else:
-                return clarify("Which two seasons should Relay compare? Include the pitcher and both years.")
-        if set(args) - set(SKILL_REGISTRY[skill]["args"]):
-            return clarify("That view cannot apply all the requested filters. Try a pitch table or narrow the question.")
         return validate_skill_call({"skill": skill, "args": args, "parser": self.provider})
 
 

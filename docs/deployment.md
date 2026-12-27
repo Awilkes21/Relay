@@ -100,11 +100,13 @@ via Workers AI ([model license](https://www.llama.com/llama3_3/license/)). The m
    Never put credentials in Git, the Blueprint, the frontend, or a `VITE_` variable.
 4. Check `GET /query/capabilities` for `{"cloudflare_enabled":true}`. This checks
    configuration, not account permissions or provider availability. Reload Home,
-   check **Allow hosted AI**, and try **What was Tarik Skubal reaching for with two
-   strikes against lefties in August 2025?** Look for `parser: "cloudflare"` on
-   the browser's `POST /query` response. For a pitch mix classification the
-   expected demo result is 29 pitches, including 12 four-seamers. A regular
-   `Skubal pitch mix 2025` should still say `rule_based`.
+   check **Allow hosted AI**, and try **Which offerings did Tarik Skubal prefer
+   with two strikes against lefties in August 2025?** Look for
+   `parser: "cloudflare"` on the browser's `POST /query` response. Verify the
+   view and filters separately: the parser label alone does not prove the model
+   chose correctly. A pitch mix result should have 29 pitches, including 12
+   four-seamers. **What was Tarik Skubal reaching for with two strikes against
+   lefties in August 2025?** uses `rule_based` with either checkbox setting.
 5. To disable, set `RELAY_NL_PARSER=rule_based` and redeploy. Remove the token
    and revoke it in Cloudflare if no longer needed.
 

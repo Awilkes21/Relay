@@ -4,19 +4,19 @@ import json
 from http.client import HTTPConnection, HTTPException
 from threading import BoundedSemaphore
 
-from app.services.intent_contract import SCHEMA, SYSTEM, validate_intent
+from app.services.intent_contract import SYSTEM, schema_for, validate_intent
 
 
 MODEL = "qwen2.5:1.5b"
 _slot = BoundedSemaphore(1)
 
 
-def interpret(query: str) -> dict[str, str]:
+def interpret(query: str, views: tuple[str, ...]) -> dict[str, str]:
     if not _slot.acquire(blocking=False):
         raise ValueError("Local parser busy")
     conn = HTTPConnection("127.0.0.1", 11434, timeout=20)
     try:
-        payload = {"model": MODEL, "stream": False, "format": SCHEMA, "keep_alive": "2m",
+        payload = {"model": MODEL, "stream": False, "format": schema_for(views), "keep_alive": "2m",
                    "options": {"temperature": 0, "num_ctx": 2048, "num_predict": 128},
                    "messages": [{"role": "system", "content": SYSTEM},
                                 {"role": "user", "content": query}]}

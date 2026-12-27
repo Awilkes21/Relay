@@ -12,6 +12,7 @@ from app.services.nl_query_service import ModelIntentParser, QueryContext, creat
 
 
 INTENT = {"view": "pitch_mix"}
+VIEWS = ("pitch_rows", "pitch_mix")
 CONTEXT = QueryContext(cached_pitchers=[{"player_name": "Gausman, Kevin"}, {"player_name": "Cease, Dylan"}])
 
 
@@ -27,12 +28,12 @@ class LocalClientTests(unittest.TestCase):
         res.status = 200
         res.read.return_value = self.envelope(INTENT)
         question = "What did Gausman lean on?"
-        self.assertEqual(client.interpret(question), INTENT)
+        self.assertEqual(client.interpret(question, VIEWS), INTENT)
         connect.assert_called_once_with("127.0.0.1", 11434, timeout=20)
         method, path, data, _headers = conn.request.call_args.args
         self.assertEqual((method, path), ("POST", "/api/chat"))
         payload = json.loads(data)
-        self.assertEqual(payload["format"], client.SCHEMA)
+        self.assertEqual(payload["format"]["properties"]["view"]["enum"], [*VIEWS, "unsupported"])
         self.assertFalse(payload["stream"])
         self.assertNotIn("tools", payload)
         self.assertEqual(payload["messages"][-1], {"role": "user", "content": question})
@@ -48,13 +49,13 @@ class LocalClientTests(unittest.TestCase):
             with self.subTest(status=status, length=len(body)):
                 res.status, res.read.return_value = status, body
                 with self.assertRaises(ValueError):
-                    client.interpret("question")
+                    client.interpret("question", VIEWS)
 
     @patch.object(client, "HTTPConnection")
     def test_busy_does_not_queue_or_connect(self, connect):
         with client._slot:
             with self.assertRaisesRegex(ValueError, "busy"):
-                client.interpret("question")
+                client.interpret("question", VIEWS)
         connect.assert_not_called()
 
 
@@ -90,7 +91,7 @@ class HybridParserTests(unittest.TestCase):
                 self.assertEqual(result.args, {})
                 self.assertTrue(result.warnings)
 
-    def test_model_preserves_date_and_whiff_filters_or_clarifies(self):
+    def test_model_preserves_date_and_whiff_filters_even_on_incompatible_views(self):
         query = "Which Gausman offerings got whiffs in August 2025?"
         for view in ("pitch_rows", "pitch_mix", "pitch_shape", "location_density"):
             with self.subTest(view=view):
@@ -106,8 +107,12 @@ class HybridParserTests(unittest.TestCase):
         for view in ("profile", "compare", "compare_table"):
             with self.subTest(view=view):
                 result = self.parse(query, view=view)
-                self.assertEqual(result.args, {})
-                self.assertIn("date", result.warnings[0])
+                self.assertEqual(result.parser, "rule_based")
+                self.assertEqual(result.args, {
+                    "pitcher_name": "Kevin Gausman", "season": 2025,
+                    "start_date": "2025-08-01", "end_date": "2025-08-31", "description": "whiffs",
+                })
+                self.assertTrue(result.warnings)
 
     @patch.object(client, "interpret")
     def test_date_clarifications_and_homepage_rules_do_not_call_model(self, interpret):

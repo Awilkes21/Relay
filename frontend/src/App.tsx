@@ -3383,7 +3383,7 @@ function App() {
       },
       {
         query: allowCloud
-          ? `What did ${webbName} reach for with two strikes in ${latestProfileSeason(webb)}?`
+          ? `Which offerings did ${webbName} prefer with two strikes in ${latestProfileSeason(webb)}?`
           : `What does ${webbName} throw most in ${latestProfileSeason(webb)}?`,
         detail: "Pitch Mix",
       },

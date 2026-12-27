@@ -15,7 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app.main import app
 from app.services import cloudflare_intent as cloud
-from app.services.intent_contract import SCHEMA, SYSTEM
+from app.services.intent_contract import SYSTEM, schema_for
 
 
 ENV = {
@@ -23,7 +23,8 @@ ENV = {
     "CLOUDFLARE_ACCOUNT_ID": "a" * 32,
     "CLOUDFLARE_API_TOKEN": "test-only-secret",
 }
-QUESTION = "What was Tarik Skubal reaching for with two strikes against lefties in August 2025?"
+QUESTION = "Which offerings did Tarik Skubal prefer with two strikes against lefties in August 2025?"
+FILTERED_VIEWS = ("pitch_rows", "location_dots", "location_density", "pitch_mix", "pitch_shape")
 FILTERS = {
     "pitcher_name": "Tarik Skubal", "season": 2025, "strikes": 2, "batter_hand": "L",
     "start_date": "2025-08-01", "end_date": "2025-08-31",
@@ -44,7 +45,7 @@ class ProviderLoggingTests(unittest.TestCase):
         reply = httpx.Response(200, json={"success": True, "result": {"response": {"view": "pitch_mix"}}})
         with (patch.object(httpx.AsyncHTTPTransport, "handle_async_request", return_value=reply),
               self.assertNoLogs(level="INFO")):
-            self.assertEqual(asyncio.run(cloud._request(QUESTION)), {"view": "pitch_mix"})
+            self.assertEqual(asyncio.run(cloud._request(QUESTION, FILTERED_VIEWS)), {"view": "pitch_mix"})
 
 
 class HostedIntentTests(unittest.TestCase):
@@ -103,7 +104,7 @@ class HostedIntentTests(unittest.TestCase):
         self.assertLessEqual(options["timeout"].read, 5)
         self.assertEqual(kwargs["json"], {
             "messages": [{"role": "system", "content": SYSTEM}, {"role": "user", "content": QUESTION}],
-            "response_format": {"type": "json_schema", "json_schema": SCHEMA},
+            "response_format": {"type": "json_schema", "json_schema": schema_for(FILTERED_VIEWS)},
             "temperature": 0, "max_tokens": 32, "stream": False,
         })
 
@@ -120,17 +121,46 @@ class HostedIntentTests(unittest.TestCase):
                 self.assertEqual(self.ask(question)["parser"], "rule_based")
         self.stream.assert_not_called()
 
-    def test_invalid_dates_incompatible_views_and_unsupported_intents_do_not_widen_scope(self):
-        for view in ("profile", "compare", "unsupported"):
+    def test_reaching_for_routes_to_filtered_pitch_mix_with_or_without_consent(self):
+        for phrase in ("was Tarik Skubal reaching for", "did Skubal reach for", "does Skubal reach for"):
+            question = f"What {phrase} with two strikes against lefties in August 2025?"
+            for allow in (True, False):
+                with self.subTest(phrase=phrase, allow=allow):
+                    result = self.client.post("/query", json={"query": question, "allow_cloud": allow}).json()
+                    self.assertEqual(result, {
+                        "skill": "summarize_arsenal", "args": {**FILTERS, "focus": "arsenal"},
+                        "warnings": [], "parser": "rule_based",
+                    })
+        self.stream.assert_not_called()
+
+    def test_incompatible_model_views_keep_the_working_search(self):
+        for view in ("profile", "compare", "compare_location"):
             self.stream.return_value = response(json.dumps({"view": view}))
             reply = self.ask()
-            self.assertEqual(reply["args"], {})
-            self.assertEqual(reply["parser"], "cloudflare")
+            self.assertEqual(reply["skill"], "search_pitches")
+            self.assertEqual(reply["args"], FILTERS)
+            self.assertEqual(reply["parser"], "rule_based")
             self.assertTrue(reply["warnings"])
+        self.stream.return_value = response({"view": "profile"})
+        result = self.ask("Which offerings did Tarik Skubal prefer with two strikes?")
+        self.assertEqual(result["args"], {"pitcher_name": "Tarik Skubal", "strikes": 2})
+        self.assertEqual(result["parser"], "rule_based")
+        self.assertEqual(self.stream.call_count, 4)
+
+    def test_explicit_view_conflicts_and_unsupported_requests_still_clarify(self):
+        self.assertEqual(self.ask("Tarik Skubal profile in August 2025")["args"], {})
+        self.stream.assert_not_called()
+        self.stream.return_value = response({"view": "unsupported"})
+        reply = self.ask()
+        self.assertEqual(reply["args"], {})
+        self.assertEqual(reply["parser"], "cloudflare")
+        self.assertTrue(reply["warnings"])
         self.stream.return_value = response(json.dumps({"view": "profile"}))
         result = self.ask("Give me the rundown on Kevin Gausman")
         self.assertEqual(result["skill"], "open_pitcher_profile")
         self.assertEqual(result["args"], {"pitcher_name": "Kevin Gausman"})
+        schema = self.stream.call_args.kwargs["json"]["response_format"]["json_schema"]
+        self.assertIn("profile", schema["properties"]["view"]["enum"])
 
     def test_bad_responses_fall_back_without_leaks_or_retries(self):
         for bad in [

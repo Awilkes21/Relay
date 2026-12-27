@@ -60,6 +60,27 @@ test('the four example buttons submit their actual text and have the same result
   expect(requests).toHaveLength(8);
 });
 
+test('opting into AI cannot block the dated Skubal pitch mix', async ({ page }) => {
+  await page.route('**/query/capabilities', route => route.fulfill({ json: { cloudflare_enabled: true } }));
+  await page.goto('/');
+  await expect(page.locator('.index-table tbody tr').first()).toBeVisible();
+  await page.getByRole('checkbox', { name: /Allow hosted AI/ }).check();
+  const input = page.locator('#ask-relay-question');
+  await input.fill('What was Tarik Skubal reaching for with two strikes against lefties in August 2025?');
+  const parsed = page.waitForResponse('**/query');
+  await input.press('Enter');
+  const response = await parsed;
+  expect(response.request().postDataJSON().allow_cloud).toBe(true);
+  expect(await response.json()).toMatchObject({
+    parser: 'rule_based', skill: 'summarize_arsenal',
+    args: { focus: 'arsenal', strikes: 2, batter_hand: 'L', start_date: '2025-08-01', end_date: '2025-08-31' },
+  });
+  await expect(page.locator('.explorer-search-bar')).toContainText('29 pitches');
+  const arsenal = page.getByRole('region', { name: 'Arsenal summary metrics' });
+  await expect(arsenal).toBeVisible();
+  await expect(arsenal.locator('tbody tr').first().locator('td').first()).toContainText('12');
+});
+
 test('month and ISO ranges reach Explorer, survive reload and agree with the demo', async ({ page }) => {
   for (const dates of ['in August 2025', '2025-08-01 to 2025-08-31']) {
     await ask(page, 'Tarik Skubal sliders ' + dates);

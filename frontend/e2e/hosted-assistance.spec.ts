@@ -93,7 +93,7 @@ test('capabilities load once on Home, never blocking questions or replaying them
   await nav.getByRole('link', { name: 'Home' }).click();
   await optIn.check();
   await panel.getByText('Example questions', { exact: true }).click();
-  const example = panel.getByRole('group', { name: 'Example questions' }).getByRole('button', { name: /reach for with two strikes/ });
+  const example = panel.getByRole('group', { name: 'Example questions' }).getByRole('button', { name: /prefer with two strikes/ });
   const text = await example.locator('strong').innerText();
   await example.click();
   await expect.poll(() => requests).toEqual([{ query: question }, { query: text, allow_cloud: true }]);
