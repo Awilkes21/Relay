@@ -1,6 +1,6 @@
 # Natural Language Queries
 
-Ask Relay uses built-in rules by default. An optional local language model recognizes more conversational descriptions of the same actions; it does not answer questions with invented statistics.
+Ask Relay uses built-in rules by default. Optional language models can classify conversational questions into existing views. They neither calculate statistics nor produce free-form answers.
 
 Relay translates plain language into structured skill calls. It does not generate raw SQL.
 
@@ -240,9 +240,27 @@ Warnings are shown inline in the Ask Relay panel. Examples:
 - unsupported comparison preset
 - unsupported arguments dropped during validation
 
+## Optional Hosted Model
+
+When [Cloudflare is configured](deployment.md#optional-cloudflare-ai), Home
+offers an unchecked **Allow hosted AI** control. It resets on reload. A new or
+re-parsed question can be forwarded only while checked. Opening an already
+parsed saved question does not make a model call. Relay first looks for a unique
+cached pitcher and explicit views, filters and unsupported scopes. Only unresolved
+conversational searches of at most 384 UTF-8 bytes are candidates. Longer questions
+still use the built-in parser (1,000 characters maximum).
+
+The hosted service receives the question, fixed instructions and response schema,
+not the local cache, history or browser headers. Do not enter sensitive information.
+See [Workers AI data usage](https://developers.cloudflare.com/workers-ai/platform/data-usage/).
+Check the result's filters: the model can choose the wrong view and cannot supply
+new filters or recall previous questions. The existing parser handles busy,
+unavailable, slow or invalid responses. An incompatible view or unsupported
+question asks for clarification instead of broadening the search.
+
 ## Optional Local Model (Windows)
 
-This is for a backend running natively on your own computer. Leave Render on the default parser: its localhost is the Render container, not a visitor's PC. Do not expose Ollama through a tunnel, firewall rule or public bind address.
+This is for a backend running natively on your own computer. On the VPS, localhost refers to the backend's own host or container, not a visitor's PC. Do not expose Ollama through a tunnel, firewall rule or public bind address.
 
 1. Install [Ollama for Windows](https://ollama.com/download/windows). Quit any running Ollama tray instance so the following server gets the settings and port. In PowerShell, start it and leave this terminal open:
 

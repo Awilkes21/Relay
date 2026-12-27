@@ -60,9 +60,11 @@ $env:RELAY_CORS_ORIGINS="http://localhost:5173,http://127.0.0.1:5173"
 
 `RELAY_NL_PARSER`
 
-Controls the natural-language parser provider.
+Controls the natural-language parser provider. An explicit value overrides
+`RELAY_DEFAULT_NL_PARSER`, which is set to `cloudflare` by the managed VPS.
 
-- `rule_based`: current default
+- `rule_based`: local default, also disables hosted inference on the VPS
+- `cloudflare`: optional hosted classification, with server-side `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN`. Requires a separate per-request opt-in. See [free demo setup](deployment.md#optional-cloudflare-ai). Automated tests mock inference and need no credentials.
 - `ollama` (aliases: `model`, `llm`, `slm`): local model on the backend machine. See [setup and verification](natural-language.md#optional-local-model-windows).
 
 ### Frontend

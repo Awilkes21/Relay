@@ -209,11 +209,15 @@ Comparison metrics include:
 
 ## Natural Language
 
+### `GET /query/capabilities`
+
+Returns `{"cloudflare_enabled":false}` unless the server has the hosted parser selected and credentials configured. No inference or account lookup occurs.
+
 ### `POST /query`
 
 Translates a user query into a structured skill call.
 
-Important: this endpoint does not return raw SQL.
+This endpoint does not return raw SQL. Optional `allow_cloud` must be a JSON boolean (default `false`). Only `true` permits forwarding this question to the configured Cloudflare classifier. The backend chooses the provider. The `parser` field identifies the actual path: `rule_based`, `ollama`, or `cloudflare`. A provider failure can still return HTTP 200 with `rule_based` and a warning; an unsupported question can return empty arguments and a clarification.
 
 Request:
 

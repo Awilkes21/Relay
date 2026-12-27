@@ -17,6 +17,9 @@ from app.api.schemas import HealthResponse
 from app.db.statcast import DEMO_STATCAST_PARQUET, DEFAULT_STATCAST_PARQUET, statcast_connection
 
 LOGGER = logging.getLogger("relay.api")
+# HTTPX request logs include the account ID in the Workers AI URL.
+logging.getLogger("httpx").setLevel(logging.WARNING)
+logging.getLogger("httpcore").setLevel(logging.WARNING)
 
 
 @asynccontextmanager
